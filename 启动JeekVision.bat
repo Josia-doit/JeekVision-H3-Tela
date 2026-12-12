@@ -1,0 +1,34 @@
+@echo off
+rem ===================================================================
+rem  JeekVision-H3-Tela 吉客视界 - 本地 AI 视频创作工作台
+rem  作者：吉客AI (JeekAI)
+rem  B站：https://space.bilibili.com/3706973113551694
+rem  本脚本以 GBK(ANSI) + CRLF 保存，请勿改成 UTF-8
+rem ===================================================================
+setlocal enabledelayedexpansion
+chcp 936 >nul
+cd /d "%~dp0"
+title JeekVision-H3-Tela
+color 07
+cls
+echo =====================================================================
+echo ★★  吉客视界 · JeekVision-H3-Tela v0.0.1  ★★
+echo ---------------------------------------------------------------------
+echo Build on the open-source project sfumato-ai/tela
+echo ---------------------------------------------------------------------
+echo → 前往吉客AI B站首页观看更多AI教程
+echo https://space.bilibili.com/3706973113551694
+echo =====================================================================
+echo ^>^> 正在启动引擎，请稍候 ...
+echo ^>^> Starting the engine, please wait ...
+echo =====================================================================
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0jeekvision\bootstrap.ps1"
+if errorlevel 1 (
+    color 0C
+    echo.
+    echo   [启动失败] 请查看上方日志，或到 B 站评论区反馈
+    echo   https://space.bilibili.com/3706973113551694
+    echo.
+    pause
+)
+endlocal

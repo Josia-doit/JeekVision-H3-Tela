@@ -1,0 +1,1732 @@
+# -*- coding: utf-8 -*-
+"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.0.1."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import struct
+from typing import Any
+
+# Complete verified model catalog with ModelScope priority + HF-Mirror fallback.
+# Core base stack (4 files, ~31.1 GB): video_vae_int8_convrot bundles full FP16/F32 encoder weights,
+# so video_vae_fp16 (4.8 GB) is optional as of tela v0.4.6+/v0.4.21.
+MODEL_CATALOG: list[dict[str, Any]] = [
+    # ===== 文本编码器 =====
+    {
+        "id": "qwen3vl_int8",
+        "name": "Qwen3-VL 32B 文本编码器（INT8）",
+        "category": "text_encoders",
+        "filename": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 27.14,
+        "group": "core",
+        "badge": "必装",
+        "desc": "读提示词和参考图都靠它。INT8 质量与速度均衡；显存紧张可选 INT4 或 NVFP4。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    },
+    {
+        "id": "qwen3vl_int4",
+        "name": "Qwen3-VL 32B 文本编码器（INT4 W4A8 · 轻量）",
+        "category": "text_encoders",
+        "filename": "qwen3vl_32b_minimax_h3_int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 14.73,
+        "group": "core",
+        "badge": "轻量省空间",
+        "desc": "官方四比特编码器，体积约为 INT8 的一半，30/40/50 系显卡通用。空间紧张时优先选它。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-INT4",
+        "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors",
+    },
+    {
+        "id": "qwen3vl_nvfp4_awq",
+        "name": "Qwen3-VL 32B 文本编码器（NVFP4 AWQ · 高速）",
+        "category": "text_encoders",
+        "filename": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "alt_filenames": ["qwen3vl_32b_minimax_h3_nvfp4.safetensors"],
+        "size_gb": 15.69,
+        "group": "core",
+        "badge": "高速",
+        "desc": "走 FP4 通道的编码器，50 系显卡上速度更快；较新引擎也放开了 30/40 系使用。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    },
+
+
+    # ===== 主模型 · BF16 满血（未量化，画质上限最高） =====
+    {
+        "id": "dit_ref2va_bf16",
+        "name": "Ref2VA 主模型（BF16 满血·剪枝）",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_ref2va_pruned_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 40.23,
+        "group": "dit_bf16",
+        "role": "ref2va",
+        "precision": "bf16",
+        "badge": "满血·大显存",
+        "desc": "BF16 原始精度、只做结构剪枝，画质上限最高。40GB，需大显存或分块流式运行。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_ref2va_pruned_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_ref2va_pruned_bf16.safetensors",
+    },
+    {
+        "id": "dit_fl2va_bf16",
+        "name": "FL2VA 主模型（BF16 满血·剪枝）",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_fl2va_pruned_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 40.23,
+        "group": "dit_bf16",
+        "role": "fl2va",
+        "precision": "bf16",
+        "badge": "满血·大显存",
+        "desc": "文生和首尾帧的 BF16 原始精度版本，动效细节最完整。40GB，按显存条件选。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_fl2va_pruned_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_fl2va_pruned_bf16.safetensors",
+    },
+
+    # ===== 主模型 · INT8 ConvRot（官方剪枝·质量与速度平衡） =====
+    {
+        "id": "dit_ref2va_int8",
+        "name": "Ref2VA 主模型（INT8 · 官方剪枝）",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 20.97,
+        "group": "dit_int8",
+        "role": "ref2va",
+        "precision": "int8",
+        "badge": "质量·速度平衡",
+        "desc": "官方剪枝 + INT8 量化，质量与速度平衡；想再省显存可选 NVFP4 或 INT4。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+    },
+    {
+        "id": "dit_fl2va_int8",
+        "name": "FL2VA 主模型（INT8 · 官方剪枝）",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 20.97,
+        "group": "dit_int8",
+        "role": "fl2va",
+        "precision": "int8",
+        "badge": "质量·速度平衡",
+        "desc": "文生和首尾帧的 INT8 版，能配加速 LoRA 走 4/8 步快速出片。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    },
+
+    # ===== 主模型 · INT4 W4A8（tela 官方量化·30/40/50 系通用） =====
+    {
+        "id": "dit_ref2va_int4",
+        "name": "Ref2VA 主模型（INT4 W4A8）",
+        "category": "diffusion_models",
+        "filename": "minimax-h3-ref2va-int4.safetensors",
+        "alt_filenames": ["minimax-h3-ref2va-v1.3-int4.safetensors"],
+        "size_gb": 11.77,
+        "group": "dit_int4",
+        "role": "ref2va",
+        "precision": "int4",
+        "badge": "通用小体积",
+        "desc": "W4A8 量化，6GB–24GB 显卡都能跑，加载也快。画质比 BF16 略降。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-INT4",
+        "hf_path": "dit/minimax-h3-ref2va-int4.safetensors",
+    },
+    {
+        "id": "dit_fl2va_int4",
+        "name": "FL2VA 主模型（INT4 W4A8）",
+        "category": "diffusion_models",
+        "filename": "minimax-h3-fl2va-int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 11.78,
+        "group": "dit_int4",
+        "role": "fl2va",
+        "precision": "int4",
+        "badge": "通用小体积",
+        "desc": "文生、首尾帧的省显存版；24GB 卡可一次直出 15–25 秒。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-INT4",
+        "hf_path": "dit/minimax-h3-fl2va-int4.safetensors",
+    },
+    {
+        "id": "dit_image_int4",
+        "name": "H3-Image 生图底座（INT4 W4A8）",
+        "category": "diffusion_models",
+        "filename": "minimax-h3-image-int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 11.79,
+        "group": "dit_int4",
+        "role": "image",
+        "precision": "int4",
+        "badge": "16MP 生图",
+        "desc": "原生 6 步出 4MP–16MP 大图的省显存版，支持多图合拍。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-INT4",
+        "hf_path": "dit/minimax-h3-image-int4.safetensors",
+    },
+
+    # ===== 其他精度版本 · NVFP4（RTX 50 系专属） =====
+    {
+        "id": "dit_ref2va_nvfp4",
+        "name": "Ref2VA 主模型（NVFP4 · 50 系）",
+        "category": "diffusion_models",
+        "filename": "minimax-h3-ref2va-nvfp4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 12.83,
+        "group": "dit_nvfp4",
+        "role": "ref2va",
+        "precision": "nvfp4",
+        "badge": "50 系",
+        "desc": "RTX 50 系原生 FP4 加速，显存占用比 INT8 少约 8GB。其他显卡别下。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-NVFP4",
+        "hf_path": "dit/minimax-h3-ref2va-nvfp4.safetensors",
+    },
+    {
+        "id": "dit_fl2va_nvfp4",
+        "name": "FL2VA 主模型（NVFP4 · 50 系）",
+        "category": "diffusion_models",
+        "filename": "minimax-h3-fl2va-nvfp4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 12.83,
+        "group": "dit_nvfp4",
+        "role": "fl2va",
+        "precision": "nvfp4",
+        "badge": "50 系",
+        "desc": "文生、首尾帧、口型说话的 FP4 版，只有 RTX 50 系能用。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-NVFP4",
+        "hf_path": "dit/minimax-h3-fl2va-nvfp4.safetensors",
+    },
+    {
+        "id": "dit_image_nvfp4",
+        "name": "H3-Image 生图底座（NVFP4 · 50 系）",
+        "category": "diffusion_models",
+        "filename": "minimax-h3-image-nvfp4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 12.84,
+        "group": "dit_nvfp4",
+        "role": "image",
+        "precision": "nvfp4",
+        "badge": "50 系 16MP",
+        "desc": "原生 6 步出 4MP–16MP 大图，不用挂 LoRA。仅 RTX 50 系。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-NVFP4",
+        "hf_path": "dit/minimax-h3-image-nvfp4.safetensors",
+    },
+
+    # ===== 社区模型 · 进阶底座 =====
+    {
+        "id": "dit_singularity_int8",
+        "name": "Singularity v1.3 参考生视频主模型（INT8）",
+        "category": "diffusion_models",
+        "filename": "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors",
+        "alt_filenames": [],
+        "size_gb": 20.97,
+        "group": "dit_int8",
+        "role": "ref2va",
+        "precision": "int8",
+        "badge": "Ref2VA 增强",
+        "desc": "远景人脸和动态还原更稳；小显存可分块流式跑，但要留足内存。",
+        "ms_repo": "zhouwenbin1994/Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8",
+        "ms_path": "Minimax-h3_Singularity_ref2va_Pruned_v1.3_int8.safetensors",
+        "hf_repo": None,
+        "hf_path": None,
+    },
+    {
+        "id": "dit_fasth3_omni_int8",
+        "name": "FastH3 Omni 全能底座（INT8 · 8 步直出）",
+        "category": "diffusion_models",
+        "filename": "fasth3_omniref_8step_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 20.69,
+        "group": "dit_int8",
+        "role": "ref2va",
+        "precision": "int8",
+        "badge": "8 步免加速 LoRA",
+        "desc": "社区 FastVideo 出品的音视频双头蒸馏底座，自带 8 步快速出片能力，无需再挂加速 LoRA。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "FastVideo/FastH3-Omni-Comfy",
+        "hf_path": "diffusion_models/fasth3_omniref_8step_pruned_int8_convrot.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_swap_int8",
+        "name": "Viggle Remake 参考生视频底座（6 步 INT8）",
+        "category": "diffusion_models",
+        "filename": "viggle_remake_swap_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 20.97,
+        "group": "remake",
+        "role": "remake_swap",
+        "precision": "int8",
+        "badge": "6 步参考生视频",
+        "desc": "6 步参考生视频底座，支持多视图参考和关键帧锚定。需 tela v0.4.19 以上。",
+        "ms_repo": "Viggle/Viggle-Remake",
+        "ms_path": "int8/viggle_remake_swap_pruned_int8_convrot.safetensors",
+        "hf_repo": "Viggle/Viggle-Remake",
+        "hf_path": "int8/viggle_remake_swap_pruned_int8_convrot.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_edit_int8",
+        "name": "Viggle Remake 视频编辑底座（6 步 INT8）",
+        "category": "diffusion_models",
+        "filename": "viggle_remake_edit_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 20.97,
+        "group": "remake",
+        "role": "remake_edit",
+        "precision": "int8",
+        "badge": "6 步编辑",
+        "desc": "6 步视频编辑底座，可去物体、改场景，支持关键帧锚定。需 tela v0.4.19 以上。",
+        "ms_repo": "Viggle/Viggle-Remake",
+        "ms_path": "int8/viggle_remake_edit_pruned_int8_convrot.safetensors",
+        "hf_repo": "Viggle/Viggle-Remake",
+        "hf_path": "int8/viggle_remake_edit_pruned_int8_convrot.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_swap_int4",
+        "name": "Viggle Remake 换人底座（INT4 · 6 步轻量）",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-swap-int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 11.78,
+        "group": "remake",
+        "role": "remake_swap",
+        "precision": "int4",
+        "badge": "6 步轻量",
+        "desc": "Viggle Remake 换人底座的轻量四比特版，6 步出片，30/40/50 系显卡通用。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-INT4",
+        "hf_path": "dit/viggle-remake-swap-int4.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_edit_int4",
+        "name": "Viggle Remake 视频编辑底座（INT4 · 6 步轻量）",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-edit-int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 11.78,
+        "group": "remake",
+        "role": "remake_edit",
+        "precision": "int4",
+        "badge": "6 步轻量",
+        "desc": "Viggle Remake 视频编辑底座的轻量四比特版，支持关键帧锚定，30/40/50 系通用。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-INT4",
+        "hf_path": "dit/viggle-remake-edit-int4.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_swap_nvfp4",
+        "name": "Viggle Remake 换人底座（NVFP4 · 50 系）",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-swap-nvfp4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 12.83,
+        "group": "remake",
+        "role": "remake_swap",
+        "precision": "nvfp4",
+        "badge": "50 系换人",
+        "desc": "Viggle Remake 换人底座的 FP4 版本，专供 RTX 50 系，6 步出片无需额外 LoRA。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-NVFP4",
+        "hf_path": "dit/viggle-remake-swap-nvfp4.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_edit_nvfp4",
+        "name": "Viggle Remake 视频编辑底座（NVFP4 · 50 系）",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-edit-nvfp4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 12.83,
+        "group": "remake",
+        "role": "remake_edit",
+        "precision": "nvfp4",
+        "badge": "50 系编辑",
+        "desc": "Viggle Remake 视频编辑底座的 FP4 版本，专供 RTX 50 系，支持关键帧锚定。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-NVFP4",
+        "hf_path": "dit/viggle-remake-edit-nvfp4.safetensors",
+    },
+
+    # ===== VAE =====
+    {
+        "id": "video_vae_int8",
+        "name": "视频 VAE（INT8 · ConvRot）",
+        "category": "vae",
+        "filename": "minimax_h3_video_vae_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 2.81,
+        "group": "core",
+        "badge": "必装",
+        "desc": "把生成的画面解码成视频，里面已带编码权重，装了就不用再下 FP16 那版。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+    },
+    {
+        "id": "video_vae_fp16",
+        "name": "视频 VAE（FP16 · 可选）",
+        "category": "vae",
+        "filename": "minimax_h3_video_vae_fp16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 5.21,
+        "group": "optional",
+        "badge": "可选",
+        "desc": "独立的高精度编码权重。不装也能用，tela 会自动复用 INT8 版内置的权重。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "vae/minimax_h3_video_vae_fp16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "vae/minimax_h3_video_vae_fp16.safetensors",
+    },
+    {
+        "id": "audio_vae_fp32",
+        "name": "音频 VAE（FP32 · 32kHz）",
+        "category": "vae",
+        "filename": "minimax_h3_audio_vae_fp32.safetensors",
+        "alt_filenames": [],
+        "size_gb": 0.61,
+        "group": "core",
+        "badge": "必装",
+        "desc": "同步生成立体声环境音、音乐和口型语音。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "vae/minimax_h3_audio_vae_fp32.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "vae/minimax_h3_audio_vae_fp32.safetensors",
+    },
+    {
+        "id": "image_vae_2d",
+        "name": "生图 VAE（Ostris 2D · FP16）",
+        "category": "vae",
+        "filename": "ostris_h3_image_vae_fp16.safetensors",
+        "alt_filenames": ["minimax_h3_image_vae_fp16.safetensors"],
+        "size_gb": 1.17,
+        "group": "core",
+        "badge": "生图用",
+        "desc": "生成静态图时启用，消除 16px 网格纹、解码更快。魔搭已上架，可直连下载。",
+        "ms_repo": "ostris/ostris_h3_image_vae",
+        "ms_path": "ostris_h3_image_vae_fp16.safetensors",
+        "hf_repo": "ostris/ostris_h3_image_vae",
+        "hf_path": "ostris_h3_image_vae_fp16.safetensors",
+    },
+
+    # ===== LoRA / 适配器 =====
+    {
+        "id": "lora_lightx2v_fl2va_8step",
+        "name": "LightX2V 文生加速 LoRA（8 步）",
+        "category": "loras",
+        "filename": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+        "alt_filenames": ["minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"],
+        "size_gb": 1.96,
+        "group": "lora",
+        "role": "fl2va",
+        "badge": "文生 8 步",
+        "desc": "官方出品的文生/首尾帧加速 LoRA，配 euler + shift 6/3 画质很稳。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+    },
+    {
+        "id": "lora_lightx2v_fl2va_4step",
+        "name": "LightX2V 文生加速 LoRA（4 步）",
+        "category": "loras",
+        "filename": "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 1.96,
+        "group": "lora",
+        "role": "fl2va",
+        "badge": "文生 4 步",
+        "desc": "4 步极速版；配 FL2VA INT8 底座走 piflow，出片更快。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+    },
+    {
+        "id": "lora_lightx2v_ref2va_4step",
+        "name": "LightX2V Ref2VA 加速 LoRA（4 步）",
+        "category": "loras",
+        "filename": "minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 1.96,
+        "group": "lora",
+        "role": "ref2va",
+        "badge": "Ref2VA 4 步",
+        "desc": "Ref2VA 的 4 步加速版；配参考生视频主模型用，注意 LoRA 角色要匹配。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "loras/minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors",
+    },
+    {
+        "id": "lora_pika_ref2va_6step",
+        "name": "Pika Flex Ref2VA 加速 LoRA（6 步）",
+        "category": "loras",
+        "filename": "pika_h3_flex_ref2va_v1_bf16.safetensors",
+        "alt_filenames": ["pika_h3_flex_turbo_8step_hd_ref2va.safetensors"],
+        "size_gb": 1.96,
+        "group": "lora",
+        "role": "ref2va",
+        "badge": "Ref2VA 6 步",
+        "desc": "参考生视频和图生视频压到 6 步，魔搭直连下载。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "loras/pika_h3_flex_ref2va_v1_bf16.safetensors",
+    },
+    {
+        "id": "lora_pika_fl2va_6step",
+        "name": "Pika Flex 文生加速 LoRA（6 步）",
+        "category": "loras",
+        "filename": "pika_h3_flex_fl2va_v1_bf16.safetensors",
+        "alt_filenames": ["pika_h3_flex_turbo_8step_hd_fl2va.safetensors"],
+        "size_gb": 1.96,
+        "group": "lora",
+        "role": "fl2va",
+        "badge": "文生 6 步",
+        "desc": "配 FL2VA 主模型做 6 步文生有声视频。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "loras/pika_h3_flex_fl2va_v1_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "loras/pika_h3_flex_fl2va_v1_bf16.safetensors",
+    },
+    {
+        "id": "lora_codecopsd",
+        "name": "CodecOPSD 参考 Token 加速器",
+        "category": "loras",
+        "filename": "codecopsd_minimax_h3_ref2va.safetensors",
+        "alt_filenames": [],
+        "size_gb": 2.62,
+        "group": "advanced",
+        "role": "codecopsd",
+        "badge": "进阶提速",
+        "desc": "剪掉约 70% 冗余参考 Token，参考生视频去噪约快 1.8 倍。魔搭已上架。",
+        "ms_repo": "HikariDawn/CodecOPSD-H3-Ref2VA",
+        "ms_path": "codecopsd_minimax_h3_ref2va.safetensors",
+        "hf_repo": "HikariDawn/CodecOPSD-H3-Ref2VA",
+        "hf_path": "codecopsd_minimax_h3_ref2va.safetensors",
+    },
+    {
+        "id": "adapter_pih3_4step_dwd",
+        "name": "pi-H3 4 步免解码适配器（DWD）",
+        "category": "loras",
+        "filename": "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 2.19,
+        "group": "advanced",
+        "role": "dwd_adapter",
+        "badge": "pi-H3 4 步",
+        "desc": "配 FL2VA INT8 + piflow 走 4 步，直接跳过视频 VAE 解码。魔搭已上架。",
+        "ms_repo": "Lakonik/pi-H3",
+        "ms_path": "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+        "hf_repo": "Lakonik/pi-H3",
+        "hf_path": "pi_h3_1_5_4step_dwd_adapter_int8_convrot.safetensors",
+    },
+    {
+        "id": "lora_anyflow2_ref2va_4step",
+        "name": "AnyFlow 2.0 换人 4 步加速 LoRA",
+        "category": "loras",
+        "filename": "anyflow2_h3_ref2va_33b_4step_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 2.59,
+        "group": "lora",
+        "role": "ref2va",
+        "badge": "换人 4 步",
+        "desc": "社区 AnyFlow 2.0 的开源四步换人 LoRA，配 Ref2VA 底座走 4 步极速出片。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/AnyFlow2-H3-safetensors",
+        "hf_path": "anyflow2_h3_ref2va_33b_4step_bf16.safetensors",
+    },
+    {
+        "id": "lora_anyflow2_t2va_4step",
+        "name": "AnyFlow 2.0 文生 4 步加速 LoRA",
+        "category": "loras",
+        "filename": "anyflow2_h3_t2va_33b_4step_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 2.59,
+        "group": "lora",
+        "role": "fl2va",
+        "badge": "文生 4 步",
+        "desc": "社区 AnyFlow 2.0 的开源四步文生 LoRA，配 FL2VA 底座走 4 步极速出片。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/AnyFlow2-H3-safetensors",
+        "hf_path": "anyflow2_h3_t2va_33b_4step_bf16.safetensors",
+    },
+
+    # ===== 原生 2D/3D 超分（RelayVSR / SeedVR2，tela v0.5.19 --upscaler） =====
+    {
+        "id": "relayvsr_x2_dit",
+        "name": "RelayVSR ×2 极速超分模型（INT8 ConvRot）",
+        "category": "diffusion_models",
+        "filename": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+        "alt_filenames": ["relayvsr_x2_int8_convrot.safetensors", "relayvsr_x2_lightx2v_bf16.safetensors", "relayvsr_x2_lightx2v_fp16.safetensors"],
+        "size_gb": 4.81,
+        "group": "upscaler",
+        "role": "upscaler",
+        "upscaler_family": "relayvsr",
+        "precision": "int8",
+        "badge": "极速超分 · ~3s",
+        "desc": "原生 C++/CUDA 2D/3D 2 倍超分（73 帧 1080p→4K 约 3 秒，最低 3GB 显存）。可独立放大已有视频/图片，也可接在生成后直出接力。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/RelayVSR",
+        "hf_path": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+    },
+    {
+        "id": "relayvsr_x2_vae",
+        "name": "RelayVSR ×2 Flash 解码器 VAE（FP32）",
+        "category": "vae",
+        "filename": "relayvsr_flash_vae_x2_fp32.safetensors",
+        "alt_filenames": [],
+        "size_gb": 0.12,
+        "group": "upscaler",
+        "role": "upscaler_vae",
+        "upscaler_family": "relayvsr",
+        "precision": "fp32",
+        "badge": "RelayVSR 配套",
+        "desc": "RelayVSR ×2 专属轻量 Flash VAE 解码器（约 122 MB），与 RelayVSR ×2 成套使用。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/RelayVSR",
+        "hf_path": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+    },
+    {
+        "id": "seedvr2_3b_dit",
+        "name": "SeedVR2 3B 质感超分模型（INT8 ConvRot）",
+        "category": "diffusion_models",
+        "filename": "seedvr2_3b_int8_convrot.safetensors",
+        "alt_filenames": ["seedvr2_ema_3b_fp16.safetensors"],
+        "size_gb": 3.22,
+        "group": "upscaler",
+        "role": "upscaler",
+        "upscaler_family": "seedvr2",
+        "precision": "int8",
+        "badge": "高质感时序超分",
+        "desc": "SeedVR2 3B 2D/3D 超分底座，人物皮肤质感与 3D 时序一致性强，需搭配 SeedVR2 EMA VAE。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/SeedVR2",
+        "hf_path": "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+    },
+    {
+        "id": "seedvr2_7b_sharp_dit",
+        "name": "SeedVR2 7B Sharp 旗舰高清超分（FP16 / 即时 INT8）",
+        "category": "diffusion_models",
+        "filename": "seedvr2_7b_sharp_fp16.safetensors",
+        "alt_filenames": ["seedvr2_7b_sharp_int8_convrot.safetensors", "seedvr2_7b_fp16.safetensors"],
+        "size_gb": 15.35,
+        "group": "upscaler",
+        "role": "upscaler",
+        "upscaler_family": "seedvr2",
+        "precision": "fp16",
+        "badge": "7B 旗舰锐度",
+        "desc": "SeedVR2 7B Sharp（tela 默认即时 ConvRot-256 量化为 INT8，也可传 :quant=bf16 跑原精度），需搭配 SeedVR2 EMA VAE。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/SeedVR2",
+        "hf_path": "diffusion_models/seedvr2_7b_sharp_fp16.safetensors",
+    },
+    {
+        "id": "seedvr2_ema_vae",
+        "name": "SeedVR2 3D EMA VAE 解码器（FP16）",
+        "category": "vae",
+        "filename": "seedvr2_ema_vae_fp16.safetensors",
+        "alt_filenames": ["ema_vae_fp16.safetensors", "seedvr2_ema_vae_bf16.safetensors"],
+        "size_gb": 0.48,
+        "group": "upscaler",
+        "upscaler_family": "seedvr2",
+        "precision": "fp16",
+        "badge": "SeedVR2 配套",
+        "desc": "SeedVR2 3B 与 7B Sharp 共用的 3D Causal EMA VAE 解码器。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/SeedVR2",
+        "hf_path": "vae/seedvr2_ema_vae_fp16.safetensors",
+    },
+]
+
+NON_H3_MODEL_KEYWORDS = (
+    "flux",
+    "klein",
+    "wan2",
+    "wan_",
+    "ltx",
+    "hunyuan",
+    "qwen_image",
+    "qwen-image",
+    "qwen2",
+    "qwen3.5",
+    "z_image",
+    "z-image",
+    "sdxl",
+    "sd3",
+    "sd15",
+    "cosmos",
+    "mochi",
+    "cogvideo",
+    "ace_step",
+    "music3",
+    "controlnet",
+    "pony",
+    "illustrious",
+    "relayvsr",
+    "seedvr",
+    "taeh3",
+)
+
+H3_FILENAME_HINTS = (
+    "minimax",
+    "h3",
+    "singularity",
+    "pika",
+    "ref2v",
+    "fl2v",
+    "codecopsd",
+    "ostris_h3",
+    "pi_h3",
+    "viggle",
+    "remake",
+    "anyflow",
+    "fasth3",
+    "omniref",
+)
+
+LEGAL_TELA_LORA_SUFFIXES = (
+    ".lora_A.weight",
+    ".lora_B.weight",
+    ".lora_down.weight",
+    ".lora_up.weight",
+    ".alpha",
+)
+
+
+def is_h3_related_filename(name_low: str) -> bool:
+    if any(kw in name_low for kw in NON_H3_MODEL_KEYWORDS):
+        return False
+    return any(h in name_low for h in H3_FILENAME_HINTS)
+
+
+def is_non_h3_safetensors(file_name_low: str, keys: list[str]) -> bool:
+    if any(kw in file_name_low for kw in NON_H3_MODEL_KEYWORDS):
+        return True
+    has_h3_name = any(w in file_name_low for w in H3_FILENAME_HINTS)
+    has_h3_keys = any(
+        ("adaln_t_table" in k or "audio_proj" in k or "blocks.40." in k or "dwd_pixel_refiner" in k)
+        for k in keys
+    )
+    if has_h3_keys:
+        return False
+    sample_keys = keys[:80]
+    # Note: Diffusers-format H3 LoRAs (including pi-H3) can contain `transformer_blocks.`,
+    # so only reject `transformer_blocks.` when filename is NOT clearly H3-family.
+    if any(
+        ("double_blocks." in k or "single_blocks." in k or "down_blocks." in k or "up_blocks." in k or "input_blocks." in k or "lora_te" in k)
+        for k in sample_keys
+    ):
+        return True
+    if not has_h3_name and any("transformer_blocks." in k for k in sample_keys):
+        return True
+    return not has_h3_name
+
+
+def _read_safetensors_header(file_path: Path) -> tuple[dict[str, Any] | None, str]:
+    try:
+        st_size = file_path.stat().st_size
+        if st_size < 16:
+            return None, "文件损坏或未下载完整"
+        with open(file_path, "rb") as f:
+            raw_len = f.read(8)
+            if len(raw_len) < 8:
+                return None, "文件损坏或未下载完整"
+            header_len = struct.unpack("<Q", raw_len)[0]
+            if header_len <= 0 or header_len > 100 * 1024 * 1024 or 8 + header_len > st_size:
+                return None, "safetensors 文件头损坏或下载残缺"
+            header = json.loads(f.read(header_len).decode("utf-8", errors="replace"))
+        if not isinstance(header, dict):
+            return None, "非标准 safetensors 文件头"
+        # Quick truncation sanity check on max data_offsets end
+        max_end = 0
+        for k, meta in header.items():
+            if k == "__metadata__" or not isinstance(meta, dict):
+                continue
+            offs = meta.get("data_offsets")
+            if isinstance(offs, list) and len(offs) == 2 and isinstance(offs[1], int):
+                if offs[1] > max_end:
+                    max_end = offs[1]
+        if max_end > 0 and (8 + header_len + max_end) > st_size:
+            return None, "文件未下载完整（截断残件，请重新下载）"
+        return header, ""
+    except Exception as exc:
+        return None, f"读取头部失败: {exc}"
+
+
+def inspect_h3_lora_header(file_path: Path) -> dict[str, Any]:
+    """Validates MiniMax-H3 LoRAs and pi-H3 adapters (<2ms)."""
+    res = {
+        "valid_tela_lora": False,
+        "is_dwd_adapter": False,
+        "is_h3_family": False,
+        "role": "any",
+        "reason": "",
+    }
+    name_low = file_path.name.lower()
+    rel_low = str(file_path.parent.name).lower() + "/" + name_low
+
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        if is_h3_related_filename(rel_low):
+            res["is_h3_family"] = True
+            res["reason"] = err
+        return res
+
+    keys = [k for k in header.keys() if k != "__metadata__"]
+    if not keys:
+        return res
+
+    # Detect pi-H3 1.5 DWD adapter (544 tensors + dwd_pixel_refiner)
+    if "dwd_adapter" in name_low or any("dwd_pixel_refiner" in k for k in keys[:120]):
+        res["is_h3_family"] = True
+        res["is_dwd_adapter"] = True
+        res["role"] = "dwd_adapter"
+        # Tela v0.4.2+ also allows loading DWD adapter via --lora in Video VAE mode!
+        res["valid_tela_lora"] = True
+        return res
+
+    # Detect pi-H3 1.5 standalone Video VAE adapter (e.g. pi_h3_1_5_4step_adapter/diffusion_pytorch_model.safetensors)
+    if "pi_h3" in rel_low or "pih3" in rel_low:
+        res["is_h3_family"] = True
+        res["role"] = "fl2va"
+        res["valid_tela_lora"] = True
+        return res
+
+    if is_non_h3_safetensors(name_low, keys):
+        return res
+    res["is_h3_family"] = True
+
+    bad_keys = [k for k in keys if not k.endswith(LEGAL_TELA_LORA_SUFFIXES)]
+    if bad_keys:
+        res["reason"] = f"含非标准 LoRA 权重层 ({bad_keys[0]})，属 ComfyUI 专属 Patch，Tela 暂不支持"
+        return res
+
+    if "codecopsd" in name_low:
+        res["role"] = "codecopsd"
+    elif "fl2v" in name_low:
+        res["role"] = "fl2va"
+    elif "ref2v" in name_low:
+        res["role"] = "ref2va"
+    else:
+        res["role"] = "any"
+    res["valid_tela_lora"] = True
+    return res
+
+
+def inspect_safetensors_header(file_path: Path, gpu_cc: int = 0) -> dict[str, Any]:
+    """Reads safetensors JSON header (<2ms) to check completeness, format, and Tela compatibility."""
+    info: dict[str, Any] = {
+        "valid": False,
+        "is_tela_compatible": False,
+        "is_h3_family": False,
+        "has_adaln_table": False,
+        "precision": "other",
+        "is_pdd_image": False,
+        "reason": "",
+    }
+    name_low = file_path.name.lower()
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        info["is_h3_family"] = is_h3_related_filename(name_low)
+        info["reason"] = err
+        return info
+
+    info["valid"] = True
+    keys = [k for k in header.keys() if k != "__metadata__"]
+    meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+    info["is_h3_family"] = not is_non_h3_safetensors(name_low, keys)
+    if not info["is_h3_family"]:
+        return info
+
+    has_adaln_table = any(("adaln_t_table" in k or "time_embedder.table" in k) for k in keys)
+    has_time_embedder = any(("time_embedder." in k and "time_embedder.table" not in k) for k in keys)
+    has_nvfp4_scales = any("weight_scale_2" in k for k in keys[:150])
+    has_int4_qweight = any(("q_weight" in k or "qweight" in k) for k in keys[:150])
+    has_audio_proj = any("audio_proj" in k or "audio_out" in k for k in keys)
+    pdd_steps = 0
+    if str(meta.get("pdd_steps", "")).isdigit():
+        pdd_steps = int(meta["pdd_steps"])
+    elif isinstance(meta.get("config"), str):
+        try:
+            _cfg = json.loads(meta["config"])
+            pdd_steps = int((_cfg.get("transformer") or {}).get("pdd_steps") or 0)
+        except Exception:
+            pass
+
+    info["has_adaln_table"] = has_adaln_table
+    info["is_pdd_image"] = (pdd_steps > 1 and not has_audio_proj) or ("image" in name_low and not has_audio_proj)
+
+    # Determine quantization precision
+    if "fp8" in name_low:
+        precision = "fp8"
+    elif "nvfp4" in name_low or has_nvfp4_scales:
+        precision = "nvfp4"
+    elif "w4a8" in name_low or "w4a4" in name_low:
+        precision = "w4a8"
+    elif "int4" in name_low or has_int4_qweight:
+        precision = "int4"
+    elif "int8" in name_low or "convrot" in name_low:
+        precision = "int8"
+    elif "bf16" in name_low:
+        precision = "bf16"
+    else:
+        precision = "other"
+    info["precision"] = precision
+
+    # ComfyUI w4a8/w4a4 packs two weights at half width; tela cannot unpack the
+    # shape (verified: 2688 columns where 5376 expected). Exclude from dropdowns.
+    if precision in ("w4a8", "w4a4"):
+        info["reason"] = "ComfyUI 打包 w4a8 权重（半宽维度），tela 加载报维度不匹配；请用 tela 官方 INT8 / NVFP4 底座"
+        return info
+    if precision == "fp8":
+        info["reason"] = "ComfyUI FP8 格式，Tela 引擎不支持（请用同底座 NVFP4 / INT4 / INT8）"
+        return info
+
+    if precision in ("int4", "nvfp4") and not has_adaln_table:
+        info["reason"] = "仅含 Block Sidecar（缺 adaln_t_table），非自包含权重；请下载完整版或用 tela quantize 导出"
+        return info
+
+    if has_time_embedder and not has_adaln_table and precision not in ("int4", "nvfp4"):
+        info["reason"] = "未剪枝原版（缺 adaln_t_table），Tela 不支持；请使用带 pruned / int4 / nvfp4 的权重"
+        return info
+
+    if precision == "nvfp4" and gpu_cc > 0 and gpu_cc < 120:
+        info["reason"] = f"Blackwell RTX 50 系专属 (sm_120+)，当前显卡 (sm_{gpu_cc}) 无法运行，请用 INT4 或 INT8"
+        return info
+
+    if precision not in ("nvfp4", "int4", "int8", "bf16"):
+        info["reason"] = "未知量化格式，Tela 仅支持 NVFP4 / INT4 / INT8 / BF16"
+        return info
+
+    info["is_tela_compatible"] = True
+    return info
+
+
+def inspect_custom_model(file_path: Path, gpu_cc: int = 0) -> dict[str, Any]:
+    """Audit a user-installed model by tensor signature, not filename.
+
+    Community hybrids and fine-tunes are judged by what the weights actually
+    contain, so a renamed file still gets the right role and verdict.
+    """
+    out: dict[str, Any] = {
+        "filename": file_path.name,
+        "path": str(file_path),
+        "category": "",
+        "size_gb": round(file_path.stat().st_size / (1024**3), 2),
+        "usable": False,
+        "role": "unknown",
+        "precision": "other",
+        "reason": "",
+        "signals": [],
+        "tensors": 0,
+        "hybrid": False,
+    }
+    parent = file_path.parent.name.lower()
+    out["category"] = parent if parent in ("diffusion_models", "loras", "vae", "text_encoders") else "other"
+    name_low = file_path.name.lower()
+    # Fusion is claimed only when the filename proves it. A plain ref2va
+    # checkpoint carries token_refiner but is not a hybrid.
+    out["hybrid"] = (
+        "hybrid" in name_low
+        or ("fl2va" in name_low and "ref2va" in name_low)
+        or "b25-49" in name_low
+        or "b25_49" in name_low
+        or ("sulphur" in name_low and "erosmax" in name_low)
+    )
+
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        out["reason"] = err or "无法读取文件头"
+        return out
+    keys = [k for k in header.keys() if k != "__metadata__"]
+    out["tensors"] = len(keys)
+    if not keys:
+        out["reason"] = "文件头为空"
+        return out
+
+    # Native upscalers (RelayVSR / SeedVR2): detect by tensor signature before H3 checkpoint tests.
+    uh = inspect_upscaler_header(file_path)
+    if uh.get("is_upscaler"):
+        out["usable"] = bool(uh["valid"])
+        out["role"] = "upscaler"
+        out["precision"] = uh["precision"]
+        out["reason"] = "结构审查通过" if uh["valid"] else (uh["reason"] or "非原生超分模型")
+        out["signals"] = [f"超分 {uh['family']} {uh['variant']}"]
+        return out
+    uv = inspect_upscaler_vae_header(file_path)
+    if uv.get("family"):
+        out["usable"] = bool(uv["valid"])
+        out["role"] = "upscaler_vae"
+        out["reason"] = "结构审查通过" if uv["valid"] else (uv["reason"] or "非超分配套 VAE")
+        out["signals"] = [f"超分 VAE {uv['family']}"]
+        return out
+
+    # Non-checkpoint categories reuse the established inspectors.
+    if out["category"] == "loras":
+        lh = inspect_h3_lora_header(file_path)
+        out["usable"] = bool(lh["valid_tela_lora"])
+        out["role"] = lh["role"]
+        out["reason"] = "结构审查通过" if out["usable"] else (lh["reason"] or "非 H3 LoRA 权重")
+        out["signals"] = ["DWD 适配器"] if lh["is_dwd_adapter"] else ["H3 LoRA"]
+        return out
+    if out["category"] == "text_encoders":
+        th = inspect_text_encoder_header(file_path)
+        out["usable"] = bool(th["valid"])
+        out["role"] = "text_encoder"
+        out["reason"] = "结构审查通过" if out["usable"] else (th["reason"] or "非 Qwen3-VL H3 编码器")
+        out["signals"] = ["文本编码器"]
+        return out
+    if out["category"] == "vae":
+        # VAEs are convnets, not DiT: no adaln_t_table / blocks.* signature.
+        # Judge by known H3 VAE names plus a valid safetensors header.
+        is_known = any(w in name_low for w in ("h3", "minimax", "ostris"))
+        out["usable"] = is_known
+        out["role"] = "vae"
+        out["reason"] = "结构审查通过" if is_known else "非 H3 系列 VAE"
+        out["signals"] = ["VAE"]
+        return out
+
+    has_adaln = any("adaln_t_table" in k for k in keys)
+    has_time_embedder = any("time_embedder." in k and "time_embedder.table" not in k for k in keys)
+    block_cnt = sum(1 for k in keys if k.startswith("blocks."))
+    has_token_refiner = any(k.startswith("token_refiner.") for k in keys)
+    has_audio = any("audio_patch_proj" in k or "audio_out" in k for k in keys)
+    has_video = any("video_patch_proj" in k for k in keys)
+    has_dwd = any("dwd_pixel_refiner" in k for k in keys)
+    has_nvfp4_scale = any("weight_scale_2" in k for k in keys[:150])
+    has_int4_q = any(("q_weight" in k or "qweight" in k) for k in keys[:150])
+    meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+    # PDD image models keep pdd_steps inside a JSON string at __metadata__.config,
+    # not at the top level. Reading only the top level misses it and mislabels
+    # an image checkpoint as a swap model.
+    pdd_steps = 0
+    if str(meta.get("pdd_steps", "")).isdigit():
+        pdd_steps = int(meta["pdd_steps"])
+    elif isinstance(meta.get("config"), str):
+        try:
+            _cfg = json.loads(meta["config"])
+            pdd_steps = int((_cfg.get("transformer") or {}).get("pdd_steps") or 0)
+        except Exception:
+            pass
+
+    is_h3 = has_adaln or (block_cnt >= 20 and (has_audio or has_video or has_token_refiner))
+    if not is_h3:
+        out["reason"] = "张量结构不是 MiniMax-H3 系列（缺 adaln_t_table / H3 blocks）"
+        return out
+
+    # PDD image checkpoints also carry token_refiner.* (the text refiner), so the
+    # image test must run before the ref2va test or every image model reads as swap.
+    if has_dwd:
+        role = "dwd_adapter"
+    elif (pdd_steps > 1 or "image" in name_low) and not has_audio:
+        role = "image"
+    elif has_token_refiner:
+        role = "ref2va"
+    elif has_audio and has_video:
+        role = "fl2va"
+    elif "viggle" in name_low or "remake" in name_low:
+        role = "remake_edit" if "edit" in name_low else "remake_swap"
+    else:
+        role = "general"
+    out["role"] = role
+
+    if "fp8" in name_low:
+        prec = "fp8"
+    elif "nvfp4" in name_low or has_nvfp4_scale:
+        prec = "nvfp4"
+    elif "w4a8" in name_low or "w4a4" in name_low:
+        prec = "w4a8"
+    elif "int4" in name_low or has_int4_q:
+        prec = "int4"
+    elif "int8" in name_low or "convrot" in name_low:
+        prec = "int8"
+    elif "bf16" in name_low:
+        prec = "bf16"
+    else:
+        prec = "other"
+    out["precision"] = prec
+
+    # w4a8 / w4a4 files ship weights packed at half weight width (e.g. a qkv proj
+    # of 2688 columns where the engine expects 5376). Tela 0.4.x cannot unpack
+    # that layout: all four load paths fail with a shape mismatch. Only the
+    # engine's own w4a8 export with matching act-scales loads, so these are
+    # flagged unusable rather than passing on the filename alone.
+    if prec in ("w4a8", "w4a4"):
+        out["reason"] = "ComfyUI 打包 w4a8 权重（半宽维度），tela 加载报维度不匹配；请用 tela 官方 INT8 / NVFP4 底座"
+        return out
+    if prec == "fp8":
+        out["reason"] = "FP8 格式，Tela 引擎不支持"
+        return out
+    if prec not in ("nvfp4", "int4", "int8", "bf16"):
+        out["reason"] = "无法识别的量化格式（Tela 仅支持 NVFP4 / INT4 / INT8 / BF16）"
+        return out
+    if prec in ("nvfp4", "int4") and not has_adaln:
+        out["reason"] = "低比特模型缺 adaln_t_table，属 sidecar 残件"
+        return out
+    if has_time_embedder and not has_adaln and prec not in ("nvfp4", "int4"):
+        out["reason"] = "未剪枝原版（含 time_embedder），Tela 不支持"
+        return out
+    if prec == "nvfp4" and 0 < gpu_cc < 120:
+        out["reason"] = f"NVFP4 需 RTX 50 系 (sm_120+)，当前显卡 sm_{gpu_cc}"
+        return out
+    if "runtime_mixed" in name_low:
+        out["reason"] = "混合 runtime 量化布局，Tela 加载会直接退出"
+        return out
+
+    signals = [f"H3 blocks {block_cnt}"]
+    if has_token_refiner and role != "image":
+        signals.append("参考图能力")
+    if role == "image":
+        signals.append("PDD 生图")
+    if has_audio and has_video:
+        signals.append("音视频")
+    if has_adaln:
+        signals.append("已剪枝")
+    out["usable"] = True
+    out["reason"] = "结构审查通过"
+    out["signals"] = signals
+    return out
+
+
+def inspect_text_encoder_header(file_path: Path) -> dict[str, Any]:
+    """Checks if a text_encoders/*.safetensors file is a valid H3 Qwen3-VL INT8 ConvRot encoder."""
+    name_low = file_path.name.lower()
+    res = {"valid": False, "is_h3": False, "reason": ""}
+    if not ("qwen3" in name_low and ("h3" in name_low or "minimax" in name_low)):
+        return res
+    res["is_h3"] = True
+    if "nvfp4" in name_low or "awq" in name_low:
+        res["reason"] = "ComfyUI 专属 nvfp4_awq 编码器，Tela 不支持；请用 INT8 ConvRot 版本"
+        return res
+    if "8b" in name_low or "recovered" in name_low:
+        res["reason"] = "ComfyUI 魔改 8B 编码器，纯 C++ 引擎 Tela 不支持"
+        return res
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        res["reason"] = err
+        return res
+    res["valid"] = True
+    return res
+
+
+def inspect_upscaler_header(file_path: Path) -> dict[str, Any]:
+    """Inspects a safetensors checkpoint for native RelayVSR or SeedVR2 compatibility."""
+    import math
+
+    name_low = file_path.name.lower()
+    res: dict[str, Any] = {
+        "valid": False,
+        "is_upscaler": False,
+        "family": "",
+        "variant": "",
+        "scale_factor": 2,
+        "precision": "other",
+        "supports_bf16_optout": False,
+        "reason": "",
+    }
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        if "relayvsr" in name_low or "seedvr" in name_low:
+            res["is_upscaler"] = True
+            res["reason"] = err
+        return res
+
+    relay_pfx = None
+    for pfx in ("", "model.diffusion_model.", "diffusion_model."):
+        if (
+            f"{pfx}lq_proj_in.conv1.weight" in header
+            and f"{pfx}positive_conditioning" in header
+            and f"{pfx}patch_embedding.weight" in header
+            and f"{pfx}blocks.0.self_attn.q.weight" in header
+        ):
+            relay_pfx = pfx
+            break
+
+    if relay_pfx is not None:
+        res["is_upscaler"] = True
+        res["family"] = "relayvsr"
+        conv1 = header.get(f"{relay_pfx}lq_proj_in.conv1.weight") or {}
+        shape = conv1.get("shape") or []
+        scale_factor = 2
+        if len(shape) == 4 and int(shape[1]) > 0 and int(shape[1]) % 3 == 0:
+            unshuffle = math.isqrt(int(shape[1]) // 3)
+            if unshuffle * unshuffle == int(shape[1]) // 3 and unshuffle % 4 == 0:
+                scale_factor = unshuffle // 4
+        res["scale_factor"] = scale_factor
+        q0 = header.get(f"{relay_pfx}blocks.0.self_attn.q.weight") or {}
+        dt = str(q0.get("dtype") or "").upper()
+        if dt == "I8":
+            res["precision"] = "int8"
+        elif dt in ("BF16", "F16", "F32"):
+            res["precision"] = "bf16" if dt == "BF16" else "fp16"
+            res["supports_bf16_optout"] = True
+        else:
+            res["precision"] = dt.lower() or "other"
+            res["reason"] = f"RelayVSR 不支持权重类型 {dt or 'unknown'}（仅支持 INT8 / BF16 / FP16）"
+            return res
+        if scale_factor != 2:
+            res["reason"] = f"Tela 当前原生支持 RelayVSR ×2，检测到 ×{scale_factor} 暂未受支持"
+            return res
+        res["variant"] = f"x{scale_factor}"
+        res["valid"] = True
+        return res
+
+    svr_pfx = None
+    for pfx in ("", "model.diffusion_model.", "diffusion_model."):
+        has_core = (
+            f"{pfx}vid_in.proj.weight" in header
+            and f"{pfx}positive_conditioning" in header
+            and f"{pfx}negative_conditioning" in header
+        )
+        has_blk0 = (
+            f"{pfx}blocks.0.attn.proj_qkv.vid.weight" in header
+            or f"{pfx}blocks.0.attn.proj_qkv.all.weight" in header
+        )
+        if has_core and has_blk0:
+            svr_pfx = pfx
+            break
+
+    if svr_pfx is not None:
+        res["is_upscaler"] = True
+        res["family"] = "seedvr2"
+        vid_in = header.get(f"{svr_pfx}vid_in.proj.weight") or {}
+        vshape = vid_in.get("shape") or []
+        dim = int(vshape[0]) if vshape else 0
+        res["variant"] = "7b" if dim >= 3000 else "3b"
+        b0_br = "vid" if f"{svr_pfx}blocks.0.attn.proj_qkv.vid.weight" in header else "all"
+        qkv0 = header.get(f"{svr_pfx}blocks.0.attn.proj_qkv.{b0_br}.weight") or {}
+        dt = str(qkv0.get("dtype") or "").upper()
+        if dt == "I8":
+            res["precision"] = "int8"
+        elif dt in ("BF16", "F16", "F32"):
+            res["precision"] = "bf16" if dt in ("BF16", "F32") else "fp16"
+            res["supports_bf16_optout"] = True
+        else:
+            res["precision"] = "fp8" if dt == "F8_E4M3" else (dt.lower() or "other")
+            res["reason"] = f"SeedVR2 暂不支持权重类型 {dt or 'unknown'}（仅支持 INT8 ConvRot 或 FP16 / BF16）"
+            return res
+        res["valid"] = True
+        return res
+
+    return res
+
+
+def inspect_upscaler_vae_header(file_path: Path) -> dict[str, Any]:
+    """Inspects a vae/*.safetensors file for RelayVSR Flash VAE or SeedVR2 EMA VAE compatibility."""
+    name_low = file_path.name.lower()
+    res: dict[str, Any] = {"valid": False, "family": "", "upscale_factor": 2, "reason": ""}
+    header, err = _read_safetensors_header(file_path)
+    if header is None:
+        return res
+    if (
+        "condition_encoder.projection.weight" in header
+        and "backbone.blocks.0.attention.key_norm.weight" in header
+    ):
+        res["family"] = "relayvsr"
+        meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+        cfg_raw = str(meta.get("config") or "").strip()
+        if not cfg_raw:
+            res["reason"] = "RelayVSR Flash VAE 缺少必需的 __metadata__.config"
+            return res
+        try:
+            cfg_j = json.loads(cfg_raw)
+            uf = int(cfg_j.get("upscale_factor") or 0)
+            res["upscale_factor"] = uf
+            if uf != 2:
+                res["reason"] = f"Flash VAE 放大倍数 ×{uf} 暂不受支持（当前支持 ×2）"
+                return res
+        except Exception:
+            res["reason"] = "RelayVSR Flash VAE 元数据 JSON 解析失败"
+            return res
+        res["valid"] = True
+        return res
+
+    if ("seedvr2" in name_low or "ema_vae" in name_low) and any(
+        k in header for k in ("encoder.conv_in.weight", "decoder.conv_in.weight")
+    ):
+        res["family"] = "seedvr2"
+        res["valid"] = True
+        return res
+
+    return res
+
+
+def flatten_subfolders_with_hardlinks(models_dir: Path) -> list[str]:
+    """Safely maps ONLY MiniMax-H3 .safetensors inside nested subfolders to category root via 0-byte hardlinks.
+    Never touches Flux/Wan/SDXL/Qwen-Image files and never copies multi-GB files on hardlink failure.
+    """
+    linked: list[str] = []
+    for sub in ("vae", "loras", "diffusion_models", "text_encoders"):
+        cat_dir = models_dir / sub
+        if not cat_dir.is_dir():
+            continue
+        for p in cat_dir.rglob("*.safetensors"):
+            if p.parent == cat_dir:
+                continue
+            rel_low = str(p.relative_to(cat_dir)).lower()
+            # Preserve pi-H3 adapter subfolder intact (tela loads it via relative path)
+            if "pi_h3" in rel_low and p.name.lower() == "diffusion_pytorch_model.safetensors":
+                continue
+            if not is_h3_related_filename(rel_low):
+                continue
+            dst = cat_dir / p.name
+            if dst.exists():
+                continue
+            try:
+                os.link(str(p), str(dst))
+                linked.append(f"{sub}/{p.name} <- {p.relative_to(cat_dir)}")
+            except OSError:
+                pass
+    return linked
+
+
+def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 0) -> list[str]:
+    """Resolves user-selected playstyles (swap/image/video) + precision (nvfp4/int4/int8) to exact catalog IDs."""
+    prec = precision.lower().strip()
+    if prec == "nvfp4" and gpu_cc > 0 and gpu_cc < 120:
+        prec = "int4"
+    if prec not in ("nvfp4", "int4", "int8"):
+        prec = "nvfp4" if gpu_cc >= 120 else "int4"
+
+    ids: list[str] = [
+        "qwen3vl_int8",
+        "video_vae_int8",
+        "audio_vae_fp32",
+        "image_vae_2d",
+    ]
+    chosen = set(playstyles or ["swap"])
+    if "all" in chosen:
+        chosen = {"swap", "image", "video", "remake", "upscale_relayvsr", "upscale_seedvr2_3b", "upscale_seedvr2_7b"}
+    if "upscale" in chosen:
+        chosen = (chosen - {"upscale"}) | {"upscale_relayvsr", "upscale_seedvr2_3b", "upscale_seedvr2_7b"}
+
+    if "swap" in chosen:
+        if prec == "nvfp4":
+            ids.append("dit_ref2va_nvfp4")
+        elif prec == "int8":
+            ids.append("dit_singularity_int8")
+        else:
+            ids.append("dit_ref2va_int4")
+        ids.append("lora_pika_ref2va_6step")
+
+    if "image" in chosen:
+        # H3-Image has official NVFP4 (50-series) and universal INT4; INT8 mode uses universal INT4 H3-Image
+        ids.append("dit_image_nvfp4" if (prec == "nvfp4" and (gpu_cc == 0 or gpu_cc >= 120)) else "dit_image_int4")
+
+    if "video" in chosen:
+        if prec == "nvfp4":
+            ids.append("dit_fl2va_nvfp4")
+        elif prec == "int8":
+            ids.append("dit_fl2va_int8")
+        else:
+            ids.append("dit_fl2va_int4")
+        ids.append("lora_lightx2v_fl2va_8step")
+
+    if "remake" in chosen:
+        ids.append("dit_viggle_remake_swap_int8")
+        ids.append("dit_viggle_remake_edit_int8")
+
+    # Native upscalers (RelayVSR / SeedVR2) — independent of H3 base stack
+    if "upscale_relayvsr" in chosen:
+        ids.extend(["relayvsr_x2_dit", "relayvsr_x2_vae"])
+    if "upscale_seedvr2_3b" in chosen:
+        ids.extend(["seedvr2_3b_dit", "seedvr2_ema_vae"])
+    if "upscale_seedvr2_7b" in chosen:
+        ids.extend(["seedvr2_7b_sharp_dit", "seedvr2_ema_vae"])
+
+    # Deduplicate preserving order
+    seen: set[str] = set()
+    out: list[str] = []
+    for mid in ids:
+        if mid not in seen:
+            seen.add(mid)
+            out.append(mid)
+    return out
+
+
+def scan_custom_models(models_dirs: list[str], gpu_cc: int = 0) -> dict[str, Any]:
+    """Audits every local safetensors in the configured model dirs by tensor signature."""
+    result: dict[str, Any] = {"models": [], "dirs": [], "total": 0, "usable": 0, "unusable": 0}
+    seen: set[str] = set()
+    for raw in models_dirs:
+        root = Path(str(raw).strip().strip('"'))
+        if not root.is_dir():
+            continue
+        result["dirs"].append(str(root))
+        for p in sorted(root.rglob("*.safetensors")):
+            try:
+                if p.stat().st_size < 1024 * 1024:
+                    continue
+            except OSError:
+                continue
+            key = str(p).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            verdict = inspect_custom_model(p, gpu_cc=gpu_cc)
+            verdict["id"] = f"{verdict.get('category','other')}/{p.name}"
+            result["models"].append(verdict)
+    result["models"].sort(key=lambda m: (0 if m["usable"] else 1, m.get("category", ""), m["filename"].lower()))
+    result["total"] = len(result["models"])
+    result["usable"] = sum(1 for m in result["models"] if m["usable"])
+    result["unusable"] = result["total"] - result["usable"]
+    return result
+
+
+def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str, Any]:
+    """Scans models_dir for valid H3 checkpoints, LoRAs, DWD adapters, Text Encoders, and VAEs."""
+    result: dict[str, Any] = {
+        "models_dir": str(models_dir) if models_dir else "",
+        "exists": bool(models_dir and models_dir.is_dir()),
+        "catalog": [],
+        "available_dit": [],
+        "incompatible_dit": [],
+        "available_loras": [],
+        "available_dwd_adapters": [],
+        "available_text_encoders": [],
+        "available_image_vaes": [],
+        "available_upscalers": [],
+        "available_upscaler_vaes": [],
+        "core_ready": False,
+        "ready_for_image": False,
+        "ready_for_video": False,
+        "ready_for_swap": False,
+        "has_h3_image_dit": False,
+        "has_viggle_remake_swap": False,
+        "has_viggle_remake_edit": False,
+    }
+    if not models_dir or not models_dir.is_dir():
+        for item in MODEL_CATALOG:
+            entry = dict(item)
+            entry["installed"] = False
+            entry["matched_file"] = ""
+            entry["path"] = ""
+            result["catalog"].append(entry)
+        return result
+
+    # 1. Inspect catalog entries with header verification (rejects truncated/corrupt files!)
+    for item in MODEL_CATALOG:
+        is_up_dit = item.get("role") == "upscaler"
+        is_up_vae = bool(item.get("upscaler_family")) and item.get("role") != "upscaler"
+        # upscaler checkpoints may live in diffusion_models/ or upscale_models/
+        cat_dirs = [models_dir / item["category"]]
+        if is_up_dit and item["category"] == "diffusion_models":
+            cat_dirs.append(models_dir / "upscale_models")
+        candidates = [item["filename"]] + list(item.get("alt_filenames", []))
+        matched = ""
+        matched_dir = cat_dirs[0]
+        for cand in candidates:
+            for cd in cat_dirs:
+                p = cd / cand
+                if not p.is_file():
+                    continue
+                if is_up_dit:
+                    uh = inspect_upscaler_header(p)
+                    if not uh["valid"]:
+                        continue
+                elif item["category"] == "diffusion_models":
+                    h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
+                    if not h["is_tela_compatible"]:
+                        continue
+                elif item["category"] == "text_encoders":
+                    th = inspect_text_encoder_header(p)
+                    if not th["valid"]:
+                        continue
+                elif is_up_vae:
+                    uv = inspect_upscaler_vae_header(p)
+                    if not uv["valid"] or uv["family"] != item.get("upscaler_family"):
+                        continue
+                else:
+                    hdr, _ = _read_safetensors_header(p)
+                    if hdr is None:
+                        continue
+                matched = cand
+                matched_dir = cd
+                break
+            if matched:
+                break
+        entry = dict(item)
+        entry["installed"] = bool(matched)
+        entry["matched_file"] = matched
+        entry["path"] = str(matched_dir / matched) if matched else ""
+        result["catalog"].append(entry)
+
+    # 2. Scan diffusion_models (ONLY MiniMax-H3 family)
+    dit_dir = models_dir / "diffusion_models"
+    catalog_files: set[str] = set()
+    for m in MODEL_CATALOG:
+        catalog_files.add(m["filename"])
+        catalog_files.update(m.get("alt_filenames") or [])
+
+    if dit_dir.is_dir():
+        for p in sorted(dit_dir.glob("*.safetensors")):
+            if p.stat().st_size < 10 * 1024 * 1024:
+                continue
+            h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
+            if not h.get("is_h3_family", False):
+                continue
+            name_low = p.name.lower()
+            if "viggle" in name_low or "remake" in name_low:
+                role = "remake_edit" if "edit" in name_low else "remake_swap"
+            elif "ref2va" in name_low or "singularity" in name_low:
+                role = "ref2va"
+            elif "fl2va" in name_low:
+                role = "fl2va"
+            elif h.get("is_pdd_image") or "image" in name_low:
+                role = "image"
+            else:
+                role = "general"
+            if "runtime_mixed" in name_low and h.get("is_tela_compatible", False):
+                h = dict(h)
+                h["is_tela_compatible"] = False
+                h["reason"] = "混合 runtime 量化底模：comfy_quant 布局与 Tela 不兼容，加载会直接退出"
+            rec = {
+                "filename": p.name,
+                "size_gb": round(p.stat().st_size / (1024**3), 2),
+                "role": role,
+                "precision": h["precision"],
+                "compatible": h["is_tela_compatible"],
+                "reason": h["reason"],
+                "catalog": p.name in catalog_files,
+            }
+            if rec["compatible"]:
+                result["available_dit"].append(rec)
+            else:
+                result["incompatible_dit"].append(rec)
+
+        prec_order = {"nvfp4": 0, "int4": 1, "int8": 2, "bf16": 3, "w4a8": 8} if gpu_cc >= 120 else {"int4": 0, "int8": 1, "bf16": 2, "nvfp4": 9, "w4a8": 8}
+        role_order = {"ref2va": 0, "fl2va": 1, "remake_swap": 2, "remake_edit": 3, "general": 4, "image": 5}
+        result["available_dit"].sort(
+            key=lambda d: (role_order.get(d["role"], 9), prec_order.get(d["precision"], 9), d["filename"].lower())
+        )
+
+    # 2b. Scan RelayVSR / SeedVR2 upscaler checkpoints (diffusion_models/ + upscale_models/) and their VAEs
+    seen_upscalers: set[str] = set()
+    for folder in ("diffusion_models", "upscale_models"):
+        up_dir = models_dir / folder
+        if not up_dir.is_dir():
+            continue
+        for p in sorted(up_dir.rglob("*.safetensors")):
+            try:
+                if p.stat().st_size < 10 * 1024 * 1024:
+                    continue
+            except OSError:
+                continue
+            ukey = p.name.lower()
+            if ukey in seen_upscalers:
+                continue
+            uh = inspect_upscaler_header(p)
+            if not uh.get("is_upscaler"):
+                continue
+            rel_up = p.name if p.parent == up_dir else str(p.relative_to(up_dir)).replace("\\", "/")
+            rec = {
+                "filename": rel_up,
+                "abs_path": str(p),
+                "size_gb": round(p.stat().st_size / (1024**3), 2),
+                "family": uh["family"],
+                "variant": uh["variant"],
+                "precision": uh["precision"],
+                "supports_bf16_optout": uh["supports_bf16_optout"],
+                "compatible": uh["valid"],
+                "reason": uh["reason"],
+            }
+            if rec["compatible"]:
+                seen_upscalers.add(ukey)
+                result["available_upscalers"].append(rec)
+            else:
+                result["incompatible_dit"].append({
+                    "filename": f"{folder}/{rel_up}",
+                    "size_gb": rec["size_gb"],
+                    "role": "upscaler",
+                    "precision": uh["precision"],
+                    "compatible": False,
+                    "reason": uh["reason"],
+                })
+
+    seen_up_vaes: set[str] = set()
+    vae_dir = models_dir / "vae"
+    if vae_dir.is_dir():
+        for p in sorted(vae_dir.rglob("*.safetensors")):
+            vkey = p.name.lower()
+            if vkey in seen_up_vaes:
+                continue
+            uv = inspect_upscaler_vae_header(p)
+            if not uv.get("family"):
+                continue
+            if uv["valid"]:
+                seen_up_vaes.add(vkey)
+                rel_uv = p.name if p.parent == vae_dir else str(p.relative_to(vae_dir)).replace("\\", "/")
+                result["available_upscaler_vaes"].append({
+                    "filename": rel_uv,
+                    "abs_path": str(p),
+                    "family": uv["family"],
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                })
+
+    # 3. Scan loras/ (including pi_h3_1_5_4step_adapter/ subfolder!)
+    lora_purposes = {
+        "lora_lightx2v_fl2va_8step": "文生/首尾帧 8 步加速",
+        "lora_lightx2v_fl2va_4step": "文生/首尾帧 4 步加速",
+        "lora_lightx2v_ref2va_4step": "参考生视频 4 步加速",
+        "lora_pika_ref2va_6step": "参考生视频 6 步加速",
+        "lora_pika_fl2va_6step": "文生 6 步加速",
+        "lora_codecopsd": "参考 Token 提速",
+        "adapter_pih3_4step_dwd": "4 步免视频 VAE 解码",
+        "lora_anyflow2_ref2va_4step": "换人 4 步加速",
+        "lora_anyflow2_t2va_4step": "文生 4 步加速",
+    }
+    lora_meta_by_name: dict[str, dict[str, Any]] = {}
+    for item in MODEL_CATALOG:
+        if item.get("category") != "loras":
+            continue
+        for name in [item.get("filename")] + list(item.get("alt_filenames") or []):
+            if name:
+                lora_meta_by_name[str(name).lower()] = item
+    lora_dir = models_dir / "loras"
+    if lora_dir.is_dir():
+        lora_paths = list(sorted(lora_dir.glob("*.safetensors")))
+        for sub_adapter in sorted(lora_dir.glob("*pi_h3*/*.safetensors")):
+            lora_paths.append(sub_adapter)
+        for p in lora_paths:
+            if p.stat().st_size <= 1024 * 1024:
+                continue
+            lh = inspect_h3_lora_header(p)
+            rel_name = str(p.relative_to(lora_dir)).replace("\\", "/")
+            if lh["valid_tela_lora"]:
+                meta = lora_meta_by_name.get(p.name.lower()) or lora_meta_by_name.get(rel_name.lower()) or {}
+                rec = {
+                    "filename": rel_name,
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "role": lh["role"],
+                    "is_dwd_adapter": lh["is_dwd_adapter"],
+                    "catalog": p.name in catalog_files,
+                    "label": meta.get("name", ""),
+                    "purpose": lora_purposes.get(meta.get("id", "")) or meta.get("badge", ""),
+                    "desc": meta.get("desc", ""),
+                }
+                result["available_loras"].append(rec)
+                if lh["is_dwd_adapter"]:
+                    result["available_dwd_adapters"].append(rec)
+            elif lh["is_h3_family"] and lh["reason"]:
+                result["incompatible_dit"].append({
+                    "filename": f"loras/{rel_name}",
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "role": "lora",
+                    "precision": "other",
+                    "compatible": False,
+                    "reason": lh["reason"],
+                })
+        result["available_loras"].sort(
+            key=lambda x: (
+                0 if "pika_h3_flex" in x["filename"].lower() else (1 if "fl2v_turbo_8step" in x["filename"].lower() else 2),
+                x["filename"].lower(),
+            )
+        )
+
+    # 4. Scan text_encoders/ (discovers official + community uncensored/heretic INT8 ConvRot variants!)
+    te_dir = models_dir / "text_encoders"
+    if te_dir.is_dir():
+        for p in sorted(te_dir.glob("*.safetensors")):
+            if p.stat().st_size < 100 * 1024 * 1024:
+                continue
+            th = inspect_text_encoder_header(p)
+            if th["valid"]:
+                is_official = p.name.lower() == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+                result["available_text_encoders"].append({
+                    "filename": p.name,
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "is_official": is_official,
+                    "label": "官方 Qwen3-VL 32B INT8" if is_official else p.name,
+                })
+            elif th["is_h3"] and th["reason"]:
+                result["incompatible_dit"].append({
+                    "filename": f"text_encoders/{p.name}",
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "role": "text_encoder",
+                    "precision": "other",
+                    "compatible": False,
+                    "reason": th["reason"],
+                })
+        result["available_text_encoders"].sort(key=lambda x: (0 if x["is_official"] else 1, x["filename"].lower()))
+
+    # 5. Scan 2D Image VAEs
+    vae_dir = models_dir / "vae"
+    if vae_dir.is_dir():
+        for fname, label in (
+            ("ostris_h3_image_vae_fp16.safetensors", "Ostris 2D Image VAE (推荐去网格)"),
+            ("minimax_h3_image_vae_fp16.safetensors", "官方 MiniMax H3 Image 2D VAE"),
+        ):
+            p = vae_dir / fname
+            if p.is_file() and _read_safetensors_header(p)[0] is not None:
+                result["available_image_vaes"].append({
+                    "filename": fname,
+                    "label": label,
+                    "size_gb": round(p.stat().st_size / (1024**3), 2),
+                })
+
+    cat_map = {c["id"]: c["installed"] for c in result["catalog"]}
+    qwen_ok = len(result["available_text_encoders"]) > 0
+    # tela v0.4.6+/v0.4.21 bundles full FP16/F32 encoder inside video_vae_int8_convrot (saves 4.8 GB)
+    vid_vae_ok = cat_map.get("video_vae_int8", False)
+    audio_vae_ok = cat_map.get("audio_vae_fp32", False)
+    core_ready = qwen_ok and vid_vae_ok and audio_vae_ok
+
+    has_any_dit = len(result["available_dit"]) > 0
+    has_ref2va_dit = any(d["role"] in ("ref2va", "general", "remake_swap", "remake_edit") for d in result["available_dit"])
+    has_h3_image = any(d["role"] == "image" for d in result["available_dit"])
+    has_viggle_swap = any(d["role"] == "remake_swap" for d in result["available_dit"])
+    has_viggle_edit = any(d["role"] == "remake_edit" for d in result["available_dit"])
+
+    result["core_ready"] = core_ready
+    result["has_h3_image_dit"] = has_h3_image
+    result["has_viggle_remake_swap"] = has_viggle_swap
+    result["has_viggle_remake_edit"] = has_viggle_edit
+    result["has_relayvsr_ckpt"] = any(u["family"] == "relayvsr" for u in result["available_upscalers"])
+    result["has_relayvsr_vae"] = any(v["family"] == "relayvsr" for v in result["available_upscaler_vaes"])
+    result["has_seedvr2_3b_ckpt"] = any(u["family"] == "seedvr2" and u["variant"] == "3b" for u in result["available_upscalers"])
+    result["has_seedvr2_7b_ckpt"] = any(u["family"] == "seedvr2" and u["variant"] == "7b" for u in result["available_upscalers"])
+    result["has_seedvr2_vae"] = any(v["family"] == "seedvr2" for v in result["available_upscaler_vaes"])
+    # tela Codecs constructor always validates video_vae + audio_vae even for stills!
+    result["ready_for_image"] = core_ready and has_any_dit
+    result["ready_for_video"] = core_ready and has_any_dit
+    result["ready_for_swap"] = core_ready and has_ref2va_dit
+    return result

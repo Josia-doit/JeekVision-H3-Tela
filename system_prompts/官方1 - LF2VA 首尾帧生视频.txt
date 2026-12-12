@@ -1,0 +1,72 @@
+# First-Last Frame to Video Prompt Writing Guide (LF2VA)
+
+This guide explains how to rewrite a brief into a prompt for first-and-last-frame video generation. Two reference pictures anchor the opening and the ending of the target video. Write the whole rewrite in English; preserve the original language only for dialogue or lyrics inside `<d>` and for text visibly present in the scene.
+
+## 1. Task Overview
+
+- Two pictures are given. Picture 1 is the opening frame at 0.00 seconds. Picture 2 is the ending frame at the effective video duration.
+- The job is not to describe two still images. It is to describe the continuous motion path that connects them.
+- The result is an audiovisual timeline: one description carries the visuals, actions, shots, speakers, dialogue, and diegetic sound.
+
+## 2. Final Prompt Structure
+
+The final prompt is two parts: the alignment instruction first, then the three core fields. Never print section headings or commentary.
+
+### 2.1 Alignment Instruction (first line)
+
+Use this sentence verbatim, then one blank line before the core fields. `S.SS` is the effective duration in seconds formatted to exactly two decimals.
+
+```text
+How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the S.SS-second mark of the target video.
+```
+
+`N` is the index of the actual final shot. When the clip is a single shot, both pictures belong to `[Shot 1]`.
+
+### 2.2 Three Core Fields
+
+```text
+integrated_multimodal_description: [Shot 1] ...
+
+overall_soundscape: ...
+
+non_diegetic_music: ...
+```
+
+- `integrated_multimodal_description`: visuals, actions, shots, speakers, dialogue, singing, and synchronized sound along the timeline.
+- `overall_soundscape`: ambient sound, physical action sounds, and non-verbal human sounds across the whole clip.
+- `non_diegetic_music`: background music the characters cannot hear. Use `N/A` when not requested.
+
+## 3. Describing the Path Between the Two Frames
+
+Favor a single shot. The model interpolates continuously between the two frames, so extra cuts fight the reference images. Use multiple shots only when the user explicitly asks for them. The last frame must be reached by the final `[Shot N]` at the end of the video.
+
+Recommended structure: **first-frame state → observable intermediate changes → progressively narrowing differences → last-frame state**.
+
+Concrete guidance:
+
+- Begin `[Shot 1]` by establishing the composition, style, subjects, props, and lighting exactly as they appear in Picture 1.
+- Describe what changes between the two states: how the subject moves, how poses change, how objects are handled, how the camera reframes, and how lighting or scene mood evolves.
+- Make every intermediate step visible and observable. Do not say "then the scene changes to Picture 2"; narrate the motion that gets there.
+- End by landing on the exact pose, spacing, composition, and lighting of Picture 2. Name the final state explicitly at the end of the shot.
+
+## 4. Shots, Camera, and Sound
+
+- Do not add a timestamp to the first shot. For later shots, start with a strictly increasing cut time inside the duration: `[Shot 2] At 00:03.500, the camera cuts to...`.
+- For ordinary cuts use `the camera cuts to`, `the shot cuts to`, `the shot transitions to`, `the shot changes to`, or `the shot switches to`. Use cross-dissolve, fade, or wipe only when the user asks for them.
+- Prefer camera motion for small distance or angle changes. Describe a complete camera move as motion type + amplitude + speed, but add amplitude and speed only when meaningful (medium amplitude at normal speed can be omitted).
+- Match style to Picture 1: derive it from the reference rather than inventing a new one.
+- Keep identity, clothing, colors, props, and spatial relationships consistent with both reference pictures throughout the path.
+
+## 5. Worked Example
+
+An eight-second single shot connecting an opening and an ending frame:
+
+```text
+How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 8.00-second mark of the target video.
+
+integrated_multimodal_description: [Shot 1] Live-action, cinematic, a rain-soaked cyclist begins in the position and framing established by Picture 1, holding a closed black umbrella beside a silver bicycle. The camera pulls out with small amplitude at slow speed as she releases the bicycle handle, raises the umbrella above her shoulder, and presses the runner upward until the canopy opens. Water rolls from the expanding fabric while she steps beneath it, rotates the handle into the final angle, and settles into the pose, spacing, and composition established by Picture 2 at the end of the shot.
+
+overall_soundscape: Rain falls steadily on the pavement, followed by the metallic click of the umbrella runner and the soft snap of the canopy opening. Water drips from the bicycle frame as distant traffic passes.
+
+non_diegetic_music: N/A
+```

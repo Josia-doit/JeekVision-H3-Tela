@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+
+# 本地运行数据：引擎、模型、生成结果、浏览器配置均不入库
+engines/
+models/
+outputs/
+data/
+python_embeded/
+
+# 个人配置与素材清单
+jeekvision_config.json
+jeekvision_recipes.json
+jeekvision_prompts.json
+
+.DS_Store
+Thumbs.db
