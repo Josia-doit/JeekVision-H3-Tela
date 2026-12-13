@@ -26,9 +26,24 @@ _OFFICIAL = {
     "image_t2i": ("t2i", "文生图", "image-t2i"),
     "common": ("通用规则", "common"),
 }
-DEFAULT_PROMPT = "官方2 - Ref2VA 参考生视频（六段式结构）.txt"
+DEFAULT_PROMPT = "02 Ref2VA 六段式 SixSection.txt"
 AUTO_VALUE = "__official_auto__"
 CUSTOM_VALUE = "__custom__"
+
+# 旧版文件名 → 新版：升级后老配置里的旧名自动映射到改名后的文件。
+LEGACY_NAMES = {
+    "官方1 - LF2VA 首尾帧生视频.txt": "01 LF2VA 首尾帧 FirstLast.txt",
+    "官方2 - Ref2VA 参考生视频（六段式结构）.txt": "02 Ref2VA 六段式 SixSection.txt",
+    "官方3 - T2VA+I2VA 视频通用三段式（文生视频、图生视频）.txt": "03 Video 视频通用 General.txt",
+    "官方4 - T2I文生图.txt": "04 T2I 文生图 TextToImage.txt",
+    "官方5 - I2I编辑图像.txt": "05 I2I 编辑图像 ImageEdit.txt",
+    "通用规则.md": "06 Common 通用规则 Common.md",
+}
+
+
+def canon_name(name: str) -> str:
+    """把旧版文件名归一到新版；其余原样返回。"""
+    return LEGACY_NAMES.get((name or "").strip(), name)
 
 
 def ensure_dir() -> Path:
@@ -68,6 +83,7 @@ def list_prompts() -> list[dict[str, Any]]:
 
 
 def read_prompt(name: str) -> str:
+    name = canon_name(name)
     p = _safe_name(name)
     if p is None or not p.is_file():
         raise FileNotFoundError(f"找不到系统提示词文件：{name}")

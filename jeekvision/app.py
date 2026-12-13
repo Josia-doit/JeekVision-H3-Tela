@@ -124,6 +124,8 @@ BIN_DIR = _env_path("JEEK_TELA_BIN", DEFAULT_BIN_DIR)
 DEFAULT_MODEL_DIR = _env_path("JEEK_TELA_MODELS", DEFAULT_MODELS_DIR)
 TELA_EXE = BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
 OUTPUT_DIR = ROOT_DIR / "outputs"
+# 临时文件与缓存统一放根目录 cache/，outputs 只留正式作品与上传素材。
+CACHE_DIR = ROOT_DIR / "cache"
 # 运行日志：每次任务独立归档到 logs/runs/，含参数快照 + 引擎命令 + 全程输出。
 LOG_DIR = ROOT_DIR / "logs"
 RUN_LOG_DIR = LOG_DIR / "runs"
@@ -230,8 +232,11 @@ WORKFLOWS_DIR = ROOT_DIR / "workflows"
 WORKFLOW_EXT = ".jv"
 
 BIN_DIR.mkdir(parents=True, exist_ok=True)
-for sub in ("images", "videos", "swaps", "upscales", "uploads", "cache"):
+for sub in ("images", "videos", "upscales", "uploads"):
     (OUTPUT_DIR / sub).mkdir(parents=True, exist_ok=True)
+for sub in ("thumbs", "prepared"):
+    (CACHE_DIR / sub).mkdir(parents=True, exist_ok=True)
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 WORKFLOWS_DIR.mkdir(parents=True, exist_ok=True)
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\].*?(?:\x07|\x1b\\)")
@@ -796,12 +801,25 @@ def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict
     if not (TELA_EXE.is_file() and check_cublas_installed()):
         return None, ""
     cmd = [str(TELA_EXE), "doctor", "--json", "--device", str(max(0, int(device)))]
-    if models_dir:
-        cmd += ["--models", models_dir]
     env = dict(os.environ)
     env["NO_COLOR"] = "1"
-    if models_dir:
-        env["TELA_MODELS"] = models_dir
+    # 不传 --models：它会禁用 COMFYUI_MODELS 只读回退目录，附加目录里的模型列不出来。
+    try:
+        _mc = load_config()
+        _dirs = [str(p) for p in (_mc.get("model_dirs") or [_mc.get("models_dir", "")]) if str(p).strip()]
+        if not _dirs and models_dir:
+            _dirs = [str(models_dir)]
+        if _dirs:
+            env["TELA_MODELS"] = _dirs[0]
+            _primary = os.path.normcase(os.path.abspath(_dirs[0]))
+            _extra = [p for p in _dirs[1:] if Path(p).is_dir() and os.path.normcase(os.path.abspath(p)) != _primary]
+            if _extra:
+                env["COMFYUI_MODELS"] = _extra[0]
+            else:
+                env.pop("COMFYUI_MODELS", None)
+    except Exception:
+        if models_dir:
+            env["TELA_MODELS"] = models_dir
     try:
         proc = subprocess.run(
             cmd,
@@ -1502,7 +1520,7 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
 # ==============================================================================
 # Global Task Runner & Live Log Broadcaster (Single GPU Serial Queue)
 # ==============================================================================
-DEBUG_LOG_FILE = OUTPUT_DIR / "latest_debug.log"
+DEBUG_LOG_FILE = LOG_DIR / "latest_debug.log"
 
 _LOG_SECRET_KEYS = {
     "api_key", "apikey", "plato_key", "token", "access_token", "secret",
@@ -1777,6 +1795,9 @@ class TelaHudParser:
         self._dirty = False
         self._cr_wrote_row = False
         self._pending_cr_log = ""
+        self._in_patch = False  # in-place row-patch frame in progress: suppress torn mid-frames
+        self._last_write_at = 0.0  # last HUD row write; an input idle gap marks a patch-frame boundary
+        self.frame_idle = 0.035  # tela emits one frame's patch rows back-to-back; a longer gap = frame end
 
     def _write_row(self, row: str, *, advance: bool) -> None:
         if self.cursor < 0:
@@ -1790,15 +1811,35 @@ class TelaHudParser:
         if advance:
             self.cursor += 1
         self._dirty = True
+        self._last_write_at = time.monotonic()
+
+    def _commit_frame(self) -> None:
+        """Emit one complete virtual-screen snapshot (never a mid-patch partial state)."""
+        if not self._dirty or not self.rows:
+            return
+        self.on_hud(list(self.rows))
+        self.last_emit = time.monotonic()
+        self._dirty = False
 
     def _maybe_emit(self, *, force: bool = False) -> None:
         if not self._dirty or not self.rows:
             return
         now = time.monotonic()
-        if force or self.cursor >= len(self.rows) or (now - self.last_emit) >= self.emit_interval:
-            self.on_hud(list(self.rows))
-            self.last_emit = now
-            self._dirty = False
+        if force:
+            # Explicit frame boundary (cursor show/hide or stream flush): full snapshot is ready.
+            self._commit_frame()
+            return
+        if self._in_patch:
+            # A patch frame rewrites rows one by one. Emitting between two patches leaks a
+            # torn frame (first row new, last row still old) — this is the occasional
+            # first/last-row desync. Only emit after the input went idle, meaning the whole
+            # patch batch for this frame has landed.
+            if (now - self._last_write_at) >= self.frame_idle:
+                self._commit_frame()
+            return
+        # Full-frame redraw (hide + N lines + show) has an explicit show-cursor end.
+        # Stay silent until that force so a half-drawn frame is never emitted.
+        return
 
     def _enter_hud(self) -> None:
         self.in_hud = True
@@ -1807,15 +1848,23 @@ class TelaHudParser:
         self._dirty = False
         self._cr_wrote_row = False
         self._pending_cr_log = ""
+        self._in_patch = False
         self.on_status("")
 
     def _exit_hud(self) -> None:
+        self._in_patch = False
         self._maybe_emit(force=True)
         self.in_hud = False
         self._cr_wrote_row = False
         self.on_status("")
 
     def feed_char(self, ch: str) -> None:
+        # Idle-gap commit: tela's patch rows for one frame arrive back-to-back, then pause.
+        # When a new character arrives after that pause, the previous patch batch is complete
+        # and safe to emit. This covers patch frames that carry no explicit cursor-show end.
+        if self._in_patch and self._dirty and (time.monotonic() - self._last_write_at) >= self.frame_idle:
+            self._commit_frame()
+            self._in_patch = False
         if ch == "\n":
             line = self.buf
             self.buf = ""
@@ -1833,6 +1882,9 @@ class TelaHudParser:
                 if not self.in_hud:
                     self.in_hud = True
                     self.on_status("")
+                # Full-frame redraw begins with an up-cursor on the first row: leave patch mode
+                # so the subsequent row-by-row writes are treated as one atomic frame.
+                self._in_patch = False
                 self.cursor = max(0, self.cursor - int(m_up.group(1)))
                 line = HUD_UP_RE.sub("", line).lstrip("\r")
                 cr_wrote = False
@@ -1878,12 +1930,13 @@ class TelaHudParser:
                 if not self.in_hud:
                     self.in_hud = True
                     self.on_status("")
+                self._in_patch = True
                 self.cursor = max(0, self.cursor - int(m_up.group(1)))
                 rest = HUD_UP_RE.sub("", seg).replace(HUD_EL, "")
                 if rest:
                     self._write_row(rest, advance=False)
                     self._cr_wrote_row = True
-                    self._maybe_emit(force=True)
+                    self._maybe_emit(force=False)
             elif m_down and self.in_hud:
                 if m_up:
                     self.cursor = max(0, self.cursor - int(m_up.group(1)))
@@ -1895,7 +1948,7 @@ class TelaHudParser:
                     self._write_row(row, advance=False)
                 if m_down:
                     self.cursor = min(len(self.rows), self.cursor + int(m_down.group(1)))
-                self._maybe_emit(force=True)
+                self._maybe_emit(force=False)
             elif self.in_hud:
                 has_el = HUD_EL in seg
                 row = seg.replace(HUD_EL, "")
@@ -2183,6 +2236,22 @@ class TaskManager:
         merged_env["NO_COLOR"] = "1"
         merged_env["PIP_PROGRESS_BAR"] = "on"
         merged_env["TQDM_MININTERVAL"] = "1.0"
+        # 模型根目录统一走环境变量：tela 一旦看到 --models，就会禁用 COMFYUI_MODELS
+        # 只读回退根目录，导致附加目录里的 video VAE 等资源找不到。
+        # TELA_MODELS = 主目录（可写），COMFYUI_MODELS = 第一个附加目录（只读，tela 只收单个）。
+        try:
+            _mc = load_config()
+            _dirs = [str(p) for p in (_mc.get("model_dirs") or [_mc.get("models_dir", "")]) if str(p).strip()]
+            if _dirs:
+                merged_env["TELA_MODELS"] = _dirs[0]
+                _primary = os.path.normcase(os.path.abspath(_dirs[0]))
+                _extra = [p for p in _dirs[1:] if Path(p).is_dir() and os.path.normcase(os.path.abspath(p)) != _primary]
+                if _extra:
+                    merged_env["COMFYUI_MODELS"] = _extra[0]
+                else:
+                    merged_env.pop("COMFYUI_MODELS", None)
+        except Exception:
+            pass
         if env:
             for k, v in env.items():
                 if v == "":
@@ -2344,6 +2413,7 @@ async def _no_cache_web_assets(request, call_next):
 
 
 app.mount("/outputs", StaticFiles(directory=str(OUTPUT_DIR)), name="outputs")
+app.mount("/cache", StaticFiles(directory=str(CACHE_DIR)), name="cache")
 app.mount("/static", StaticFiles(directory=str(PACKAGE_DIR / "web")), name="static")
 
 
@@ -2685,7 +2755,7 @@ def resolve_auto_checkpoint_and_lora(
     allow_missing_for_preview: bool = False,
 ) -> tuple[str, str]:
     """Resolves 'auto' checkpoint/LoRA while 100% respecting any explicit user selection."""
-    scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc)
+    scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
     dits = scan.get("available_dit", [])
     loras = scan.get("available_loras", [])
 
@@ -2778,7 +2848,7 @@ def resolve_dwd_adapter(models_dir: str, requested_dwd: str, gpu_cc: int = 0) ->
     if not raw or raw.lower() == "none":
         return ""
     if raw.lower() == "auto_pih3":
-        scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc)
+        scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
         dwds = scan.get("available_dwd_adapters", [])
         return dwds[0]["filename"] if dwds else ""
     return raw
@@ -2847,7 +2917,7 @@ def resolve_chain_upscaler_spec(
     if Path(base).is_file() or (not is_relay and not is_seed):
         return text
     models_dir = str((cfg or {}).get("models_dir", "") or "")
-    scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=int((doc or {}).get("gpu_cc") or 0))
+    scan = _scan_all_model_dirs(models_dir, gpu_cc=int((doc or {}).get("gpu_cc") or 0))
     ups = scan.get("available_upscalers") or []
     # x4 别名（tela 0.5.20）：relayvsr-x4 / relayvsr:x4 / -x4 都要匹配 ×4 底座。
     relay_x4 = is_relay and ("x4" in low or "4x" in low)
@@ -4086,7 +4156,7 @@ def _validate_l0_l2_l3_common(
 
     if has_dwd:
         if is_lowbit or ckpt_role != "fl2va":
-            scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc)
+            scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
             fl2va_int8 = next(
                 (d["filename"] for d in scan.get("available_dit", []) if d["role"] == "fl2va" and d["precision"] == "int8"),
                 "",
@@ -4328,6 +4398,12 @@ def compile_video_plan(
 
     submode = req.video_submode or "standard"
     items = [x.strip() for x in req.ref_items if x.strip()]
+    # 无素材 = 文生视频，与用户所选的界面模式无关。前端在素材清空时已把 submode 归一为
+    # standard；这里是兜底，覆盖 API 直调、旧工作流与「复用参数」等绕过前端同步的路径，
+    # 避免空素材仍走 multiref/fl2va 触发硬错误或选错底座。
+    has_any_ref = bool(items) or bool((req.ref_image or "").strip()) or bool((req.first_frame or "").strip()) or bool((req.last_frame or "").strip())
+    if not has_any_ref and submode in ("multiref", "fl2va", "standard"):
+        submode = "standard"
     img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:9] if submode == "multiref" else ([req.ref_image.strip()] if submode == "standard" and req.ref_image.strip() else [])
     vid_refs = [x for x in items if _is_video_path(x)][:3] if submode == "multiref" else []
     aud_refs = [x for x in items if _is_audio_path(x)][:3] if submode == "multiref" else []
@@ -4428,6 +4504,20 @@ def compile_video_plan(
     raw_wf = int(req.window_frames or 141)
     raw_wo = int(req.window_overlap or default_h3_overlap(raw_wf))
     prompt_beats = count_prompt_window_beats(req.prompt)
+    # 配置页实时预告：preview 阶段预演生成时的自动节拍编排判据（纯判据，不调 LLM），
+    # 让用户改分辨率/时长时时间轴就显示真实会分几段，而不是等生成时才静默分段。
+    # 生成路径在 worker 里另行编排；这里只影响 preview 的 effective 显示，不改执行。
+    auto_seg_note = ""
+    if is_preview and prompt_beats <= 1:
+        _mp_val = (tw * th) / 1_000_000.0
+        _pred_beats, _pred_reason = predict_auto_beats(
+            prompt=req.prompt, seconds=req.seconds, frames=frames, mp_val=_mp_val,
+            ref_img_count=len(img_refs), has_video_ref=bool(vid_refs),
+            submode=submode, window_mode=req.window_mode, has_dwd=has_dwd, doc=doc,
+        )
+        if _pred_beats >= 2:
+            prompt_beats = _pred_beats
+            auto_seg_note = f"自动编排预测：{_pred_reason}，预计 {_pred_beats} 段（生成时按此分段，原文不变）"
     vplan = evaluate_vram_and_window(
         vram_total_gb=vram_gb,
         vram_free_gb=vram_free_gb,
@@ -4627,10 +4717,19 @@ def compile_video_plan(
     if len(vid_refs) >= 2 and audio_arg not in ("generate", "none"):
         audio_arg = "generate"
 
+    # Model files may live in any configured directory. Convert the resolved
+    # filenames to absolute paths so tela loads them regardless of which root
+    # --models points at (all model dirs are equivalent).
+    ckpt_arg = abs_model_path(effective_ckpt, cfg, "diffusion_models", "upscale_models")
+    lora_arg = abs_model_path(effective_lora, cfg, "loras")
+    lora2_arg = abs_model_path(req.lora2, cfg, "loras")
+    dwd_arg = abs_model_path(resolved_dwd, cfg, "loras", "model_patches")
+    text_enc_arg = resolve_text_encoder(req.text_encoder, cfg)
+
     # Build real command
     flags = select_quant_and_lora_flags(
         effective_ckpt,
-        effective_lora,
+        lora_arg,
         vram_gb,
         policy,
         gpu_cc=gpu_cc,
@@ -4644,9 +4743,9 @@ def compile_video_plan(
         ref_cache=req.ref_cache,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
-        lora2_file=req.lora2,
+        lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
-        dwd_adapter=resolved_dwd,
+        dwd_adapter=dwd_arg,
         steps=req.steps,
         sampler=req.sampler,
         cfg=eff_cfg,
@@ -4659,7 +4758,7 @@ def compile_video_plan(
         spark_topk=req.spark_topk,
         step_cache=req.step_cache,
         step_cache_thresh=req.step_cache_thresh,
-        text_encoder=req.text_encoder,
+        text_encoder=text_enc_arg,
         is_video=True,
         explicit_vram_budget=vplan["vram_budget"],
     )
@@ -4668,10 +4767,8 @@ def compile_video_plan(
         str(TELA_EXE),
         "render",
         *_device_cli_flags(doc, cfg),
-        "--models",
-        models_dir,
         "--checkpoint",
-        effective_ckpt,
+        ckpt_arg,
         *flags,
         "--size",
         target_size,
@@ -4736,7 +4833,7 @@ def compile_video_plan(
     cmd += extra_tokens
     append_compat_engine_flags(cmd, req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts)
     if "--preview" not in cmd:
-        cmd += ["--preview", "on"]
+        cmd += ["--preview", "on" if bool(getattr(req, "preview_enabled", True)) else "off"]
     _append_extra_loras(cmd, req, infer_ckpt_precision(effective_ckpt) in ("nvfp4", "int4"))
     if submode == "shots" and norm_shots:
         cmd += ["--shots", storyboard_arg]
@@ -4767,6 +4864,7 @@ def compile_video_plan(
             "window_overlap": wo,
             "prompt_beats": prompt_beats,
             "actual_windows": actual_windows,
+            "auto_seg_note": auto_seg_note,
             "video_submode": submode,
             "shots": norm_shots,
             "shots_follow_first": bool(req.shots_follow_first),
@@ -4808,7 +4906,7 @@ def compile_swap_plan(
     clip_dur: float = 0.0,
     final_audio: str = "",
     guide_input_path_str: str = "<guide_video>",
-    out_path_str: str = "outputs/swaps/preview.mp4",
+    out_path_str: str = "outputs/videos/preview.mp4",
     prompt_arg: str = "@prompt.txt",
     neg_prompt_arg: str = "",
     is_preview: bool = False,
@@ -4881,7 +4979,7 @@ def compile_swap_plan(
     eff_keyframe_until = max(0.0, min(1.0, float(req.keyframe_until if req.keyframe_until is not None else 0.9)))
     if is_remake:
         if models_dir:
-            scan_rm = scan_models_directory(Path(models_dir), gpu_cc=gpu_cc)
+            scan_rm = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
             has_match = any(d["filename"] == final_ckpt for d in scan_rm.get("available_dit", []))
             if not has_match:
                 _add_conflict(
@@ -5108,9 +5206,15 @@ def compile_swap_plan(
             **fix_kw,
         )
 
+    ckpt_arg = abs_model_path(final_ckpt, cfg, "diffusion_models", "upscale_models")
+    lora_arg = abs_model_path(final_lora, cfg, "loras")
+    lora2_arg = abs_model_path(req.lora2, cfg, "loras")
+    text_enc_arg = resolve_text_encoder(req.text_encoder, cfg)
+    codec_lora_arg = abs_model_path("codecopsd_minimax_h3_ref2va.safetensors", cfg, "loras")
+
     flags = select_quant_and_lora_flags(
         final_ckpt,
-        final_lora,
+        lora_arg,
         vram_gb,
         policy,
         gpu_cc=gpu_cc,
@@ -5127,7 +5231,7 @@ def compile_swap_plan(
         keyframe_until=eff_keyframe_until,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
-        lora2_file=req.lora2,
+        lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         steps=req.steps,
         sampler=req.sampler,
@@ -5140,7 +5244,7 @@ def compile_swap_plan(
         spark_min_rows=req.spark_min_rows,
         step_cache=req.step_cache,
         step_cache_thresh=req.step_cache_thresh,
-        text_encoder=req.text_encoder,
+        text_encoder=text_enc_arg,
         is_video=True,
         explicit_vram_budget=vplan["vram_budget"],
     )
@@ -5149,14 +5253,12 @@ def compile_swap_plan(
         str(TELA_EXE),
         "render",
         *_device_cli_flags(doc, cfg),
-        "--models",
-        models_dir,
         "--checkpoint",
-        final_ckpt,
+        ckpt_arg,
         *flags,
     ]
     if eff_ref_tokens == "codec":
-        cmd += ["--lora", "codecopsd_minimax_h3_ref2va.safetensors:1.0:ref", "--ref-tokens", "codec"]
+        cmd += ["--lora", f"{codec_lora_arg}:1.0:ref", "--ref-tokens", "codec"]
     elif eff_ref_tokens.startswith("pcrg"):
         cmd += ["--ref-tokens", eff_ref_tokens]
 
@@ -5227,7 +5329,7 @@ def compile_swap_plan(
     cmd += extra_tokens
     append_compat_engine_flags(cmd, req, audio_arg=eff_audio, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts)
     if "--preview" not in cmd:
-        cmd += ["--preview", "on"]
+        cmd += ["--preview", "on" if bool(getattr(req, "preview_enabled", True)) else "off"]
     _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"))
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
@@ -5369,9 +5471,15 @@ def compile_image_plan(
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
     )
 
+    ckpt_arg = abs_model_path(final_ckpt, cfg, "diffusion_models", "upscale_models")
+    lora_arg = abs_model_path(final_lora, cfg, "loras")
+    lora2_arg = abs_model_path(req.lora2, cfg, "loras")
+    text_enc_arg = resolve_text_encoder(req.text_encoder, cfg)
+    img_vae_arg = abs_model_path(img_vae, cfg, "vae", "upscale_models")
+
     flags = select_quant_and_lora_flags(
         final_ckpt,
-        final_lora,
+        lora_arg,
         vram_gb,
         policy,
         gpu_cc=gpu_cc,
@@ -5381,14 +5489,14 @@ def compile_image_plan(
         cuda_graph=req.cuda_graph,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
-        lora2_file=req.lora2,
+        lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         steps=req.steps,
         sampler=req.sampler,
         cfg=float(req.cfg or 1.0),
         shift=req.shift,
         knots=valid_knots,
-        text_encoder=req.text_encoder,
+        text_encoder=text_enc_arg,
         is_video=False,
         explicit_vram_budget=vplan["vram_budget"],
     )
@@ -5397,12 +5505,10 @@ def compile_image_plan(
         str(TELA_EXE),
         "render",
         *_device_cli_flags(doc, cfg),
-        "--models",
-        models_dir,
         "--checkpoint",
-        final_ckpt,
+        ckpt_arg,
         "--image-vae",
-        img_vae,
+        img_vae_arg,
         *flags,
         "--size",
         size,
@@ -5426,7 +5532,7 @@ def compile_image_plan(
     cmd += extra_tokens
     append_compat_engine_flags(cmd, req, cfg=cfg, doc=doc, conflicts=conflicts)  # 图像生成无音频片段锁
     if "--preview" not in cmd:
-        cmd += ["--preview", "on"]
+        cmd += ["--preview", "on" if bool(getattr(req, "preview_enabled", True)) else "off"]
     _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"))
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
@@ -5504,9 +5610,11 @@ def build_upscale_spec(
 
     # Resolve friendly alias to a concrete file/name from the scanned catalog (if installed).
     models_dir = cfg.get("models_dir", "")
-    scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=int(doc.get("gpu_cc") or 0))
+    scan = _scan_all_model_dirs(models_dir, gpu_cc=int(doc.get("gpu_cc") or 0))
     ups = scan.get("available_upscalers") or []
-    is_relay = low in ("relayvsr", "relayvsr-x2") or "relayvsr" in low
+    is_relay = low in ("relayvsr", "relayvsr-x2", "relayvsr-x4") or "relayvsr" in low
+    # tela 0.5.20：relayvsr-x4 需匹配 ×4 底座（variant=x4），relayvsr/relayvsr-x2 匹配 ×2。
+    relay_x4 = is_relay and ("x4" in low or "4x" in low)
     fam = "relayvsr" if is_relay else "seedvr2"
     matched: dict[str, Any] = {}
     if not Path(raw).is_file():
@@ -5518,6 +5626,11 @@ def build_upscale_spec(
                 matched = u
                 break
             if is_relay and ufam == "relayvsr":
+                uv = str(u.get("variant") or "").lower()
+                if relay_x4 and uv != "x4":
+                    continue
+                if not relay_x4 and uv == "x4":
+                    continue
                 matched = u
                 break
             if low in ("seedvr2-3b", "seedvr2_3b") and ufam == "seedvr2" and uvar == "3b":
@@ -5542,9 +5655,11 @@ def build_upscale_spec(
 
     has_ckpt = bool(matched) or Path(raw).is_file()
     if engine_supports("upscaler") and not has_ckpt and low in (
-        "relayvsr", "relayvsr-x2", "seedvr2", "seedvr2-3b", "seedvr2-7b"
+        "relayvsr", "relayvsr-x2", "relayvsr-x4", "seedvr2", "seedvr2-3b", "seedvr2-7b"
     ):
-        fam_label = "RelayVSR ×2" if is_relay else ("SeedVR2 7B" if "7b" in low else "SeedVR2 3B")
+        fam_label = ("RelayVSR ×4" if relay_x4 else "RelayVSR ×2") if is_relay else (
+            "SeedVR2 7B" if "7b" in low else "SeedVR2 3B"
+        )
         _add_upscale_conflict(
             conflicts, "upscaler_ckpt_missing", "error",
             f"未安装 {fam_label} 放大模型，请先在「模型管理」下载后再超分。",
@@ -5552,35 +5667,63 @@ def build_upscale_spec(
         )
 
     if matched:
-        base = str(matched.get("abs_path") or matched.get("filename") or raw).replace("\\", "/")
+        base = str(matched.get("abs_path") or abs_model_path(
+            str(matched.get("filename") or raw), cfg, "diffusion_models", "upscale_models"
+        ) or raw).replace("\\", "/")
     elif Path(raw).is_file():
         base = str(raw).replace("\\", "/")
     else:
-        base = low if low in ("relayvsr", "relayvsr-x2", "seedvr2", "seedvr2-3b", "seedvr2-7b") else raw.replace("\\", "/")
+        base = low if low in ("relayvsr", "relayvsr-x2", "relayvsr-x4", "seedvr2", "seedvr2-3b", "seedvr2-7b") else raw.replace("\\", "/")
 
+    # tela 0.5.20 官方默认（docs/cli.md 10d + skills/tela/tasks/upscale.md）：
+    #   detail=1.0(0..1) / interval=15 / color-fix=lab / batch=0(auto) /
+    #   overlap=2 / tile=0(auto) / tile-overlap=64 / noise=1.0 / quant=auto(=INT8-ConvRot)。
+    # 旧 UI 用 -1/0/auto 作「交给引擎」哨兵：归位到官方默认，避免注入 detail=-1 等非法值。
+    detail = float(req.detail)
+    if detail < 0:
+        detail = 1.0
+    interval = int(req.interval)
+    if interval <= 0:
+        interval = 15
+    noise = float(req.noise)
+    if noise < 0:
+        noise = 1.0
+    overlap = int(req.overlap)
+    if overlap <= 0:
+        overlap = 2
+    tile_ov = int(req.tile_overlap)
+    if tile_ov <= 0:
+        tile_ov = 64
+    color = (req.color_fix or "lab").strip().lower()
+    if color == "auto":
+        color = "lab"
+
+    # 只注入偏离官方默认的 modifier；detail/interval 仅 RelayVSR 有效，
+    # color-fix/batch/overlap/tile/tile-overlap/noise 仅 SeedVR2 有效。
     mods: list[str] = []
     if req.scale and abs(float(req.scale) - 2.0) > 1e-6:
         mods.append(f"x{float(req.scale):g}")
     quant = (req.quant or "auto").strip().lower()
     if quant in ("int8", "bf16"):
         mods.append(f"quant={quant}")
-    if req.detail >= 0:
-        mods.append(f"detail={float(req.detail):g}")
-    if int(req.interval) > 0:
-        mods.append(f"interval={int(req.interval)}")
-    color = (req.color_fix or "auto").strip().lower()
-    if color in ("lab", "wavelet", "adain", "off"):
-        mods.append(f"color-fix={color}")
-    if int(req.batch_size) > 0:
-        mods.append(f"batch={int(req.batch_size)}")
-    if int(req.overlap) > 0:
-        mods.append(f"overlap={int(req.overlap)}")
-    if int(req.tile) > 0:
-        mods.append(f"tile={int(req.tile)}")
-    if int(req.tile_overlap) > 0:
-        mods.append(f"tile-overlap={int(req.tile_overlap)}")
-    if req.noise >= 0:
-        mods.append(f"noise={float(req.noise):g}")
+    if fam == "relayvsr":
+        if abs(detail - 1.0) > 1e-6:
+            mods.append(f"detail={detail:g}")
+        if interval != 15:
+            mods.append(f"interval={interval}")
+    else:
+        if color in ("wavelet", "adain", "off"):
+            mods.append(f"color-fix={color}")
+        if int(req.batch_size) > 0:
+            mods.append(f"batch={int(req.batch_size)}")
+        if overlap != 2:
+            mods.append(f"overlap={overlap}")
+        if int(req.tile) > 0:
+            mods.append(f"tile={int(req.tile)}")
+        if tile_ov != 64:
+            mods.append(f"tile-overlap={tile_ov}")
+        if abs(noise - 1.0) > 1e-6:
+            mods.append(f"noise={noise:g}")
     if int(req.seed) >= 0:
         mods.append(f"seed={int(req.seed)}")
 
@@ -5747,7 +5890,7 @@ def _parse_comfy_workflow_json(raw_json: str, models_dir: str = "", gpu_cc: int 
     suggested_name = "导入的 ComfyUI 配方"
     extracted_prompt = ""
 
-    scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc)
+    scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
     installed_tes = {t["filename"].lower(): t["filename"] for t in scan.get("available_text_encoders", [])}
     installed_loras = {l["filename"].lower(): l["filename"] for l in scan.get("available_loras", [])}
 
@@ -6110,6 +6253,8 @@ class PromptItemReq(BaseModel):
 
 class Tela520Fields(BaseModel):
     """tela 0.5.20 新增参数，供 generate 请求共用（图片/视频/换装）。"""
+    # 提交生成时的完整工作流快照，随作品 .meta.json 一起落盘，供「复用参数」按打开工作流恢复。
+    workflow: dict[str, Any] | None = None
     spark_reblock_reuse: str = "auto"  # auto | on | off — Spark 重分块复用开关
     dials: list[dict[str, Any]] = []  # steering vectors: [{name, strength?, hold?}]
     controlnet: str = ""  # ControlNet 模型名/路径（需 control_image）
@@ -6119,6 +6264,7 @@ class Tela520Fields(BaseModel):
     control_image: str = ""  # --control 引导图/视频（深度/姿态/Canny）
     ref_prompt_only: bool = False  # --ref :prompt 仅提示词引用（跳过 VAE）
     ref_size_mode: str = "auto"  # auto | match | max（0.5.20 参考图尺寸模式）
+    preview_enabled: bool = True  # false → 向 tela 注入 --preview off
 
 
 class ImageGenReq(Tela520Fields):
@@ -6308,17 +6454,17 @@ class SwapGenReq(Tela520Fields):
 
 class UpscaleReq(BaseModel):
     input_path: str = ""
-    upscaler: str = "relayvsr"  # relayvsr | relayvsr-x2 | seedvr2 | seedvr2-3b | seedvr2-7b | <filename|path>
+    upscaler: str = "relayvsr"  # relayvsr | relayvsr-x2 | relayvsr-x4 | seedvr2 | seedvr2-3b | seedvr2-7b | <filename|path>
     scale: float = 2.0
-    quant: str = "auto"  # auto | int8 | bf16
-    detail: float = -1.0
-    interval: int = 0
-    color_fix: str = "auto"  # auto | lab | wavelet | adain | off
-    batch_size: int = 0
-    overlap: int = 0
-    tile: int = 0
-    tile_overlap: int = 0
-    noise: float = -1.0
+    quant: str = "auto"  # auto(=INT8-ConvRot) | int8 | bf16
+    detail: float = 1.0  # RelayVSR: 0..1, official default 1.0
+    interval: int = 15  # RelayVSR: keyframe stride, official default 15
+    color_fix: str = "lab"  # SeedVR2: lab | wavelet | adain | off, official default lab
+    batch_size: int = 0  # SeedVR2: 4n+1, 0=auto
+    overlap: int = 2  # SeedVR2: temporal overlap frames, official default 2
+    tile: int = 0  # SeedVR2: VAE spatial tile, 0=auto
+    tile_overlap: int = 64  # SeedVR2: VAE tile overlap, official default 64
+    noise: float = 1.0  # SeedVR2: initial noise scale, official default 1.0
     seed: int = -1
     crf: int = 16
     pix_fmt: str = "yuv420p"
@@ -6849,7 +6995,9 @@ def api_env_check() -> dict[str, Any]:
         "sm75_proxy_url": TELA_SM75_PROXY_ZIP,
         "sm75_repo": TELA_SM75_REPO,
     }
-    return {"ok": True, "items": items, "engine_install": engine_install}
+    # repair_running 让前端在补齐任务进行中检测时不误弹「环境已准备好」窗口。
+    return {"ok": True, "items": items, "engine_install": engine_install,
+            "repair_running": bool(env_fix.snapshot().get("running"))}
 
 
 class EnvRepairReq(BaseModel):
@@ -6865,10 +7013,13 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
 
     def _download_ffmpeg() -> bool:
         # 已存在但缺 libx264 的 ffmpeg 必须替换，否则 tela 封装时报 Unknown encoder。
+        # 注入 env_fix 的双语日志与进度回调，让下载过程/百分比出现在环境日志里。
         need_ffmpeg = not find_tool("ffmpeg") or not ffmpeg_has_libx264(find_tool("ffmpeg"))
-        ok = _download_with_fallback("ffmpeg", force=need_ffmpeg)
-        if not find_tool("ffprobe"):
-            ok = _download_with_fallback("ffprobe") and ok
+        ok = _download_with_fallback("ffmpeg", force=need_ffmpeg, cancel_cb=env_fix.is_cancelled,
+                                     log_fn=env_fix.log, progress_fn=env_fix.report_progress)
+        if not find_tool("ffprobe") and not env_fix.is_cancelled():
+            ok = _download_with_fallback("ffprobe", log_fn=env_fix.log, cancel_cb=env_fix.is_cancelled,
+                                         progress_fn=env_fix.report_progress) and ok
         return bool(ok and find_tool("ffmpeg") and ffmpeg_has_libx264(find_tool("ffmpeg"))
                     and find_tool("ffprobe"))
 
@@ -7115,6 +7266,99 @@ def api_env_engine_download_switch() -> dict[str, Any]:
 def api_sys_monitor(disk: str = "") -> dict[str, Any]:
     """Lightweight CPU / RAM / disk / GPU telemetry for the header monitor."""
     return sysmon.snapshot(disk)
+
+
+def _scan_all_model_dirs(models_dir: str, gpu_cc: int = 0) -> dict[str, Any]:
+    """Scan every configured model directory as one view (model dirs are equivalent).
+
+    ``models_dir`` is the directory the caller would have used; load_config() may
+    carry additional directories added by the user. If there is only one directory
+    this is identical to a plain scan_models_directory call.
+    """
+    try:
+        cfg = load_config()
+    except Exception:
+        cfg = {}
+    primary = str(models_dir or cfg.get("models_dir", "") or "")
+    dirs: list[str] = []
+    for raw in (cfg.get("model_dirs") or [primary]):
+        text = str(raw or "").strip().strip('"')
+        if text and text not in dirs:
+            dirs.append(text)
+    if primary and primary not in dirs:
+        dirs.insert(0, primary)
+    if len(dirs) <= 1:
+        return scan_models_directory(Path(dirs[0]) if dirs else None, gpu_cc=gpu_cc)
+    return _merge_model_scans(dirs, gpu_cc=gpu_cc)
+
+
+def abs_model_path(filename: str, cfg: dict[str, Any], *subdirs: str) -> str:
+    """Resolve a model filename to an absolute path across ALL configured dirs.
+
+    Every directory in ``model_dirs`` (including the primary ``models_dir``) is
+    equivalent from the engine's point of view: a model placed in any of them must
+    be usable. tela's ``--models`` only accepts one root, but its model arguments
+    (--checkpoint / --lora / --text-encoder / --image-vae / --dwd-adapter, etc.)
+    accept absolute paths and mark them ``[path]``. So instead of relying on the
+    single root, we hand the engine the exact file path found by scanning every
+    configured directory. Returns the original value unchanged when it is already
+    an absolute path, a special token (auto/none), or cannot be found, so callers
+    keep their previous behavior.
+    """
+    value = str(filename or "").strip()
+    if not value or value.lower() in ("auto", "none", "off"):
+        return value
+    # Already an absolute path (either separator style): trust it.
+    if os.path.isabs(value) and Path(value).exists():
+        return value
+    primary = str(cfg.get("models_dir", "") or "")
+    dirs: list[str] = []
+    for raw in (cfg.get("model_dirs") or [primary]):
+        text = str(raw or "").strip().strip('"')
+        if text and text not in dirs:
+            dirs.append(text)
+    if primary and primary not in dirs:
+        dirs.insert(0, primary)
+    for base in dirs:
+        for sub in (subdirs or ("diffusion_models", "loras", "text_encoders", "vae", "model_patches", "upscale_models", "refmods")):
+            candidate = Path(base) / sub / value
+            if candidate.is_file():
+                return str(candidate)
+    # Also try the bare directory root (covers custom/flat layouts).
+    for base in dirs:
+        candidate = Path(base) / value
+        if candidate.is_file():
+            return str(candidate)
+    return value
+
+
+def resolve_text_encoder(requested: str, cfg: dict[str, Any]) -> str:
+    """Resolve the text encoder to an absolute path across ALL configured dirs.
+
+    tela only resolves a bare ``--text-encoder`` filename against the single
+    ``--models`` root. When the primary root is empty but an encoder lives in an
+    attached directory, letting tela pick its built-in default fails with
+    "text encoder not found". When the selector is empty/auto, pick the best
+    installed encoder from the merged multi-dir scan (official INT8 first) and
+    hand tela an absolute path; an explicit user choice is always respected.
+    Returns "" when no encoder is installed so the engine keeps its own fallback.
+    """
+    value = str(requested or "").strip()
+    if value and value.lower() != "auto":
+        return abs_model_path(value, cfg, "text_encoders")
+    try:
+        scan = _scan_all_model_dirs(str(cfg.get("models_dir", "") or ""))
+    except Exception:
+        scan = {}
+    tes = [
+        t for t in (scan.get("available_text_encoders") or [])
+        if isinstance(t, dict) and str(t.get("filename", "")).strip()
+    ]
+    if not tes:
+        return ""
+    tes.sort(key=lambda t: (0 if t.get("is_official") else 1, str(t.get("filename", "")).lower()))
+    picked = str(tes[0]["filename"])
+    return abs_model_path(picked, cfg, "text_encoders") or picked
 
 
 def _merge_model_scans(dirs: list[str], gpu_cc: int = 0) -> dict[str, Any]:
@@ -7866,17 +8110,43 @@ def api_fix_cublas() -> dict[str, Any]:
 
 # ffmpeg 必须用带 libx264 的构建：tela 封装视频时固定调用 libx264，
 # 而旧镜像 lj1995 那版编译时用了 --disable-libx264，会报 Unknown encoder 后管道破裂。
-# 按序尝试，优先国内 hf-mirror 可达且已实测带 x264 的 7.1 full build。
+# 按序尝试：先国内 hf-mirror（单 exe，快），再 GitHub 镜像，最后官方原版兜底
+# （gyan.dev 是 ffmpeg.org 官方推荐的 Windows 构建，zip 内含 ffmpeg/ffprobe，带 libx264）。
+# .zip 结尾的源会自动解压并提取目标 exe。
 FFMPEG_SOURCES: dict[str, tuple[str, ...]] = {
     "ffmpeg": (
         "https://hf-mirror.com/nekohacker591/ffmpeg-host/resolve/main/ffmpeg.exe",
         "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/ffmpeg.exe",
+        "https://github.com/YT-DLP-WIN-BUILD/yt-dlp-win-build/releases/latest/download/ffmpeg.exe",
+        "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
     ),
-    # 旧版 ffprobe 本身可正常读流，保留原源即可；列为多源便于日后一处替换。
     "ffprobe": (
         "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/ffprobe.exe",
+        "https://github.com/YT-DLP-WIN-BUILD/yt-dlp-win-build/releases/latest/download/ffprobe.exe",
+        "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
     ),
 }
+
+# 下载日志：中文/英文一比一，含动态数据的部分只翻固定措辞。
+_DL_MSG = {
+    "try": ("→ 尝试源 {i}/{n}：{src}", "→ Trying source {i}/{n}: {src}"),
+    "no_x264": ("  ⚠ 该源 ffmpeg 不含 libx264，尝试下一个：{src}", "  ⚠ This ffmpeg lacks libx264, trying next: {src}"),
+    "placed": ("  ✓ 组件已就位：{dst}", "  ✓ Component ready: {dst}"),
+    "progress": ("  → 正在下载 {label}: {done} MB / {total} MB", "  → Downloading {label}: {done} MB / {total} MB"),
+    "progress_unknown": ("  → 正在下载 {label}: {done} MB", "  → Downloading {label}: {done} MB"),
+    "zip_extract": ("  → 从压缩包提取 {label}…", "  → Extracting {label} from archive..."),
+    "http_fail": ("  ⚠ 镜像直连提示 ({label}): {exc}", "  ⚠ Mirror connection note ({label}): {exc}"),
+}
+
+
+def _dl_log(log_fn, key: str, *, level: str = "INFO", **kw) -> None:
+    """统一写下载日志：有 env_fix.log 就传 (中文,English) 二元组，否则落 TASKS 中文。"""
+    zh_tpl, en_tpl = _DL_MSG[key]
+    pair = (zh_tpl.format(**kw), en_tpl.format(**kw))
+    if log_fn is not None:
+        log_fn(pair, level)
+    else:
+        TASKS.log(pair[0])
 
 
 def ffmpeg_has_libx264(exe_path: str) -> bool:
@@ -7899,60 +8169,123 @@ def ffmpeg_has_libx264(exe_path: str) -> bool:
         return False
 
 
-def _download_with_fallback(stem: str, *, force: bool = False) -> bool:
+def _download_with_fallback(stem: str, *, force: bool = False,
+                            log_fn=None, progress_fn=None, cancel_cb=None) -> bool:
     """按 FFMPEG_SOURCES 顺序下载某个组件；ffmpeg 下载后校验 libx264。
 
     force=True 时即使本地已存在也重新下载（用于替换无 x264 的旧 ffmpeg）。
+    log_fn(msg_pair|str, level) 与 progress_fn(file, done, total, speed) 由环境补齐注入，
+    让下载过程与进度出现在环境日志里；不传则沿用 TASKS 默认。
+    cancel_cb 由环境补齐注入 env_fix.is_cancelled，点停止时立即中断下载循环。
     """
     dst = BIN_DIR / f"{stem}.exe"
     urls = FFMPEG_SOURCES.get(stem, ())
-    for url in urls:
+    for idx, url in enumerate(urls, 1):
+        if cancel_cb and cancel_cb():
+            return False
         if not force and find_tool(stem):
             return True
-        if _download_file_stream(url, dst, f"{stem}.exe"):
+        _dl_log(log_fn, "try", i=idx, n=len(urls), src=url.split("/")[2])
+        if progress_fn:
+            progress_fn(f"{stem}.exe", 0, 0, 0.0)
+        if _download_file_stream(url, dst, f"{stem}.exe", log_fn=log_fn,
+                                 progress_fn=progress_fn, cancel_cb=cancel_cb):
             if stem == "ffmpeg" and not ffmpeg_has_libx264(str(dst)):
-                TASKS.log(f"  ⚠ 该镜像的 ffmpeg 不含 libx264，尝试下一个源：{url}")
+                _dl_log(log_fn, "no_x264", src=url.split("/")[2])
                 dst.unlink(missing_ok=True)
                 continue
-            TASKS.log(f"  ✓ 组件已就位：{dst}")
+            _dl_log(log_fn, "placed", dst=str(dst))
             return True
     return bool(find_tool(stem) and (stem != "ffmpeg" or ffmpeg_has_libx264(find_tool(stem))))
 
 
-def _download_file_stream(url: str, dst: Path, label: str) -> bool:
-    tmp = dst.with_suffix(dst.suffix + ".part")
+def _extract_from_zip(zip_path: Path, member_name: str, dst: Path, log_fn=None) -> bool:
+    """从官方原版 zip 中提取目标 exe（递归匹配文件名），写入 dst。"""
+    import zipfile
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            match = next((n for n in zf.namelist()
+                          if n.lower().endswith("/" + member_name.lower())
+                          or n.lower() == member_name.lower()
+                          or n.lower().endswith("\\" + member_name.lower())), None)
+            if not match:
+                return False
+            data = zf.read(match)
+            if len(data) < 10 * 1024 * 1024:
+                return False
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if dst.exists():
+                dst.unlink()
+            dst.write_bytes(data)
+            return True
+    except Exception as exc:
+        _dl_log(log_fn, "http_fail", label=member_name, exc=exc)
+        return False
+
+
+def _download_file_stream(url: str, dst: Path, label: str,
+                          log_fn=None, progress_fn=None, cancel_cb=None) -> bool:
+    is_zip = url.lower().split("?")[0].endswith(".zip")
+    tmp = dst.with_suffix(".zip.part" if is_zip else ".exe.part")
+    cancelled = cancel_cb if cancel_cb else (lambda: TASKS.cancel_flag)
     try:
         with requests.get(url, stream=True, timeout=30) as resp:
+            # 暴露给 env_fix.stop()：点停止时立即 close() 让阻塞的 iter_content 马上返回。
+            try:
+                import env_fix as _ef
+                _ef.ACTIVE["resp"] = resp
+            except Exception:
+                pass
             if not resp.ok:
                 return False
             total_bytes = int(resp.headers.get("content-length") or 0)
             done_bytes = 0
             last_report_mb = -5
+            started = time.time()
             with open(tmp, "wb") as f:
                 for chunk in resp.iter_content(chunk_size=1024 * 512):
-                    if TASKS.cancel_flag:
+                    if cancelled():
                         raise RuntimeError("任务已取消")
                     if not chunk:
                         continue
                     f.write(chunk)
                     done_bytes += len(chunk)
                     done_mb = int(done_bytes / (1024 * 1024))
+                    elapsed = max(0.001, time.time() - started)
+                    speed = (done_bytes / elapsed) / (1024 * 1024)
+                    if progress_fn:
+                        progress_fn(label, done_bytes, total_bytes, speed)
                     if done_mb - last_report_mb >= 10:
                         last_report_mb = done_mb
                         if total_bytes > 0:
-                            TASKS.log(f"  → 正在下载 {label}: {done_mb} MB / {total_bytes // (1024 * 1024)} MB")
+                            _dl_log(log_fn, "progress", label=label, done=done_mb,
+                                    total=total_bytes // (1024 * 1024))
                         else:
-                            TASKS.log(f"  → 正在下载 {label}: {done_mb} MB")
+                            _dl_log(log_fn, "progress_unknown", label=label, done=done_mb)
+        if is_zip:
+            if tmp.is_file() and tmp.stat().st_size > 10 * 1024 * 1024:
+                _dl_log(log_fn, "zip_extract", label=label)
+                return _extract_from_zip(tmp, label, dst, log_fn=log_fn)
+            return False
         if tmp.is_file() and tmp.stat().st_size > 10 * 1024 * 1024:
             if dst.exists():
                 dst.unlink()
             tmp.replace(dst)
             return True
     except RuntimeError:
+        # 取消（含点停止）走这里：静默删除半截文件，不记镜像错误日志。
         raise
     except Exception as exc:
-        TASKS.log(f"  ⚠ 镜像直连提示 ({label}): {exc}")
+        if not cancelled():
+            _dl_log(log_fn, "http_fail", label=label, exc=exc)
     finally:
+        # 立即清掉 env_fix 的 resp 引用，避免 stop() 误关已结束的连接。
+        try:
+            import env_fix as _ef
+            if _ef.ACTIVE.get("resp") is not None:
+                _ef.ACTIVE["resp"] = None
+        except Exception:
+            pass
         if tmp.exists():
             try:
                 tmp.unlink()
@@ -8546,7 +8879,7 @@ def _find_duplicate_upload(content: bytes, ext: str) -> Path | None:
 
 def _save_prep_upload(content: bytes, ext: str, filename: str, src: str) -> dict[str, Any]:
     """参考图预处理缓存：落到独立目录，绝不进媒体库（uploads）扫描范围。"""
-    prep_dir = OUTPUT_DIR / "prepared"
+    prep_dir = CACHE_DIR / "prepared"
     prep_dir.mkdir(parents=True, exist_ok=True)
     safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(filename or "ref").stem).strip("_")[:40] or "ref"
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
@@ -8560,7 +8893,7 @@ def _save_prep_upload(content: bytes, ext: str, filename: str, src: str) -> dict
     return {
         "ok": True,
         "path": str(dst),
-        "url": f"/outputs/prepared/{name}",
+        "url": f"/cache/prepared/{name}",
         "filename": name,
         "orig_name": filename or name,
         "media_type": "image",
@@ -8637,7 +8970,7 @@ def api_media_add_from_output(req: MediaFromOutputReq) -> dict[str, Any]:
     """把已生成的作品复制进素材库（uploads），供提示词引用与后续生成复用。"""
     kind = (req.kind or "").strip().lower()
     name = Path(req.name or "").name
-    folder = {"image": "images", "video": "videos", "swap": "swaps"}.get(kind)
+    folder = {"image": "images", "video": "videos", "swap": "videos"}.get(kind)
     if not folder or not name:
         raise HTTPException(status_code=400, detail="作品信息不完整")
     src = (OUTPUT_DIR / folder / name).resolve()
@@ -8738,7 +9071,7 @@ def api_media_remove(req: MediaRemoveReq) -> dict[str, Any]:
             if sidecar.is_file() and sidecar.parent == root:
                 sidecar.unlink(missing_ok=True)
     # 原素材移除时，连带清掉它所有参考图缩放缓存（存在独立 prepared 目录）。
-    prep_dir = OUTPUT_DIR / "prepared"
+    prep_dir = CACHE_DIR / "prepared"
     if prep_dir.is_dir():
         src_set = set(deleted) | {str(target)}
         for sidecar in prep_dir.glob("*.prep.json"):
@@ -8766,10 +9099,12 @@ def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
 @app.get("/api/gallery")
 def api_gallery(kind: str = "") -> dict[str, Any]:
     want = (kind or "").strip().lower()
-    per_kind_limit = 40 if want in ("swap", "video", "image", "upscale") else 24
+    if want == "swap":
+        want = "video"
+    per_kind_limit = 40 if want in ("video", "image", "upscale") else 24
     items: list[dict[str, Any]] = []
-    for folder, item_kind in (("upscales", "upscale"), ("swaps", "swap"), ("videos", "video"), ("images", "image")):
-        if want in ("swap", "video", "image", "upscale") and item_kind != want:
+    for folder, item_kind in (("upscales", "upscale"), ("videos", "video"), ("images", "image")):
+        if want in ("video", "image", "upscale") and item_kind != want:
             continue
         d = OUTPUT_DIR / folder
         if not d.is_dir():
@@ -8816,7 +9151,7 @@ def api_gallery_thumb(name: str, kind: str = "") -> FileResponse:
     folder = ""
     src: Path | None = None
     # uploads holds media-library items; the other folders hold generated works.
-    for d, k in (("uploads", "upload"), ("upscales", "upscale"), ("swaps", "swap"), ("videos", "video"), ("images", "image")):
+    for d, k in (("uploads", "upload"), ("upscales", "upscale"), ("videos", "video"), ("images", "image")):
         if kind and kind != k:
             continue
         cand = OUTPUT_DIR / d / safe
@@ -8827,7 +9162,7 @@ def api_gallery_thumb(name: str, kind: str = "") -> FileResponse:
         raise HTTPException(status_code=404, detail="作品不存在")
     if src.suffix.lower() != ".mp4":
         return FileResponse(str(src))
-    cache_dir = OUTPUT_DIR / "cache" / "thumbs"
+    cache_dir = CACHE_DIR / "thumbs"
     cache_dir.mkdir(parents=True, exist_ok=True)
     thumb = cache_dir / f"{folder}_{Path(safe).stem}.jpg"
     if not thumb.is_file() or thumb.stat().st_mtime < src.stat().st_mtime:
@@ -8852,7 +9187,7 @@ def api_gallery_thumb(name: str, kind: str = "") -> FileResponse:
 
 @app.post("/api/gallery/delete")
 def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
-    folder_map = {"swap": "swaps", "video": "videos", "image": "images"}
+    folder_map = {"swap": "videos", "video": "videos", "image": "images"}
     folder = folder_map.get(req.kind)
     if not folder:
         raise HTTPException(status_code=400, detail="无效的作品类型")
@@ -8872,11 +9207,6 @@ def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
     meta_sidecar = target.with_suffix(".meta.json")
     if meta_sidecar.is_file():
         meta_sidecar.unlink(missing_ok=True)
-    if req.kind == "swap":
-        orig_pair = (base_dir / f"{target.stem}_orig_ref.mp4").resolve()
-        if orig_pair.parent == base_dir and orig_pair.is_file():
-            orig_pair.unlink(missing_ok=True)
-            deleted.append(orig_pair.name)
     return {"ok": True, "deleted": deleted}
 
 
@@ -9027,13 +9357,12 @@ def _parse_llm_json(raw: str) -> dict[str, Any]:
 
 
 def _ensure_upload_path(raw_path: str) -> Path:
-    """Allows uploaded media as well as outputs/images|videos|swaps for seamless cross-panel handoff."""
+    """Allows uploaded media as well as outputs/images|videos|upscales for seamless cross-panel handoff."""
     p = Path(raw_path.strip()).resolve()
     allowed_roots = [
         (OUTPUT_DIR / "uploads").resolve(),
         (OUTPUT_DIR / "images").resolve(),
         (OUTPUT_DIR / "videos").resolve(),
-        (OUTPUT_DIR / "swaps").resolve(),
         (OUTPUT_DIR / "upscales").resolve(),
     ]
     if not any(_is_within(p, r) for r in allowed_roots):
@@ -9056,7 +9385,7 @@ def _image_to_data_uri(img_path: Path, max_side: int = 1024) -> str:
     ext = img_path.suffix.lower()
     need_resize = bool(ffmpeg) and (img_path.stat().st_size > 900_000 or ext not in (".jpg", ".jpeg", ".png", ".webp"))
     if need_resize:
-        tmp_jpg = OUTPUT_DIR / "cache" / f"_vlm_{os.getpid()}_{int(time.time() * 1000)}.jpg"
+        tmp_jpg = CACHE_DIR / f"_vlm_{os.getpid()}_{int(time.time() * 1000)}.jpg"
         try:
             proc = subprocess.run(
                 [
@@ -9095,7 +9424,7 @@ def _video_frames_to_data_uri(video_path: Path) -> str:
     fit = f"scale={cell_w}:{cell_h}:force_original_aspect_ratio=decrease,pad={cell_w}:{cell_h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
     graph = "".join(f"[{i}:v]{fit}[f{i}];" for i in range(len(stamps)))
     graph += "".join(f"[f{i}]" for i in range(len(stamps))) + f"hstack=inputs={len(stamps)}"
-    tmp_jpg = OUTPUT_DIR / "cache" / f"_vlm_{os.getpid()}_{int(time.time() * 1000)}.jpg"
+    tmp_jpg = CACHE_DIR / f"_vlm_{os.getpid()}_{int(time.time() * 1000)}.jpg"
     try:
         proc = subprocess.run(
             [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-q:v", "4", "-frames:v", "1", str(tmp_jpg)],
@@ -9535,6 +9864,46 @@ def _rule_split_beats(text: str, beats: int) -> str:
     return " || ".join(groups)
 
 
+def predict_auto_beats(
+    *,
+    prompt: str,
+    seconds: float,
+    frames: int,
+    mp_val: float,
+    ref_img_count: int,
+    has_video_ref: bool,
+    submode: str,
+    window_mode: str,
+    has_dwd: bool,
+    doc: dict[str, Any],
+) -> tuple[int, str]:
+    """Pure decision (no LLM): would generation auto-orchestrate a single prompt into '||' beats?
+
+    Shared by the generation worker and the config-page live preview so the timeline can
+    warn about segmentation *before* the run. Returns (predicted_beats, reason); beats<=1
+    means no auto-segmentation. Mirrors the exact guards/estimates in the orchestrator so
+    the preview never disagrees with the executed plan.
+    """
+    original = (prompt or "").strip()
+    if not original:
+        return 1, ""
+    if "||" in original:
+        return count_prompt_window_beats(original), ""
+    if submode in ("shots", "inpaint") or window_mode != "auto" or has_dwd or has_video_ref:
+        return 1, ""
+    dur = frames / 24.0
+    safe = compute_safe_vram_gb(float(doc.get("vram_total_gb") or 0.0), float(doc.get("vram_free_gb") or 0.0))
+    est = estimate_tela_single_pass_gb(mp_val, frames, ref_img_count, has_video_ref)
+    need_by_time = dur > MAX_SAFE_SINGLE_PASS_SECONDS
+    need_by_vram = safe > 0 and est > safe
+    if not (need_by_time or need_by_vram):
+        return 1, ""
+    beats = max(2, recommend_long_video_beats(seconds, frames))
+    beats = min(beats, max(2, int(frames) // 73))
+    reason = f"{dur:.1f}s 长视频" if need_by_time else f"单次负载 ~{est:.1f}G 超安全线 {safe:.1f}G"
+    return beats, reason
+
+
 def auto_orchestrate_video_beats(
     *,
     prompt: str,
@@ -9556,25 +9925,16 @@ def auto_orchestrate_video_beats(
     mode, or is in shots/inpaint/DWD/multi-video mode where window beats are unsupported.
     """
     original = (prompt or "").strip()
-    if not original:
-        return original, 1, ""
+    beats, reason = predict_auto_beats(
+        prompt=prompt, seconds=seconds, frames=frames, mp_val=mp_val,
+        ref_img_count=ref_img_count, has_video_ref=has_video_ref,
+        submode=submode, window_mode=window_mode, has_dwd=has_dwd, doc=doc,
+    )
+    if beats <= 1:
+        return original, (count_prompt_window_beats(original) if "||" in original else 1), ""
     if "||" in original:
         return original, count_prompt_window_beats(original), ""
-    if submode in ("shots", "inpaint") or window_mode != "auto" or has_dwd or has_video_ref:
-        return original, 1, ""
 
-    dur = frames / 24.0
-    safe = compute_safe_vram_gb(float(doc.get("vram_total_gb") or 0.0), float(doc.get("vram_free_gb") or 0.0))
-    est = estimate_tela_single_pass_gb(mp_val, frames, ref_img_count, has_video_ref)
-    need_by_time = dur > MAX_SAFE_SINGLE_PASS_SECONDS
-    need_by_vram = safe > 0 and est > safe
-    if not (need_by_time or need_by_vram):
-        return original, 1, ""
-
-    beats = max(2, recommend_long_video_beats(seconds, frames))
-    beats = min(beats, max(2, int(frames) // 73))
-
-    reason = f"{dur:.1f}s 长视频" if need_by_time else f"单次负载 ~{est:.1f}G 超安全线 {safe:.1f}G"
     if not _llm_configured(cfg):
         fallback = _ensure_beats_carry_sections(_rule_split_beats(original, beats), original)
         if fallback != original:
@@ -10021,7 +10381,7 @@ def _enforce_no_dialogue_guard(prompt: str, audio_mode: str) -> tuple[str, str]:
 
 def _write_utf8_prompt_file(prefix: str, prompt_text: str) -> Path:
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S_%f")
-    pfile = OUTPUT_DIR / "cache" / f"{prefix}_{ts}_prompt.txt"
+    pfile = CACHE_DIR / f"{prefix}_{ts}_prompt.txt"
     pfile.write_text(prompt_text.strip(), encoding="utf-8")
     TASKS.log(f"[PROMPT UTF-8] {prompt_text.strip()[:500]}")
     return pfile
@@ -10281,7 +10641,8 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         "megapixels": req.megapixels,
         "seed": req.seed,
         "prompt": req.prompt.strip(),
-        "params": req.model_dump(),
+        "params": {k: v for k, v in req.model_dump().items() if k != "workflow"},
+        "workflow": req.workflow,
     })
     return {
         "kind": "image",
@@ -10384,7 +10745,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         norm, _errs = _normalize_shots_payload(req.shots, follow_first=bool(req.shots_follow_first))
         if norm:
             s_ts = datetime.datetime.now().strftime("%m%d_%H%M%S_%f")
-            sfile = OUTPUT_DIR / "cache" / f"shots_{s_ts}.json"
+            sfile = CACHE_DIR / f"shots_{s_ts}.json"
             sfile.write_text(json.dumps(norm, ensure_ascii=False, indent=2), encoding="utf-8")
             storyboard_arg = f"@{sfile}"
             TASKS.log(f"[STORYBOARD] {len(norm)} 镜 · 承接上一镜=" + ",".join(str(s.get("chain", True)) for s in norm))
@@ -10443,7 +10804,8 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         "frames": frames,
         "seed": req.seed,
         "prompt": req.prompt.strip(),
-        "params": req.model_dump(),
+        "params": {k: v for k, v in req.model_dump().items() if k != "workflow"},
+        "workflow": req.workflow,
     })
     return {
         "kind": "video",
@@ -10485,9 +10847,9 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
 
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
     stem = f"swap_{ts}_{'5s' if req.duration_mode == 'preview_5s' else 'full'}"
-    out_path = OUTPUT_DIR / "swaps" / f"{stem}.mp4"
-    orig_ref_path = OUTPUT_DIR / "swaps" / f"{stem}_orig_ref.mp4"
-    guide_input_path = OUTPUT_DIR / "cache" / f"{stem}_guide_in.mp4"
+    out_path = OUTPUT_DIR / "videos" / f"{stem}.mp4"
+    orig_ref_path = CACHE_DIR / f"{stem}_orig_ref.mp4"
+    guide_input_path = CACHE_DIR / f"{stem}_guide_in.mp4"
 
     time_args: list[str] = []
     if req.duration_mode == "preview_5s":
@@ -10607,13 +10969,13 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
         "duration": round(clip_dur, 1),
         "seed": req.seed,
         "prompt": final_prompt,
-        "params": req.model_dump(),
+        "params": {k: v for k, v in req.model_dump().items() if k != "workflow"},
+        "workflow": req.workflow,
     })
     return {
-        "kind": "swap",
+        "kind": "video",
         "path": str(out_path),
-        "url": f"/outputs/swaps/{out_path.name}",
-        "orig_url": f"/outputs/swaps/{orig_ref_path.name}" if orig_ref_path.is_file() else "",
+        "url": f"/outputs/videos/{out_path.name}",
         "name": out_path.name,
         "size": target_size,
     }
@@ -10850,8 +11212,8 @@ def main() -> None:
     # 预热完成再监听，避免首屏请求抢跑导致载入层卡住数秒；约 1s 冷态代价。
     _warmup_status_cache()
     print("=====================================================================")
-    print(">> 引擎已启动，请不要关闭此窗口…")
-    print(">> The engine has started. Please do not close this window...")
+    print(">> 吉客视界已启动，请不要关闭此窗口…")
+    print(">> JeekVision is running. Please do not close this window...")
     print(">> 如需在浏览器中打开 / To open the console in your browser")
     print(f">> 请打开 / Please open {url}")
     print("=====================================================================")

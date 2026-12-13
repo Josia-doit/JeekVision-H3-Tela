@@ -28,9 +28,19 @@ _WORKER: threading.Thread | None = None
 _PROC: subprocess.Popen | None = None
 
 
-def log(msg: str, level: str = "INFO") -> None:
+def L(zh: str, en: str) -> tuple[str, str]:
+    """一条文案 = (中文, English)，一比一并列。"""
+    return (zh, en)
+
+
+def log(msg, level: str = "INFO") -> None:
+    """写 RefMod 日志。msg 可为 (中文, English) 二元组或纯字符串。"""
+    if isinstance(msg, tuple):
+        zh, en = msg
+    else:
+        zh, en = str(msg), str(msg)
     with _LOCK:
-        _STATE["logs"].append({"t": time.strftime("%H:%M:%S"), "level": level, "msg": str(msg)})
+        _STATE["logs"].append({"t": time.strftime("%H:%M:%S"), "level": level, "msg": zh, "msg_en": en})
         if len(_STATE["logs"]) > 800:
             del _STATE["logs"][:400]
 
@@ -175,8 +185,10 @@ def start(tela_exe: str, models_dir: str, refs: list[str], name: str, dtype: str
                 cmd += ["--max-seconds", str(float(max_seconds))]
             if device:
                 cmd += ["--device", str(int(device))]
-            log(f"开始制作 RefMod「{name}」：{len(refs)} 张参考图 · 精度 {dtype or 'f16'}")
-            log("命令：" + " ".join(f'"{x}"' if " " in x else x for x in cmd[1:]))
+            log(L(f"开始制作 RefMod「{name}」：{len(refs)} 张参考图 · 精度 {dtype or 'f16'}",
+                 f"Building RefMod '{name}': {len(refs)} reference images · precision {dtype or 'f16'}"))
+            log(L("命令：" + " ".join(f'"{x}"' if " " in x else x for x in cmd[1:]),
+                 "Command: " + " ".join(f'"{x}"' if " " in x else x for x in cmd[1:])))
             t0 = time.time()
             env = dict(os.environ)
             env.setdefault("PYTHONIOENCODING", "utf-8")
@@ -214,18 +226,22 @@ def start(tela_exe: str, models_dir: str, refs: list[str], name: str, dtype: str
                 _set(built_name=name, built_path=str(out))
                 thumb_path = make_thumb(refs, models_dir, name)
                 if thumb_path:
-                    log(f"✓ 已生成预览图：{thumb_path}（最长边 {THUMB_MAX}px）")
-                log(f"✓ 制作完成：{out}（{round(out.stat().st_size / 1024, 1)} KB，{time.time() - t0:.1f} 秒）")
-                log(f"回到主界面 RefMod 下拉选「{name}」，强度与副本数按需设置即可。")
+                    log(L(f"✓ 已生成预览图：{thumb_path}（最长边 {THUMB_MAX}px）",
+                         f"✓ Preview generated: {thumb_path} (longest side {THUMB_MAX}px)"))
+                log(L(f"✓ 制作完成：{out}（{round(out.stat().st_size / 1024, 1)} KB，{time.time() - t0:.1f} 秒）",
+                 f"✓ Build complete: {out} ({round(out.stat().st_size / 1024, 1)} KB, {time.time() - t0:.1f}s)"))
+                log(L(f"回到主界面 RefMod 下拉选「{name}」，强度与副本数按需设置即可。",
+                 f"Back in the main UI, select '{name}' in the RefMod dropdown and set strength/copies as needed."))
                 _set(done_status="success")
             else:
-                log(f"✗ 制作失败（退出码 {code}）。常见原因：参考图路径含中文、名称已存在、磁盘满。", "ERROR")
+                log(L(f"✗ 制作失败（退出码 {code}）。常见原因：参考图路径含中文、名称已存在、磁盘满。",
+                 f"✗ Build failed (exit {code}). Common causes: non-ASCII reference path, name already exists, disk full."), "ERROR")
                 _set(done_status="failed")
         except KeyboardInterrupt:
-            log("已停止制作 RefMod", "WARN")
+            log(L("已停止制作 RefMod", "RefMod build stopped"), "WARN")
             _set(done_status="stopped")
         except Exception as exc:
-            log(f"制作异常：{exc}", "ERROR")
+            log(L(f"制作异常：{exc}", f"Build error: {exc}"), "ERROR")
             _set(done_status="failed")
         finally:
             if _PROC is not None and _PROC.poll() is None:
@@ -244,4 +260,21 @@ def start(tela_exe: str, models_dir: str, refs: list[str], name: str, dtype: str
 
 def stop() -> None:
     _CANCEL.set()
-    log("正在停止…", "WARN")
+    # 立即掐断子进程（tela refmod 可能耗时长），不必等 stdout 读到下一行才检查取消。
+    proc = _PROC
+    if proc is not None:
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except Exception:
+                    proc.kill()
+        except Exception:
+            pass
+    with _LOCK:
+        if _STATE["done_status"] == "running":
+            _STATE["done_status"] = "stopped"
+        _STATE["running"] = False
+        _STATE["phase"] = ""
+    log(L("已停止制作 RefMod", "RefMod build stopped"), "WARN")

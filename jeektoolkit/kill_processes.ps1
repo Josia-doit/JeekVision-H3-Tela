@@ -38,7 +38,26 @@ $bootTargets = @($all | Where-Object {
     ([string]$_.CommandLine) -like "*$root*"
 })
 
-$targets = @($engineTargets) + @($browserTargets) + @($pythonTargets) + @($bootTargets)
+# 按监听端口兜底：确保默认 17890（以及 data\runtime_port.txt 记录的实时端口）腾空。
+# 端口占用者可能不是上面按特征识别的进程（例如旧版遗留实例），这里直接按 Listen 状态取 OwningProcess。
+# 排除系统进程（PID<=4）与当前清理链的祖先进程，避免误杀自身。
+$ports = @(17890)
+$portFile = Join-Path $root 'data\runtime_port.txt'
+if (Test-Path -LiteralPath $portFile -PathType Leaf) {
+    $recorded = ([System.IO.File]::ReadAllText($portFile) -replace '\s', '')
+    if ($recorded -match '^\d+$' -and [int]$recorded -gt 0) { $ports += [int]$recorded }
+}
+$portTargets = @()
+foreach ($port in @($ports | Select-Object -Unique)) {
+    foreach ($c in @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)) {
+        $owner = [int]$c.OwningProcess
+        if ($owner -le 4 -or $selfChain -contains $owner) { continue }
+        $procInfo = Get-CimInstance Win32_Process -Filter "ProcessId = $owner" -ErrorAction SilentlyContinue
+        if ($procInfo) { $portTargets += $procInfo }
+    }
+}
+
+$targets = @($engineTargets) + @($browserTargets) + @($pythonTargets) + @($bootTargets) + @($portTargets)
 $seen = @{}
 $ordered = @()
 foreach ($p in $targets) {
@@ -47,8 +66,8 @@ foreach ($p in $targets) {
 }
 
 if ($DryRun) {
-    foreach ($p in $ordered) { Write-Host ("  待清理 {0} (PID {1})" -f $p.Name, $p.ProcessId) }
-    Write-Host ("预检完成：{0} 个目标进程（未结束任何进程）" -f $ordered.Count)
+    foreach ($p in $ordered) { Write-Host ("  To clean {0} (PID {1})" -f $p.Name, $p.ProcessId) }
+    Write-Host ("Dry run complete: {0} target process(es), nothing was terminated." -f $ordered.Count)
     return
 }
 
@@ -56,8 +75,8 @@ $killed = 0
 foreach ($p in $ordered) {
     try {
         Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction Stop
-        Write-Host ("  已结束 {0} (PID {1})" -f $p.Name, $p.ProcessId)
+        Write-Host ("  Terminated {0} (PID {1})" -f $p.Name, $p.ProcessId)
         $killed++
     } catch { }
 }
-Write-Host ("进程清理完成：{0} 个" -f $killed)
+Write-Host ("Process cleanup complete: {0} terminated." -f $killed)

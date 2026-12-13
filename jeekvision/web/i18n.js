@@ -4,7 +4,7 @@
   const storageKey = 'tela.ui.language';
   const languages = { 'zh-CN': '中文', en: 'English' };
   const han = /[\u3400-\u9fff]+/g;
-  const attributes = ['title', 'placeholder', 'aria-label', 'alt', 'label', 'data-tip'];
+  const attributes = ['title', 'placeholder', 'data-placeholder', 'aria-label', 'alt', 'label', 'data-tip'];
   const excluded = 'script,style,[data-i18n-skip],#pCliOut,#hudPre';
   const records = new WeakMap();
   const missing = new Set();
@@ -30,12 +30,15 @@
     if (Object.hasOwn(languages, saved)) language = saved;
   } catch { /* Storage may be disabled; switching still works for this session. */ }
 
-  function text(source) {
+  function text(source, strict) {
     if (typeof source !== 'string') return source;
     if (language === 'zh-CN') return restore(source);
     const dictionary = dictionaries[language] || {};
     const trimmed = source.trim();
     if (Object.hasOwn(dictionary, trimmed)) return restore(source.replace(trimmed, dictionary[trimmed]));
+    // Inside text-frozen containers only whole-string dictionary hits are safe:
+    // partial matching would corrupt dynamic data such as work names.
+    if (strict) return source;
     // File paths and filenames are data, even when they contain Chinese UI words.
     const saved = [];
     source = source.replace(/(?:[A-Za-z]:[\\/]|https?:\/\/)[^\s<>"'）)]+|[^\s<>"'\\/]+\.(?:safetensors|gguf|json|png|jpg|jpeg|webp|mp4|mov|mkv|wav|mp3|flac|m4a|ogg)\b/gi,
@@ -56,20 +59,20 @@
       .replace(/^ | $/g, '')).replace(/\ue002(\d+)\ue003/g, (_, index) => saved[index]);
   }
 
-  function update(node, key, read, write) {
+  function update(node, key, read, write, strict) {
     const current = read();
     let slots = records.get(node);
     if (!slots) { slots = {}; records.set(node, slots); }
     let entry = slots[key];
     if (!entry || current !== entry.rendered) entry = { source: current };
-    entry.rendered = text(entry.source);
+    entry.rendered = text(entry.source, strict);
     slots[key] = entry;
     if (current !== entry.rendered) write(entry.rendered);
   }
 
-  function visit(root) {
+  function visit(root, textFrozen) {
     if (root.nodeType === 3) {
-      if (!root.parentElement?.closest(excluded + ',textarea')) {
+      if (!textFrozen && !root.parentElement?.closest(excluded + ',textarea')) {
         const key = root.parentElement?.getAttribute('data-i18n-key');
         if (key) root.nodeValue = dictionaries[language]?.[key] ?? root.nodeValue;
         else update(root, 'text', () => root.nodeValue, v => { root.nodeValue = v; });
@@ -77,21 +80,23 @@
       return;
     }
     if (root.nodeType !== 1) return;
-    const skipped = root.matches(excluded);
+    // Skip containers freeze their dynamic text (works names, prompts), but their
+    // descendants' tooltips/aria-labels are static UI and must still localize.
+    const freeze = textFrozen || root.matches(excluded);
     // One tooltip source only: move native title into the styled tooltip channel.
     if (root.hasAttribute('title')) {
       if (!root.hasAttribute('data-tip')) root.setAttribute('data-tip', root.getAttribute('title'));
       root.removeAttribute('title');
     }
-    // Attributes on a skipped container (tooltip, aria-label) still localize;
-    // only its dynamic child subtree is left untouched.
     for (const attr of attributes) {
       if (root.hasAttribute(attr)) {
-        update(root, attr, () => root.getAttribute(attr), v => root.setAttribute(attr, v));
+        update(root, attr, () => root.getAttribute(attr), v => root.setAttribute(attr, v), freeze);
       }
     }
-    if (!skipped && root.tagName !== 'TEXTAREA') for (const child of root.childNodes) visit(child);
     // Template contents are inert and must retain their Chinese source for later cloning.
+    if (root.tagName !== 'TEXTAREA' && root.tagName !== 'TEMPLATE') {
+      for (const child of root.childNodes) visit(child, freeze);
+    }
   }
 
   function observe() {
@@ -115,6 +120,29 @@
     language = next;
     try { localStorage.setItem(storageKey, language); } catch { /* Session-only fallback. */ }
     refresh();
+    // JS-managed labels marked [data-i18n-skip] are not touched by refresh();
+    // give hosts a stable hook to re-render those after a language switch.
+    document.dispatchEvent(new CustomEvent('i18n:change', { detail: { language } }));
+  }
+
+  // Exact semantic-key lookup. All dynamic UI text (tooltips, option hints,
+  // buttons) is authored as I18n.t('key') so switching language is a pure
+  // dictionary swap with no machine translation of source strings.
+  // Missing keys fall back to zh-CN, then to the key itself (never leaks a
+  // hardcoded translation from program code).
+  function t(key, vars) {
+    const dict = dictionaries[language] || {};
+    const base = dictionaries['zh-CN'] || {};
+    let out = Object.hasOwn(dict, key) ? dict[key]
+      : (Object.hasOwn(base, key) ? base[key] : key);
+    if (out == null) out = key;
+    if (vars) for (const [k, v] of Object.entries(vars)) out = out.split('{' + k + '}').join(String(v));
+    return out;
+  }
+
+  // Original (zh) source of an attribute, before runtime translation.
+  function sourceAttr(element, attr) {
+    return records.get(element)?.[attr]?.source ?? element.getAttribute(attr);
   }
 
   // Read source labels before temporarily replacing a button's label during asynchronous work.
@@ -138,7 +166,7 @@
     language = 'zh-CN';
   });
 
-  window.I18n = { ready, text, protect, taskText, setLanguage, sourceText, refresh, missing,
+  window.I18n = { ready, text, t, protect, restore, taskText, setLanguage, sourceText, sourceAttr, refresh, missing,
     get language() { return language; } };
   document.addEventListener('DOMContentLoaded', async () => {
     await ready;
@@ -150,7 +178,9 @@
         if (change.type === 'childList') change.addedNodes.forEach(node => roots.add(node));
         else roots.add(change.target);
       }
-      roots.forEach(visit);
+      // Pass only the node: forEach would leak the array index as `textFrozen`,
+      // freezing text nodes whenever more than one mutation arrives in a batch.
+      roots.forEach(node => visit(node));
       observe();
     });
     refresh();

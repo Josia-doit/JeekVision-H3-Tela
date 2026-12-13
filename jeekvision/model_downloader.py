@@ -63,9 +63,19 @@ _LAST_JOB: dict[str, Any] | None = None  # 上次任务参数，恢复下载时�
 _KEEP_CACHE = False  # 停止时是否保留分段缓存（暂停/网络中断=True，终止=False）
 
 
-def log(msg: str, level: str = "INFO") -> None:
+def L(zh: str, en: str) -> tuple[str, str]:
+    """一条文案 = (中文, English)，一比一并列。"""
+    return (zh, en)
+
+
+def log(msg, level: str = "INFO") -> None:
+    """写模型下载日志。msg 可为 (中文, English) 二元组或纯字符串。"""
+    if isinstance(msg, tuple):
+        zh, en = msg
+    else:
+        zh, en = str(msg), str(msg)
     with _LOCK:
-        _STATE["logs"].append({"t": time.strftime("%H:%M:%S"), "level": level, "msg": str(msg)})
+        _STATE["logs"].append({"t": time.strftime("%H:%M:%S"), "level": level, "msg": zh, "msg_en": en})
         if len(_STATE["logs"]) > 1200:
             del _STATE["logs"][:600]
 
@@ -202,7 +212,7 @@ def _expected_sha(item: dict[str, Any], mirror: bool) -> str:
                 with _SHA_LOCK:
                     _SHA_CACHE[key] = cached
             except Exception as exc:
-                log(f"  查询{kind} SHA 失败：{exc}", "WARN")
+                log(L(f"  查询{kind} SHA 失败：{exc}", f"  Failed to query {kind} SHA: {exc}"), "WARN")
                 continue
         sha = cached.get(path, "")
         if sha:
@@ -371,7 +381,8 @@ def _multi_thread(url: str, dst: Path, total: int, threads: int = THREADS) -> st
 
     current = threads
     try:
-        log(f"  ⇢ {current} 线程分段下载，{len(ranges)} 段，单段约 {seg_size / 1024**2:.1f} MB")
+        log(L(f"  ⇢ {current} 线程分段下载，{len(ranges)} 段，单段约 {seg_size / 1024**2:.1f} MB",
+             f"  ⇢ {current}-thread segmented download, {len(ranges)} parts, ~{seg_size / 1024**2:.1f} MB each"))
         while True:
             _SPEED_SAMPLES.clear()
             errors: list[str] = []
@@ -388,7 +399,8 @@ def _multi_thread(url: str, dst: Path, total: int, threads: int = THREADS) -> st
                 break
             if current > 1:
                 current = max(1, current // 2)
-                log(f"  ⇢ {len(errors)} 段未完，降为 {current} 线程续传：" + errors[0], "WARN")
+                log(L(f"  ⇢ {len(errors)} 段未完，降为 {current} 线程续传：" + errors[0],
+                 f"  ⇢ {len(errors)} parts incomplete, resuming with {current} threads: " + errors[0]), "WARN")
                 continue
             raise RuntimeError("；".join(errors))
 
@@ -502,17 +514,18 @@ def _download_one(item: dict[str, Any], target_dir: Path, gpu_cc: int, mirror: b
 
     if _verify(dst, item["category"], gpu_cc, verify):
         if expected and not _sha_verified(dst, expected):
-            log(f"  已存在，正在核对 SHA-256：{item['filename']}")
+            log(L(f"  已存在，正在核对 SHA-256：{item['filename']}", f"  Already exists, verifying SHA-256: {item['filename']}"))
             if _sha256_of(dst).lower() != expected:
-                log(f"✗ 已存在文件 SHA-256 不匹配，将重新下载：{item['filename']}", "WARN")
+                log(L(f"✗ 已存在文件 SHA-256 不匹配，将重新下载：{item['filename']}",
+                    f"✗ Existing file SHA-256 mismatch, re-downloading: {item['filename']}"), "WARN")
                 _drop_file(dst)
                 _cleanup_part(dst)
             else:
                 _mark_sha_verified(dst, expected)
-                log(f"✓ 已存在且 SHA-256 校验通过，跳过：{item['name']}")
+                log(L(f"✓ 已存在且 SHA-256 校验通过，跳过：{item['name']}", f"✓ Exists and SHA-256 verified, skipping: {item['name']}"))
                 return True
         else:
-            log(f"✓ 已存在且校验通过，跳过：{item['name']}")
+            log(L(f"✓ 已存在且校验通过，跳过：{item['name']}", f"✓ Exists and verified, skipping: {item['name']}"))
             return True
 
     urls: list[str] = []
@@ -530,35 +543,39 @@ def _download_one(item: dict[str, Any], target_dir: Path, gpu_cc: int, mirror: b
             raise DownloadCancel()
         source = ("魔搭" if "modelscope" in url else
                   "HF-Mirror" if "hf-mirror" in url else "HuggingFace 主站")
-        log(f"→ 连接{source}：{item['name']}")
+        log(L(f"→ 连接{source}：{item['name']}", f"→ Connecting to {source}: {item['name']}"))
         try:
             total = _probe_size(url)
-            log(f"  文件总大小 {total / 1024**3:.2f} GB" if total else "  无法探测总大小，使用单线程")
+            log(L(f"  文件总大小 {total / 1024**3:.2f} GB" if total else "  无法探测总大小，使用单线程",
+                 f"  Total size {total / 1024**3:.2f} GB" if total else "  Total size unknown, using single thread"))
             if total > 4 * 1024 * 1024:
                 try:
                     actual_sha = _multi_thread(url, dst, total, THREADS)
                 except RangeNotSupported:
-                    log("  服务器不支持分段，回退单线程", "WARN")
+                    log(L("  服务器不支持分段，回退单线程", "  Server does not support ranges, falling back to single thread"), "WARN")
                     actual_sha = _single_thread(url, dst, total)
             else:
                 actual_sha = _single_thread(url, dst, total)
 
             if not _verify(dst, item["category"], gpu_cc, verify):
-                log("  文件结构校验未通过，尝试下一个源", "WARN")
+                log(L("  文件结构校验未通过，尝试下一个源", "  File structure check failed, trying next source"), "WARN")
                 _drop_file(dst)
                 _cleanup_part(dst)
                 continue
 
             if expected:
                 if actual_sha.lower() != expected:
-                    log(f"✗ SHA-256 校验失败（期望 {expected[:16]}… / 实际 {actual_sha[:16]}…），换源重试", "ERROR")
+                    log(L(f"✗ SHA-256 校验失败（期望 {expected[:16]}… / 实际 {actual_sha[:16]}…），换源重试",
+                    f"✗ SHA-256 mismatch (expected {expected[:16]}... / got {actual_sha[:16]}...), retrying another source"), "ERROR")
                     _drop_file(dst)
                     _cleanup_part(dst)
                     continue
                 _mark_sha_verified(dst, expected)
-                log(f"✓ 下载完成，SHA-256 校验通过（{expected[:16]}…）：{item['filename']}")
+                log(L(f"✓ 下载完成，SHA-256 校验通过（{expected[:16]}…）：{item['filename']}",
+                 f"✓ Download complete, SHA-256 verified ({expected[:16]}...): {item['filename']}"))
             else:
-                log(f"✓ 下载完成并通过结构校验（源站未提供 SHA-256，无法核对哈希）：{item['filename']}", "WARN")
+                log(L(f"✓ 下载完成并通过结构校验（源站未提供 SHA-256，无法核对哈希）：{item['filename']}",
+                 f"✓ Download complete and structure verified (source provided no SHA-256, hash unchecked): {item['filename']}"), "WARN")
             return True
         except DownloadCancel:
             _cleanup_part(dst)
@@ -568,7 +585,8 @@ def _download_one(item: dict[str, Any], target_dir: Path, gpu_cc: int, mirror: b
             raise
         except Exception as exc:
             # 网络中断：保留已落盘的分段缓存，可点「恢复下载」续传。
-            log(f"  {source} 下载中断：{exc}（已保留缓存，可恢复下载续传）", "WARN")
+            log(L(f"  {source} 下载中断：{exc}（已保留缓存，可恢复下载续传）",
+                 f"  {source} download interrupted: {exc} (cache kept, resumable)"), "WARN")
     return False
 
 
@@ -597,19 +615,20 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
 
     def run() -> None:
         try:
-            log(f"开始下载 {len(targets)} 项模型 → {target_dir}")
+            log(L(f"开始下载 {len(targets)} 项模型 → {target_dir}", f"Downloading {len(targets)} model(s) → {target_dir}"))
             for idx, item in enumerate(targets, 1):
                 if _CANCEL.is_set():
                     raise DownloadCancel()
                 _set(phase=f"第 {idx}/{len(targets)} 项", current_model=item["name"],
                      current_file=item["filename"], done_bytes=0, total_bytes=0, percent=0.0)
-                log(f"[{idx}/{len(targets)}] {item['name']}（约 {item['size_gb']} GB）")
+                log(L(f"[{idx}/{len(targets)}] {item['name']}（约 {item['size_gb']} GB）",
+                     f"[{idx}/{len(targets)}] {item['name']} (~{item['size_gb']} GB)"))
                 try:
                     ok = _download_one(item, target_dir, gpu_cc, mirror, verify)
                 except (DownloadCancel, DownloadPause):
                     raise
                 except Exception as exc:
-                    log(f"✗ {item['name']} 失败：{exc}", "ERROR")
+                    log(L(f"✗ {item['name']} 失败：{exc}", f"✗ {item['name']} failed: {exc}"), "ERROR")
                     ok = False
                 with _LOCK:
                     (_STATE["completed"] if ok else _STATE["failed"]).append(item["id"])
@@ -617,18 +636,21 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
                 raise DownloadCancel()
             failed = snapshot()["failed"]
             status = "success" if not failed else "failed"
-            log("✓ 全部下载完成" if not failed else f"完成，{len(failed)} 项失败，可点恢复下载续传或勾选失败项重试",
+            log(L("✓ 全部下载完成" if not failed else f"完成，{len(failed)} 项失败，可点恢复下载续传或勾选失败项重试",
+                 "✓ All downloads complete" if not failed else f"Done, {len(failed)} failed; use resume or retry the failed items"),
                 "INFO" if not failed else "WARN")
             _set(done_status=status)
         except DownloadPause:
-            log("⏸ 已暂停下载，已下载部分已保留，点「恢复下载」可从断点续传", "WARN")
+            log(L("⏸ 已暂停下载，已下载部分已保留，点「恢复下载」可从断点续传",
+                 "⏸ Download paused, downloaded parts kept; click Resume to continue from breakpoint"), "WARN")
             _set(done_status="paused")
         except DownloadCancel:
             _cleanup_part()
-            log("已终止下载，未完成的分段与临时文件已清理", "WARN")
+            log(L("已终止下载，未完成的分段与临时文件已清理", "Download stopped; incomplete parts and temp files cleaned"), "WARN")
             _set(done_status="stopped")
         except Exception as exc:
-            log(f"下载任务异常：{exc}（已下载部分已保留，可点恢复下载续传）", "ERROR")
+            log(L(f"下载任务异常：{exc}（已下载部分已保留，可点恢复下载续传）",
+                 f"Download task error: {exc} (downloaded parts kept, click Resume to continue)"), "ERROR")
             _set(done_status="failed")
         finally:
             # 暂停/网络失败时保留 .part 分段；只有终止或完成才清残留 .part 容器。
@@ -641,10 +663,16 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
 
 
 def stop() -> None:
-    """终止：取消下载并清理已缓存的分段。"""
+    """终止：立即取消、清理已缓存分段并翻转状态，不等 worker 走到 finally。"""
     _PAUSE.clear()
     _CANCEL.set()
-    log("正在终止下载…", "WARN")
+    _cleanup_part()
+    with _LOCK:
+        if _STATE["done_status"] == "running":
+            _STATE["done_status"] = "stopped"
+        _STATE["running"] = False
+        _STATE["phase"] = ""
+    log(L("已终止下载，未完成的分段与临时文件已清理", "Download stopped; incomplete parts and temp files cleaned"), "WARN")
 
 
 def pause() -> bool:
@@ -654,7 +682,7 @@ def pause() -> bool:
     if not running:
         return False
     _PAUSE.set()
-    log("正在暂停，已下载部分将保留…", "WARN")
+    log(L("正在暂停，已下载部分将保留…", "Pausing, downloaded parts will be kept..."), "WARN")
     return True
 
 

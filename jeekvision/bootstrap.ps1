@@ -151,16 +151,18 @@ function Install-PortablePython {
     New-Item -ItemType Directory -Force -Path $PyDir | Out-Null
     $PyZip = Join-Path $env:TEMP "tela_python312_embed.zip"
 
+    # 国内镜像优先（国内快），随后官方原版兜底（国外网络也能直连）；
+    # 单源 25s 超时快速失败，避免国外用户被国内镜像各卡一分钟。
     $urls = @(
         "https://mirrors.huaweicloud.com/python/3.12.8/python-3.12.8-embed-amd64.zip",
-        "https://mirrors.aliyun.com/python-release/python-3.12.8-embed-amd64.zip",
-        "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip"
+        "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip",
+        "https://mirrors.aliyun.com/python-release/python-3.12.8-embed-amd64.zip"
     )
     $dlOk = $false
     foreach ($u in $urls) {
         try {
             Write-Host (Get-AppMessage "bootstrap.download_source" @($u))
-            Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $PyZip -TimeoutSec 60
+            Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $PyZip -TimeoutSec 25
             if ((Test-Path $PyZip) -and ((Get-Item $PyZip).Length -gt 5000000)) {
                 $dlOk = $true
                 break
@@ -171,6 +173,7 @@ function Install-PortablePython {
     }
     if (-not $dlOk) {
         Write-Host (Get-AppMessage "bootstrap.python_failed") -ForegroundColor Red
+        Write-Host (Get-AppMessage "bootstrap.python_manual") -ForegroundColor Yellow
         exit 1
     }
 

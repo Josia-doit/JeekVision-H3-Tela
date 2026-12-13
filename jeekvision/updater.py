@@ -42,7 +42,7 @@ MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024  # 64 MB zip-bomb ceiling
 ALLOWED_TOP_FILES: frozenset[str] = frozenset({
     "requirements.txt",
     "run_jeekvision.py",
-    "启动JeekVision.bat",
+    "START.bat",
 })
 
 ALLOWED_DIR_PREFIXES: tuple[str, ...] = (

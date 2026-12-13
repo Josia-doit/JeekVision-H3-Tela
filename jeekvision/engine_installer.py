@@ -88,7 +88,8 @@ def _speed_ticker() -> None:
                     elif now - _LOW_SINCE >= LOW_SPEED_HOLD:
                         _SWITCH.set()
                         _LOW_SINCE = 0.0
-                        log(f"⚠ 当前源速度持续低于 {LOW_SPEED_BPS // 1024} KB/s，自动切换下一个源", "WARN")
+                        log(L(f"⚠ 当前源速度持续低于 {LOW_SPEED_BPS // 1024} KB/s，自动切换下一个源",
+                            f"⚠ Source speed stayed below {LOW_SPEED_BPS // 1024} KB/s, switching to next source"), "WARN")
                 else:
                     _LOW_SINCE = 0.0
 
@@ -96,9 +97,19 @@ def _speed_ticker() -> None:
 threading.Thread(target=_speed_ticker, daemon=True, name="jv-engine-speed").start()
 
 
-def log(msg: str, level: str = "INFO") -> None:
+def L(zh: str, en: str) -> tuple[str, str]:
+    """一条文案 = (中文, English)，一比一并列。"""
+    return (zh, en)
+
+
+def log(msg, level: str = "INFO") -> None:
+    """写引擎下载日志。msg 可为 (中文, English) 二元组或纯字符串（英文态原样保留）。"""
+    if isinstance(msg, tuple):
+        zh, en = msg
+    else:
+        zh, en = str(msg), str(msg)
     with _LOCK:
-        _STATE["logs"].append({"t": time.strftime("%H:%M:%S"), "level": level, "msg": str(msg)})
+        _STATE["logs"].append({"t": time.strftime("%H:%M:%S"), "level": level, "msg": zh, "msg_en": en})
         if len(_STATE["logs"]) > 600:
             del _STATE["logs"][:300]
 
@@ -157,11 +168,12 @@ def probe_sources(urls: list[str]) -> list[str]:
         results = list(pool.map(one, urls))
 
     results.sort(key=lambda x: -x[1])
-    log("── 下载源测速完成（连接5s / 测速2s，按速度排序）──")
+    log(L("── 下载源测速完成（连接5s / 测速2s，按速度排序）──",
+             "── Source speed test done (connect 5s / measure 2s, sorted by speed) ──"))
     for url, speed, err in results:
         tag = _short_source(url)
         if err:
-            log(f"  {tag:<18} 不可用：{err}", "WARN")
+            log(L(f"  {tag:<18} 不可用：{err}", f"  {tag:<18} unavailable: {err}"), "WARN")
         else:
             log(f"  {tag:<18} {speed:.1f} MB/s")
     good = [u for u, s, e in results if not e and s > 0]
@@ -185,7 +197,7 @@ def request_switch() -> bool:
         if not _STATE["running"]:
             return False
         _SWITCH.set()
-    log("已请求切换下载源，正在中断当前源…", "WARN")
+    log(L("已请求切换下载源，正在中断当前源…", "Source switch requested, interrupting the current source..."), "WARN")
     return True
 
 
@@ -227,7 +239,8 @@ def _download_multipart(url: str, tmp: Path, total: int) -> None:
         ranges.append((s, e))
         s = e + 1
     _set(threads=threads)
-    log(f"  ⇢ {threads} 线程分段下载，{len(ranges)} 段，单段约 {seg_size / 1024**2:.1f} MB")
+    log(L(f"  ⇢ {threads} 线程分段下载，{len(ranges)} 段，单段约 {seg_size / 1024**2:.1f} MB",
+             f"  ⇢ {threads}-thread segmented download, {len(ranges)} parts, ~{seg_size / 1024**2:.1f} MB each"))
 
     def work(i: int, a: int, b: int) -> None:
         part = tmp.with_name(tmp.name + f".part{i}")
@@ -252,7 +265,7 @@ def _download_multipart(url: str, tmp: Path, total: int) -> None:
             for f in futures:
                 f.result()
     except _RangeUnsupported:
-        log("  源不支持分段，回退单流下载", "WARN")
+        log(L("  源不支持分段，回退单流下载", "  Source does not support ranges, falling back to single-stream"), "WARN")
         _set(threads=1)
         _download_single(url, tmp)
         return
@@ -320,9 +333,11 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
             # 下载前先并行测速，按速度排序（失败源排末尾兜底）
             global _SRC_START, _LOW_SINCE
             _set(phase="正在测速下载源…")
-            log("→ 正在并行测速所有下载源（连接5s / 测速2s）…")
+            log(L("→ 正在并行测速所有下载源（连接5s / 测速2s）…",
+             "→ Testing all sources in parallel (connect 5s / measure 2s)..."))
             ordered = probe_sources(urls)
-            log(f"→ 测速完成，共 {len(ordered)} 个可用源，优先用最快源下载")
+            log(L(f"→ 测速完成，共 {len(ordered)} 个可用源，优先用最快源下载",
+             f"→ Speed test done: {len(ordered)} sources available, starting with the fastest"))
 
             ok = False
             for idx, url in enumerate(ordered, 1):
@@ -337,7 +352,8 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
                 _set(phase=f"下载引擎包（源 {idx}/{len(ordered)}）", done_bytes=0,
                      percent=0.0, speed=0.0, total_bytes=0,
                      source_index=idx, source_total=len(ordered))
-                log(f"→ 下载源 {idx}/{len(ordered)}：{_short_source(url)}")
+                log(L(f"→ 下载源 {idx}/{len(ordered)}：{_short_source(url)}",
+                    f"→ Source {idx}/{len(ordered)}: {_short_source(url)}"))
                 try:
                     # 先取总大小用于进度条与分段；不支持 HEAD 时 total=0 走单流。
                     total = 0
@@ -355,7 +371,7 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
                     if tmp.is_file() and tmp.stat().st_size > 50 * 1024 * 1024:
                         ok = True
                         break
-                    log(f"  源 {idx} 文件过小，换下一个源", "WARN")
+                    log(L(f"  源 {idx} 文件过小，换下一个源", f"  Source {idx} file too small, trying next"), "WARN")
                 except KeyboardInterrupt:
                     # 清理本源残留分段
                     for p in tmp.parent.glob(tmp.name + ".part*"):
@@ -367,7 +383,7 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
                     for p in tmp.parent.glob(tmp.name + ".part*"):
                         try: p.unlink(missing_ok=True)
                         except OSError: pass
-                    log(f"  已中断源 {idx}，切换下一个源", "WARN")
+                    log(L(f"  已中断源 {idx}，切换下一个源", f"  Source {idx} interrupted, switching to next"), "WARN")
                     continue
                 except _RangeUnsupported:
                     try:
@@ -379,21 +395,23 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
                         for p in tmp.parent.glob(tmp.name + ".part*"):
                             try: p.unlink(missing_ok=True)
                             except OSError: pass
-                        log(f"  已中断源 {idx}，切换下一个源", "WARN")
+                        log(L(f"  已中断源 {idx}，切换下一个源", f"  Source {idx} interrupted, switching to next"), "WARN")
                         continue
                     except Exception as exc:
-                        log(f"  源 {idx} 单流异常：{exc}", "WARN")
+                        log(L(f"  源 {idx} 单流异常：{exc}", f"  Source {idx} single-stream error: {exc}"), "WARN")
                 except Exception as exc:
-                    log(f"  源 {idx} 异常：{exc}", "WARN")
+                    log(L(f"  源 {idx} 异常：{exc}", f"  Source {idx} error: {exc}"), "WARN")
                     for p in tmp.with_name(tmp.name + ".part*").parent.glob(tmp.name + ".part*"):
                         try:
                             p.unlink(missing_ok=True)
                         except OSError:
                             pass
+            if _CANCEL.is_set():
+                raise KeyboardInterrupt()
             if not ok:
                 raise RuntimeError("所有下载源均失败，请手动下载解压")
             _set(phase="校验并解压")
-            log("✓ 引擎包下载完成，正在校验并解压…")
+            log(L("✓ 引擎包下载完成，正在校验并解压…", "✓ Engine package downloaded, verifying and extracting..."))
             if target.exists():
                 target.unlink()
             tmp.replace(target)
@@ -408,14 +426,15 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
                 exe = install_dir / "bin" / "tela.exe"
             if not exe.exists():
                 raise RuntimeError(f"解压后未找到引擎主程序：{exe}")
-            log(f"✓ 引擎已就绪：{exe}")
-            log("请点「环境检测」确认结果；生成任务运行中时请重启服务后生效。")
+            log(L(f"✓ 引擎已就绪：{exe}", f"✓ Engine ready: {exe}"))
+            log(L("请点「环境检测」确认结果；生成任务运行中时请重启服务后生效。",
+             "Click Environment Check to confirm; restart the service to apply during an active generation."))
             _set(done_status="success")
         except KeyboardInterrupt:
-            log("已停止引擎下载", "WARN")
+            log(L("已停止引擎下载", "Engine download stopped"), "WARN")
             _set(done_status="stopped")
         except Exception as exc:
-            log(f"引擎安装失败：{exc}", "ERROR")
+            log(L(f"引擎安装失败：{exc}", f"Engine install failed: {exc}"), "ERROR")
             _set(done_status="failed")
         finally:
             if tmp.exists():
@@ -445,7 +464,8 @@ def stop() -> None:
                 size_mb = p.stat().st_size / (1024 * 1024)
                 p.unlink()
                 removed += 1
-                log(f"已清理未完成下载碎片：{p.name}（{size_mb:.1f} MB）", "WARN")
+                log(L(f"已清理未完成下载碎片：{p.name}（{size_mb:.1f} MB）",
+                         f"Removed incomplete fragment: {p.name} ({size_mb:.1f} MB)"), "WARN")
         except OSError:
             pass
     # 兜底：扫描 install 目录同级所有 tela 包分片（兼容重启后残留的旧分片）。
@@ -454,7 +474,14 @@ def stop() -> None:
             if p.is_file():
                 p.unlink()
                 removed += 1
-                log(f"已清理残留分片：{p.name}", "WARN")
+                log(L(f"已清理残留分片：{p.name}", f"Removed leftover fragment: {p.name}"), "WARN")
     except (OSError, ValueError):
         pass
-    log("正在停止…" + (f"（清理 {removed} 个碎片）" if removed else ""), "WARN")
+    # 立即翻转状态：不等 worker 走完 finally（分段线程可能还在读 socket）。
+    with _LOCK:
+        if _STATE["done_status"] == "running":
+            _STATE["done_status"] = "stopped"
+        _STATE["running"] = False
+        _STATE["phase"] = ""
+    log(L("已停止引擎下载" + (f"（清理 {removed} 个碎片）" if removed else ""),
+             "Engine download stopped" + (f" ({removed} fragments removed)" if removed else "")), "WARN")

@@ -40,13 +40,13 @@
 
 ### 启动
 
-双击根目录的 **启动JeekVision.bat**。服务默认使用 17890 端口，操作台窗口为 1600×900。
-窗口被关闭时，双击 **重新打开窗口.bat** 即可恢复。
+双击根目录的 **START.bat**。启动时会先清理残留进程、释放 17890 端口，再拉起服务。服务默认使用 17890 端口，操作台窗口为 1600×900。
+窗口被关闭时，双击 `jeektoolkit/reopen_window.bat` 即可恢复。
 
-需要结束残留进程或清理缓存时：
+需要单独结束残留进程或清理缓存时：
 
-- `jeektoolkit/杀进程.bat` — 结束未退干净的服务、窗口与渲染进程。
-- `jeektoolkit/清理缓存.bat` — 先结束进程，再清理浏览器缓存、运行临时文件、上传素材缓存与未下载完的模型残留。
+- `jeektoolkit/kill_processes.bat` — 结束未退干净的服务、窗口与渲染进程，并释放被占用的端口。
+- `jeektoolkit/clean_cache.bat` — 先结束进程，再清理浏览器缓存、运行临时文件、上传素材缓存与未下载完的模型残留。
 
 ### 配置存储
 
@@ -88,13 +88,13 @@ A local AI video creation workbench built on the tela engine. Import media, writ
 
 ### Launch
 
-Double-click **启动JeekVision.bat** in the root folder. The service uses port 17890 by default and the console window opens at 1600×900.
-If the window is closed, double-click **重新打开窗口.bat** to bring it back.
+Double-click **START.bat** in the root folder. It first clears leftover processes and frees port 17890, then starts the service. The service uses port 17890 by default and the console window opens at 1600×900.
+If the window is closed, double-click `jeektoolkit/reopen_window.bat` to bring it back.
 
-To terminate leftover processes or clear caches:
+To terminate leftover processes or clear caches manually:
 
-- `jeektoolkit/杀进程.bat` — ends leftover service, window, and render processes.
-- `jeektoolkit/清理缓存.bat` — ends processes first, then clears browser cache, runtime temp files, uploaded-media cache, and unfinished model download leftovers.
+- `jeektoolkit/kill_processes.bat` — ends leftover service, window, and render processes, and frees occupied ports.
+- `jeektoolkit/clean_cache.bat` — ends processes first, then clears browser cache, runtime temp files, uploaded-media cache, and unfinished model download leftovers.
 
 ### Configuration storage
 
