@@ -108,7 +108,7 @@
     observer?.disconnect();
     visit(document.body);
     document.documentElement.lang = language;
-    document.title = dictionaries[language]?.['brand.title'] || 'JeekVision-H3-Tela v0.0.1';
+    document.title = dictionaries[language]?.['brand.title'] || 'JeekVision-H3-Tela v0.1.0';
     document.querySelectorAll('[data-language]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.language === language));
     });

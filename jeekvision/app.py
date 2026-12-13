@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""吉客视界 v0.0.1 —— 可视化创作工作台与出片后端。"""
+"""吉客视界 v0.1.0 —— 可视化创作工作台与出片后端。"""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ from jeekvision.updater import (
     validate_update_archive,
 )
 
-APP_VERSION = "0.0.1"
+APP_VERSION = "0.1.0"
 # 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随 0.5.20 新功能上调。
 RECOMMENDED_TELA_VERSION = "0.5.19"
 BEST_TELA_VERSION = "0.5.20"

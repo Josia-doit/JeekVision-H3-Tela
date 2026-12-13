@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="icon" type="image/x-icon" href="/static/app-icon.ico?v=2" />
 <link rel="icon" type="image/svg+xml" href="/static/app-icon.svg?v=2" />
-<title>吉客视界 v0.0.1</title>
+<title>吉客视界 v0.1.0</title>
 <style>
   :root {
     --spec-w: clamp(238px, 21vw, 340px);
@@ -1461,7 +1461,7 @@
   .st-shot-tab-sec { color: var(--ink-3); font-weight: 400; }
   .st-shot-tab.active .st-shot-tab-sec { color: rgba(255,255,255,.9); }
   .st-shot-card.active { border-color: var(--purple); box-shadow: inset 0 0 0 2px var(--blue-s); }
-  .st-media-strip { display: flex; flex-wrap: nowrap; gap: 0; justify-content: space-between; align-items: center; padding: 3px 1px 5px; min-height: 62px; overflow: hidden; }
+  .st-media-strip { display: flex; flex-wrap: nowrap; gap: 7px; justify-content: flex-start; align-items: center; padding: 3px 1px 5px; min-height: 62px; overflow: hidden; }
   .st-media-item { flex: 0 0 auto; width: 58px; height: 58px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; position: relative; cursor: pointer; background: var(--soft); }
   .st-media-more { flex: 0 0 auto; width: 58px; height: 58px; aspect-ratio: 1; border: 1px dashed var(--purple); border-radius: 8px; background: var(--blue-s); color: var(--purple); font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: .15s; }
   .st-media-more:hover { background: var(--purple); color: #fff; }
@@ -1768,7 +1768,7 @@
     <span class="brand-stack">
       <span class="brand">
         <span class="brand-name" data-i18n-key="brand.name">吉客视界</span>
-        <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)">v0.0.1</button>
+        <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)">v0.1.0</button>
       </span>
       <span class="brand-tagline" id="brandEngine" data-i18n-skip>tela 0.5.20</span>
     </span>
@@ -3130,7 +3130,7 @@
               <button type="button" class="btn btn-sm" id="btnCheckUpdate" onclick="checkAppUpdate(true)">检查更新</button>
             </div>
             <div class="upd-ver-row">
-              <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.0.1</code></span>
+              <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.1.0</code></span>
               <span>最新版本 <code class="mono" id="updLatVer" data-i18n-skip>--</code></span>
               <span class="badge" id="updStatusBadge">准备检查</span>
               <span class="sub mono" id="updCheckTime"></span>
@@ -3559,7 +3559,7 @@
 
 <script>
 /* ============================================================================
- * 吉客视界 v0.0.1 Frontend State & API Orchestration
+ * 吉客视界 v0.1.0 Frontend State & API Orchestration
  * ========================================================================== */
 const VIDEO_SIZES = {
   '0.38': { '16:9':'832x480',  '9:16':'480x832',  '4:3':'704x544',  '3:4':'544x704',  '1:1':'608x608' },
@@ -10993,7 +10993,7 @@ function syncUpdateMetaFromStatus() {
     updateInfo = {
       ok: null,
       status: 'idle',
-      current_version: u.current_version || appStatus.version || '0.0.1',
+      current_version: u.current_version || appStatus.version || '0.1.0',
       latest_version: '',
       update_available: false,
       git_managed: !!u.git_managed,
@@ -11034,7 +11034,7 @@ function syncUpdateMetaFromStatus() {
 function renderTopUpdatePill() {
   const tag = document.getElementById('verTag');
   if (!tag) return;
-  const cur = updateInfo?.current_version || appStatus?.version || '0.0.1';
+  const cur = updateInfo?.current_version || appStatus?.version || '0.1.0';
   const avail = !!(updateInfo?.update_available && updateInfo?.latest_version && !updateInfo?.skipped);
   tag.textContent = avail ? `v${cur} → v${updateInfo.latest_version}` : `v${cur}`;
   tag.classList.toggle('has-update', avail);
@@ -11141,7 +11141,7 @@ async function checkTelaLatest(opts = {}) {
 function renderUpdateModal() {
   const info = updateInfo || {};
   const localMeta = appStatus?.update || {};
-  const curVer = info.current_version || localMeta.current_version || appStatus?.version || '0.0.1';
+  const curVer = info.current_version || localMeta.current_version || appStatus?.version || '0.1.0';
   const latVer = info.latest_version || '';
   const avail = !!info.update_available;
   const skipped = !!info.skipped;
@@ -13363,7 +13363,8 @@ function stRehydrateWorkbenchSlots() {
 function stThumbUrl(m) {
   const url = m.url || '';
   if (m.media_type !== 'video') return url;
-  const fn = (m.name || url.split('/').pop() || '').split('?')[0];
+  // uploads 里的落盘名带时间戳前缀，与 m.name(原始名)不一致；从 url 末段取落盘名才找得到文件。
+  const fn = (url.split('/').pop() || m.name || '').split('?')[0];
   let kind = 'upload';
   if (url.includes('/outputs/videos/')) kind = 'video';
   else if (url.includes('/outputs/images/')) kind = 'image';
@@ -13387,9 +13388,9 @@ function stRenderMedia() {
     box.innerHTML = '<div class="st-media-empty" data-tip="导入图片、视频或音频作为参考素材">导入素材</div>';
     return;
   }
-  // 一行能放几个正方形格子（格子 58px + 最小间隙 4px），用 space-between 铺满整宽。
+  // 一行能放几个正方形格子（格子 58px + 固定间隙 7px），与 .st-media-strip 的 gap 保持一致。
   const w = box.clientWidth || 560;
-  const maxN = Math.max(1, Math.floor((w + 4) / (ST_MEDIA_CELL + 4)));
+  const maxN = Math.max(1, Math.floor((w + 7) / (ST_MEDIA_CELL + 7)));
   let html = '';
   if (stMedia.length > maxN) {
     const show = Math.max(1, maxN - 1);

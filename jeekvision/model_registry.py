@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.0.1."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.0."""
 
 from __future__ import annotations
 
