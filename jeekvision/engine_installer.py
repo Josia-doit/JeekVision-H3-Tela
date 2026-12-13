@@ -6,15 +6,94 @@ import os
 import threading
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import requests
 
-_STATE: dict[str, Any] = {"running": False, "phase": "", "done_status": "idle", "logs": [], "tmp_path": ""}
+# 引擎包分段并发下载线程数（对齐模型管理器口径，日志/进度条展示用）
+ENGINE_THREADS = 4
+_CHUNK = 1024 * 256
+
+_STATE: dict[str, Any] = {
+    "running": False, "phase": "", "done_status": "idle", "logs": [], "tmp_path": "",
+    "percent": 0.0, "done_bytes": 0, "total_bytes": 0, "speed": 0.0, "threads": 1,
+    "current_file": "", "source_ranking": [], "source_index": 0, "source_total": 0,
+}
 _LOCK = threading.Lock()
 _CANCEL = threading.Event()
+_SWITCH = threading.Event()  # 换源请求：中断当前源、切下一个（区别于整体停止 _CANCEL）
 _WORKER: threading.Thread | None = None
+_SPEED_SAMPLES: list[tuple[float, int]] = []
+_SPEED_WINDOW = 6.0
+
+# 下载前并行测速参数：连接 5s、单源读取窗口 2s（哥哥指定口径）
+PROBE_CONNECT_TIMEOUT = 5.0
+PROBE_READ_WINDOW = 2.0
+PROBE_MAX_BYTES = 3 * 1024 * 1024  # 测速最多读 3MB 即停，省流量
+# 下载中低速自动换源：连续低于阈值超过 HOLD 秒就换（避开刚启动的握手抖动）
+LOW_SPEED_BPS = 200 * 1024   # 200 KB/s 阈值
+LOW_SPEED_GRACE = 6.0        # 单源启动前 6s 不判定（分段并发启动期）
+LOW_SPEED_HOLD = 8.0         # 持续低速 8s 才触发换源
+_SRC_START = 0.0             # 当前源开始下载的时间戳
+_LOW_SINCE = 0.0             # 低速开始时间戳（0=未在低速）
+
+
+class _SwitchSource(Exception):
+    """内部信号：当前源太慢/用户请求，中断并切换下一个源。"""
+
+
+def _progress(n: int) -> None:
+    """累计已下载字节并回算速度（滑动时间窗）；与模型管理器口径一致。"""
+    global _SRC_START, _LOW_SINCE
+    now = time.time()
+    with _LOCK:
+        if _SRC_START == 0.0:
+            _SRC_START = now  # 本源首个有效字节到达才开始低速计时
+        _STATE["done_bytes"] += n
+        total = int(_STATE["total_bytes"] or 0)
+        _STATE["percent"] = round(min(100.0, _STATE["done_bytes"] * 100 / total), 1) if total > 0 else 0.0
+        _SPEED_SAMPLES.append((now, _STATE["done_bytes"]))
+        while _SPEED_SAMPLES and now - _SPEED_SAMPLES[0][0] > _SPEED_WINDOW:
+            _SPEED_SAMPLES.pop(0)
+        if len(_SPEED_SAMPLES) >= 2:
+            dt = max(now - _SPEED_SAMPLES[0][0], 0.001)
+            _STATE["speed"] = round(max(0.0, (_SPEED_SAMPLES[-1][1] - _SPEED_SAMPLES[0][1]) / dt), 1)
+
+
+def _speed_ticker() -> None:
+    global _LOW_SINCE
+    while True:
+        time.sleep(0.6)
+        with _LOCK:
+            if _STATE["running"]:
+                now = time.time()
+                while _SPEED_SAMPLES and now - _SPEED_SAMPLES[0][0] > _SPEED_WINDOW:
+                    _SPEED_SAMPLES.pop(0)
+                if not _SPEED_SAMPLES:
+                    _STATE["speed"] = 0.0
+                elif len(_SPEED_SAMPLES) >= 2:
+                    dt = max(now - _SPEED_SAMPLES[0][0], 0.001)
+                    _STATE["speed"] = round(max(0.0, (_SPEED_SAMPLES[-1][1] - _SPEED_SAMPLES[0][1]) / dt), 1)
+
+                # 低速自动换源：本源已下满 GRACE 秒且速度持续低于阈值 HOLD 秒 → 请求换源。
+                # _SWITCH 已置位（已有换源请求）或测速阶段（total=0）不重复触发。
+                elapsed = now - _SRC_START if _SRC_START else 0.0
+                slow = (_STATE["speed"] < LOW_SPEED_BPS and elapsed >= LOW_SPEED_GRACE
+                        and _STATE["total_bytes"] > 0 and not _SWITCH.is_set())
+                if slow:
+                    if _LOW_SINCE == 0.0:
+                        _LOW_SINCE = now
+                    elif now - _LOW_SINCE >= LOW_SPEED_HOLD:
+                        _SWITCH.set()
+                        _LOW_SINCE = 0.0
+                        log(f"⚠ 当前源速度持续低于 {LOW_SPEED_BPS // 1024} KB/s，自动切换下一个源", "WARN")
+                else:
+                    _LOW_SINCE = 0.0
+
+
+threading.Thread(target=_speed_ticker, daemon=True, name="jv-engine-speed").start()
 
 
 def log(msg: str, level: str = "INFO") -> None:
@@ -37,12 +116,199 @@ def _set(**kwargs: Any) -> None:
         _STATE.update(kwargs)
 
 
+def probe_sources(urls: list[str]) -> list[str]:
+    """并行测速所有源，按实测速度降序返回。连接超时 5s、读取窗口 2s。
+
+    每个源只取前几 MB 估算吞吐，不写盘；失败/超时的源排到末尾但仍保留兜底。
+    测速阶段把结果写进日志，供用户看到「为什么选这个源」。
+    """
+    if len(urls) <= 1:
+        return list(urls)
+
+    def one(url: str) -> tuple[str, float, str]:
+        t0 = time.time()
+        try:
+            headers = {"Range": "bytes=0-3145727", "User-Agent": "JeekVision-Engine/1.0"}
+            with requests.get(url, headers=headers, stream=True,
+                              timeout=(PROBE_CONNECT_TIMEOUT, PROBE_READ_WINDOW + 2)) as resp:
+                status = resp.status_code
+                if not (resp.ok or status == 206):
+                    return url, 0.0, f"HTTP {status}"
+                got = 0
+                start_read = time.time()
+                for chunk in resp.iter_content(1024 * 64):
+                    if _CANCEL.is_set():
+                        break
+                    if not chunk:
+                        continue
+                    got += len(chunk)
+                    if got >= PROBE_MAX_BYTES or time.time() - start_read >= PROBE_READ_WINDOW:
+                        break
+                dt = max(time.time() - start_read, 0.01)
+                return url, got / dt / 1024 / 1024, ""  # MB/s
+        except requests.exceptions.ConnectTimeout:
+            return url, 0.0, "连接超时"
+        except requests.exceptions.Timeout:
+            return url, 0.0, "响应超时"
+        except Exception as exc:
+            return url, 0.0, str(exc)[:60]
+
+    with ThreadPoolExecutor(max_workers=min(len(urls), 8)) as pool:
+        results = list(pool.map(one, urls))
+
+    results.sort(key=lambda x: -x[1])
+    log("── 下载源测速完成（连接5s / 测速2s，按速度排序）──")
+    for url, speed, err in results:
+        tag = _short_source(url)
+        if err:
+            log(f"  {tag:<18} 不可用：{err}", "WARN")
+        else:
+            log(f"  {tag:<18} {speed:.1f} MB/s")
+    good = [u for u, s, e in results if not e and s > 0]
+    _set(source_ranking=[{"url": u, "speed": round(s, 1), "error": e} for u, s, e in results])
+    # 全部不可用则按原顺序兜底
+    return good if good else list(urls)
+
+
+def _short_source(url: str) -> str:
+    """从代理 URL 里提取简短源名用于日志。"""
+    for key in ("ghfast.top", "gh-proxy.com", "ghproxy.net", "ghproxy.homeboyc.cn",
+                "github.com", "moeyy.cn", "gitmirror"):
+        if key in url:
+            return key
+    return url.split("/")[2] if "://" in url else url[:18]
+
+
+def request_switch() -> bool:
+    """手动请求切换到下一个下载源；仅在下载进行中有效。"""
+    with _LOCK:
+        if not _STATE["running"]:
+            return False
+        _SWITCH.set()
+    log("已请求切换下载源，正在中断当前源…", "WARN")
+    return True
+
+
+class _RangeUnsupported(Exception):
+    pass
+
+
+def _fetch_range(url: str, dst: Path, start: int, end: int) -> int:
+    """下载 [start, end] 字节区间到 dst（覆盖写）。返回实际写入字节数。"""
+    headers = {"Range": f"bytes={start}-{end}", "User-Agent": "JeekVision-Engine/1.0"}
+    written = 0
+    with requests.get(url, headers=headers, stream=True, timeout=(15, 60)) as resp:
+        if resp.status_code == 200 and not resp.headers.get("content-range"):
+            raise _RangeUnsupported()
+        if not resp.ok and resp.status_code != 206:
+            raise RuntimeError(f"HTTP {resp.status_code}")
+        with open(dst, "wb") as f:
+            for chunk in resp.iter_content(_CHUNK):
+                if _CANCEL.is_set():
+                    raise KeyboardInterrupt()
+                if _SWITCH.is_set():
+                    raise _SwitchSource()
+                if not chunk:
+                    continue
+                f.write(chunk)
+                written += len(chunk)
+                _progress(len(chunk))
+    return written
+
+
+def _download_multipart(url: str, tmp: Path, total: int) -> None:
+    """N 线程分段下载到 tmp，所有段完成后按序合并。不支持 Range 时回退单流。"""
+    threads = ENGINE_THREADS
+    seg_size = max(total // threads, 1024 * 1024)
+    ranges: list[tuple[int, int]] = []
+    s = 0
+    while s < total:
+        e = min(s + seg_size - 1, total - 1)
+        ranges.append((s, e))
+        s = e + 1
+    _set(threads=threads)
+    log(f"  ⇢ {threads} 线程分段下载，{len(ranges)} 段，单段约 {seg_size / 1024**2:.1f} MB")
+
+    def work(i: int, a: int, b: int) -> None:
+        part = tmp.with_name(tmp.name + f".part{i}")
+        for attempt in range(4):
+            if _CANCEL.is_set():
+                raise KeyboardInterrupt()
+            try:
+                _fetch_range(url, part, a, b)
+                return
+            except _RangeUnsupported:
+                raise
+            except KeyboardInterrupt:
+                raise
+            except Exception as exc:
+                if attempt == 3:
+                    raise RuntimeError(f"分段 {i+1} 失败：{exc}") from exc
+                time.sleep(0.5 * (2 ** attempt))
+
+    try:
+        with ThreadPoolExecutor(max_workers=threads) as pool:
+            futures = [pool.submit(work, i, a, b) for i, (a, b) in enumerate(ranges)]
+            for f in futures:
+                f.result()
+    except _RangeUnsupported:
+        log("  源不支持分段，回退单流下载", "WARN")
+        _set(threads=1)
+        _download_single(url, tmp)
+        return
+    # 合并分段
+    _set(phase="合并分段")
+    with open(tmp, "wb") as out:
+        for i in range(len(ranges)):
+            part = tmp.with_name(tmp.name + f".part{i}")
+            if not part.is_file():
+                raise RuntimeError(f"分段文件缺失：{part.name}")
+            with open(part, "rb") as src:
+                while True:
+                    block = src.read(_CHUNK * 2)
+                    if not block:
+                        break
+                    out.write(block)
+            part.unlink(missing_ok=True)
+    _set(percent=100.0)
+
+
+def _download_single(url: str, tmp: Path) -> None:
+    """单流下载兜底（源不支持 Range 时）。"""
+    _set(threads=1, done_bytes=0, percent=0.0)
+    with requests.get(url, stream=True, timeout=(15, 60)) as resp:
+        if not resp.ok:
+            raise RuntimeError(f"HTTP {resp.status_code}")
+        total = int(resp.headers.get("content-length") or 0)
+        _set(total_bytes=total)
+        with open(tmp, "wb") as f:
+            for chunk in resp.iter_content(_CHUNK):
+                if _CANCEL.is_set():
+                    raise KeyboardInterrupt()
+                if _SWITCH.is_set():
+                    raise _SwitchSource()
+                if not chunk:
+                    continue
+                f.write(chunk)
+                _progress(len(chunk))
+    _set(percent=100.0)
+
+
 def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") -> bool:
     with _LOCK:
         if _STATE["running"]:
             return False
-        _STATE.update({"running": True, "phase": "准备下载", "done_status": "running", "logs": []})
+        _STATE.update({
+            "running": True, "phase": "准备下载", "done_status": "running", "logs": [],
+            "percent": 0.0, "done_bytes": 0, "total_bytes": 0, "speed": 0.0,
+            "threads": ENGINE_THREADS, "current_file": "Tela 引擎包",
+        })
+    global _SRC_START, _LOW_SINCE
+    _SPEED_SAMPLES.clear()
     _CANCEL.clear()
+    _SWITCH.clear()
+    _SRC_START = 0.0
+    _LOW_SINCE = 0.0
 
     def run() -> None:
         target = install_dir.parent / "tela-windows-x86_64.zip"
@@ -50,41 +316,80 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
         _set(tmp_path=str(tmp))
         try:
             install_dir.mkdir(parents=True, exist_ok=True)
+
+            # 下载前先并行测速，按速度排序（失败源排末尾兜底）
+            global _SRC_START, _LOW_SINCE
+            _set(phase="正在测速下载源…")
+            log("→ 正在并行测速所有下载源（连接5s / 测速2s）…")
+            ordered = probe_sources(urls)
+            log(f"→ 测速完成，共 {len(ordered)} 个可用源，优先用最快源下载")
+
             ok = False
-            for idx, url in enumerate(urls, 1):
+            for idx, url in enumerate(ordered, 1):
                 if _CANCEL.is_set():
                     raise KeyboardInterrupt()
-                _set(phase=f"下载引擎包（源 {idx}/{len(urls)}）")
-                log(f"→ 下载源 {idx}/{len(urls)}：{url}")
-                done = 0
-                total = 0
-                last = -25
+                # 换源后复位计时与进度，让下一源从干净状态开始
+                with _LOCK:
+                    _SWITCH.clear()
+                    _SRC_START = 0.0
+                    _LOW_SINCE = 0.0
+                    _SPEED_SAMPLES.clear()
+                _set(phase=f"下载引擎包（源 {idx}/{len(ordered)}）", done_bytes=0,
+                     percent=0.0, speed=0.0, total_bytes=0,
+                     source_index=idx, source_total=len(ordered))
+                log(f"→ 下载源 {idx}/{len(ordered)}：{_short_source(url)}")
                 try:
-                    with requests.get(url, stream=True, timeout=(15, 60)) as resp:
-                        if not resp.ok:
-                            log(f"  源 {idx} 返回 HTTP {resp.status_code}", "WARN")
-                            continue
-                        total = int(resp.headers.get("content-length") or 0)
-                        with open(tmp, "wb") as f:
-                            for chunk in resp.iter_content(1024 * 512):
-                                if _CANCEL.is_set():
-                                    raise KeyboardInterrupt()
-                                if not chunk:
-                                    continue
-                                f.write(chunk)
-                                done += len(chunk)
-                                mb = done // (1024 * 1024)
-                                if mb - last >= 25:
-                                    last = mb
-                                    log(f"  已下载 {mb} MB" + (f" / {total // (1024 * 1024)} MB" if total else ""))
+                    # 先取总大小用于进度条与分段；不支持 HEAD 时 total=0 走单流。
+                    total = 0
+                    try:
+                        h = requests.head(url, allow_redirects=True, timeout=(15, 30))
+                        if h.ok:
+                            total = int(h.headers.get("content-length") or 0)
+                    except Exception:
+                        pass
+                    _set(total_bytes=total)
+                    if total >= 8 * 1024 * 1024:
+                        _download_multipart(url, tmp, total)
+                    else:
+                        _download_single(url, tmp)
                     if tmp.is_file() and tmp.stat().st_size > 50 * 1024 * 1024:
                         ok = True
                         break
                     log(f"  源 {idx} 文件过小，换下一个源", "WARN")
                 except KeyboardInterrupt:
+                    # 清理本源残留分段
+                    for p in tmp.parent.glob(tmp.name + ".part*"):
+                        try: p.unlink(missing_ok=True)
+                        except OSError: pass
                     raise
+                except _SwitchSource:
+                    # 用户手动换源 或 低速自动换源：清分片、复位、进下一源
+                    for p in tmp.parent.glob(tmp.name + ".part*"):
+                        try: p.unlink(missing_ok=True)
+                        except OSError: pass
+                    log(f"  已中断源 {idx}，切换下一个源", "WARN")
+                    continue
+                except _RangeUnsupported:
+                    try:
+                        _download_single(url, tmp)
+                        if tmp.is_file() and tmp.stat().st_size > 50 * 1024 * 1024:
+                            ok = True
+                            break
+                    except _SwitchSource:
+                        for p in tmp.parent.glob(tmp.name + ".part*"):
+                            try: p.unlink(missing_ok=True)
+                            except OSError: pass
+                        log(f"  已中断源 {idx}，切换下一个源", "WARN")
+                        continue
+                    except Exception as exc:
+                        log(f"  源 {idx} 单流异常：{exc}", "WARN")
                 except Exception as exc:
                     log(f"  源 {idx} 异常：{exc}", "WARN")
+                    for p in tmp.with_name(tmp.name + ".part*").parent.glob(tmp.name + ".part*"):
+                        try:
+                            p.unlink(missing_ok=True)
+                        except OSError:
+                            pass
             if not ok:
                 raise RuntimeError("所有下载源均失败，请手动下载解压")
             _set(phase="校验并解压")
@@ -118,7 +423,8 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
                     tmp.unlink()
                 except OSError:
                     pass
-            _set(running=False, phase="")
+            _SWITCH.clear()
+            _set(running=False, phase="", speed=0.0, source_index=0, source_total=0)
 
     global _WORKER
     _WORKER = threading.Thread(target=run, daemon=True, name="jv-engine-download")

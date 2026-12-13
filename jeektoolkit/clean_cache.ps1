@@ -1,4 +1,4 @@
-﻿# JeekVision 缓存清理：浏览器缓存、运行临时文件、用户上传素材缓存、下载临时文件。
+﻿# JeekVision 缓存清理：浏览器缓存、运行临时文件、用户上传素材缓存、下载临时文件、tela 磁盘换页残留。
 $ErrorActionPreference = 'SilentlyContinue'
 $root = Split-Path -Parent $PSScriptRoot
 $profile = Join-Path $root 'data\app-window-profile'
@@ -101,9 +101,46 @@ if (Test-Path -LiteralPath $dataDir -PathType Container) {
             $count++
         }
 }
-$mb = [math]::Round([double]$bytes / 1MB, 1)
-if ($partialCount -gt 0) {
-    Write-Host ("缓存清理完成：{0} 项，约 {1} MB（其中未下载完的残留文件 {2} 个）" -f $count, $mb, $partialCount)
-} else {
-    Write-Host ("缓存清理完成：{0} 项，约 {1} MB" -f $count, $mb)
+# tela 磁盘换页（--spill-dir）：内存不足时引擎把模型权重切片换出到磁盘，会话目录形如
+# run_<pid>_<seq>_<ns>/，内含 shard_*.spill。正常退出引擎会自清；强杀/崩溃会残留。
+# 引擎下次创建 SpillSession 时也会 sweep 掉「进程已死」的 run_* 目录，但只有真正用到
+# 磁盘换页才触发；这里按同款判据补一层，避免强杀后残留长期占盘。
+# 覆盖默认目录 ~/.cache/tela/spill 与设置面板里配置的自定义 spill_dir。
+$spillDirs = @((Join-Path $env:USERPROFILE '.cache\tela\spill'))
+if (Test-Path -LiteralPath $cfgFile -PathType Leaf) {
+    try {
+        $cfgSpill = [System.IO.File]::ReadAllText($cfgFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        if (-not [string]::IsNullOrWhiteSpace([string]$cfgSpill.spill_dir)) {
+            $spillDirs += [string]$cfgSpill.spill_dir
+        }
+    } catch { }
 }
+$spillCount = 0
+$spillSeen = @{}
+foreach ($sd in $spillDirs) {
+    try { $sdFull = [System.IO.Path]::GetFullPath([string]$sd) } catch { continue }
+    if ($spillSeen.ContainsKey($sdFull) -or -not (Test-Path -LiteralPath $sdFull -PathType Container)) { continue }
+    $spillSeen[$sdFull] = $true
+    Get-ChildItem -LiteralPath $sdFull -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -like 'run_*' } |
+        ForEach-Object {
+            # 只删「拥有者 PID 已不存在」的会话目录，避免误删正在运行的引擎会话。
+            $ownerPid = 0
+            if ($_.Name -match '^run_(\d+)_') { $ownerPid = [int]$matches[1] }
+            $alive = $false
+            if ($ownerPid -gt 0) {
+                try { $alive = [bool](Get-Process -Id $ownerPid -ErrorAction SilentlyContinue) } catch { }
+            }
+            if (-not $alive) {
+                $bytes += (Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+                Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                $spillCount++
+                $count++
+            }
+        }
+}
+$mb = [math]::Round([double]$bytes / 1MB, 1)
+$extra = ''
+if ($partialCount -gt 0) { $extra += "，其中未下载完的残留文件 $partialCount 个" }
+if ($spillCount -gt 0) { $extra += "，其中 tela 磁盘换页残留 $spillCount 个会话" }
+Write-Host ("缓存清理完成：{0} 项，约 {1} MB{2}" -f $count, $mb, $extra)

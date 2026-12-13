@@ -1074,23 +1074,88 @@
   html[data-theme="dark"] .sc-item.warn { color: var(--amber); }
   .sc-item .sc-ico { flex-shrink: 0; font-weight: 700; }
   .sc-ok { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 24px; color: #15803D; font-size: 13px; font-weight: 600; }
+  .env-topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; flex: 0 0 auto; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+  .env-topbar-left, .env-topbar-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .env-topbar-right { margin-left: auto; }
+  .env-lcd { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 10px; background: #080808; color: #7CFC00; border: 1px solid #2a2a2a; border-radius: 2px; font-family: Consolas, 'Courier New', monospace; font-size: 11.5px; font-weight: 700; letter-spacing: .3px; box-shadow: inset 0 0 6px rgba(124,252,0,.18); }
+  .env-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 10px; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 14px; }
+  #envWrap { flex: 0 0 auto; }
+  #envWizardBody { display: flex; flex-direction: column; gap: 14px; }
   .env-opt {
-    border: 1px solid var(--line); border-radius: 12px; padding: 20px 18px; min-height: 116px;
-    display: flex; flex-direction: column; gap: 9px; cursor: pointer; transition: .15s;
-    background: var(--surface);
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px 16px 84px; min-height: 118px;
+    display: flex; flex-direction: column; gap: 9px; cursor: pointer; transition: .18s;
+    background: var(--surface); position: relative;
   }
   .env-opt:hover { border-color: var(--purple); background: #f6f2ff; }
   .env-opt.rec { border-color: var(--blue-l); }
-  .env-opt.selected { border-color: var(--purple); background: #f3edff; box-shadow: 0 0 0 2px rgba(124,58,237,.18); }
-  .env-opt.selected::after { content: '✓ 已选中'; position: absolute; top: 8px; right: 10px; font-size: 11px; font-weight: 700; color: var(--purple); }
-  .env-opt { position: relative; }
-  .env-opt-h { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 700; }
+  .env-opt.selected { border-color: var(--purple); box-shadow: 0 0 0 2px rgba(124,58,237,.18); }
+  /* 色带：紧贴卡片左端、从顶贯到底的纯色通高色带，右侧一条竖线分隔（竖线左一色、右一色），配色 A蓝/B绿/C橙 */
+  .env-opt-letter { position: absolute; left: 0; top: 0; bottom: 0; width: 62px; border-radius: 11px 0 0 11px; display: flex; align-items: center; justify-content: center; font-family: Impact, 'Arial Black', Haettenschweiler, sans-serif; font-size: 34px; color: #fff; text-shadow: 0 2px 3px rgba(0,0,0,.3); user-select: none; overflow: hidden; border-right: 2px solid rgba(255,255,255,.85); box-sizing: border-box; }
+  .env-opt[data-env-mode="comfyui"] .env-opt-letter { background: linear-gradient(180deg, #60a5fa, #2563eb); }
+  .env-opt[data-env-mode="python"] .env-opt-letter { background: linear-gradient(180deg, #34d399, #059669); }
+  .env-opt[data-env-mode="builtin"] .env-opt-letter { background: linear-gradient(180deg, #fbbf24, #d97706); }
+  .env-opt-letter .letter-txt { display: block; }
+  .env-opt-letter .letter-check { display: none; }
+  .env-opt.selected .env-opt-letter .letter-txt { display: none; }
+  .env-opt.selected .env-opt-letter .letter-check { display: block; }
+  .env-opt-letter .letter-check svg { width: 34px; height: 34px; display: block; }
+  .env-opt-apply { position: absolute; right: 14px; bottom: 12px; opacity: 0; transform: translateY(6px); pointer-events: none; transition: .18s; background: var(--purple); color: #fff; border: none; border-radius: 7px; padding: 5px 12px; font-size: 11.5px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 8px rgba(124,58,237,.25); }
+  .env-opt.selected .env-opt-apply { opacity: 1; transform: none; pointer-events: auto; }
+  .env-opt-apply:hover { filter: brightness(1.08); }
+  .env-opt.applied { background: linear-gradient(125deg, #fdf2f8 0%, #ede9fe 32%, #e0f2fe 66%, #ecfdf5 100%); border-color: #c4b5fd; box-shadow: 0 2px 10px rgba(124,58,237,.12); }
+  .env-wrap.has-applied .env-opt.faded, .env-opt.faded { background: #f3f4f6 !important; color: #9ca3af !important; border-color: #e5e7eb !important; box-shadow: none !important; }
+  .env-opt.faded .env-opt-h, .env-opt.faded .env-opt-detail, .env-opt.faded code { color: #9ca3af !important; }
+  .env-opt.faded:hover { background: #f3f4f6 !important; border-color: #e5e7eb !important; }
+  .env-opt-h { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 700; padding-right: 96px; }
   .env-opt-badge { font-size: 10.5px; font-weight: 700; color: var(--blue); background: var(--blue-s); border: 1px solid var(--blue-l); border-radius: 99px; padding: 1px 8px; }
-  .env-opt-detail { font-size: 12px; color: var(--ink-2); line-height: 1.55; word-break: break-all; }
+  .env-opt-detail { font-size: 12px; color: var(--ink-2); line-height: 1.55; word-break: break-all; padding-right: 92px; }
   .env-opt-detail code { font-size: 11px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
   .env-opt-actions { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 2px; }
   .env-status-ok { color: var(--green); font-weight: 700; }
   .env-status-no { color: var(--amber); font-weight: 700; }
+  @keyframes env-engine-flash { 0%, 100% { background: var(--soft); } 50% { background: #fff; } }
+  .env-engine-flash { animation: env-engine-flash .5s ease-in-out 5; }
+  #envLog { font-size: 12.5px; font-weight: 400; }
+  /* 环境引导提示：按环境切换颜色、上下分隔线、不加粗，避免多次切换混在一起 */
+  .env-log-guide { font-weight: 400; }
+  .env-log-guide.env-guide-comfyui { color: #2563eb; }
+  .env-log-guide.env-guide-python { color: #059669; }
+  .env-log-guide.env-guide-builtin { color: #d97706; }
+  html[data-theme="dark"] .env-log-guide.env-guide-comfyui { color: #93c5fd; }
+  html[data-theme="dark"] .env-log-guide.env-guide-python { color: #6ee7b7; }
+  html[data-theme="dark"] .env-log-guide.env-guide-builtin { color: #fbbf24; }
+  /* 引擎识别成功：居中浮动庆祝弹窗（盖在环境管理之上） */
+  .env-success-mask { z-index: 130; }
+  .env-success-card { width: min(480px, 94vw); background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 26px 28px 22px; box-shadow: 0 24px 70px rgba(15,23,42,.28); display: flex; flex-direction: column; gap: 14px; }
+  .env-success-ico { font-size: 40px; line-height: 1; text-align: center; }
+  .env-success-title { font-size: 19px; font-weight: 800; text-align: center; color: var(--purple); }
+  .env-success-sub { font-size: 12.5px; color: var(--ink-2); text-align: center; line-height: 1.6; }
+  .env-success-steps { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 2px; }
+  .env-success-step { display: flex; align-items: flex-start; gap: 11px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; transition: .15s; font-size: 12px; color: var(--ink-2); line-height: 1.55; }
+  .env-success-step:hover { border-color: var(--purple); background: #f6f2ff; }
+  .env-success-step-n { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; background: var(--purple); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .env-success-step b { color: var(--ink); }
+  .env-success-confirm { margin-top: 2px; width: 100%; justify-content: center; }
+  /* 环境检测浮动面板：识别引擎后弹出的检测结果 + 状态文案 + 补齐按钮 */
+  .env-check-mask { z-index: 129; }
+  .env-check-card { width: min(560px, 94vw); max-height: 86vh; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 22px 24px 20px; box-shadow: 0 24px 70px rgba(15,23,42,.28); display: flex; flex-direction: column; gap: 12px; }
+  html[data-theme="dark"] .env-check-card { background: #1e2230; }
+  .env-check-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .env-check-hd-t { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .env-check-status { border-radius: 9px; padding: 10px 12px; font-size: 12.5px; line-height: 1.6; font-weight: 600; }
+  .env-check-status.missing { background: #fff7ed; border: 1px solid #fed7aa; color: #c2410c; }
+  .env-check-status.complete { background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; }
+  html[data-theme="dark"] .env-check-status.missing { background: #431407; border-color: #9a3412; color: #fdba74; }
+  html[data-theme="dark"] .env-check-status.complete { background: #022c22; border-color: #065f46; color: #6ee7b7; }
+  .env-check-list { display: flex; flex-direction: column; gap: 6px; }
+  .env-check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); line-height: 1.5; }
+  .env-check-row .ecr-ico { flex: 0 0 auto; font-size: 13px; }
+  .env-check-row .ecr-name { font-weight: 700; }
+  .env-check-row .ecr-detail { color: var(--ink-2); word-break: break-all; }
+  .env-check-actions { display: flex; gap: 9px; justify-content: flex-end; margin-top: 4px; flex-wrap: wrap; }
+  .env-check-actions .btn { min-height: 34px; }
+  html[data-theme="dark"] .env-opt.applied { background: linear-gradient(125deg, #3b0764 0%, #312e81 34%, #0c4a6e 68%, #064e3b 100%); }
+  html[data-theme="dark"] .env-opt.faded, html[data-theme="dark"] .env-opt.faded:hover { background: #1f2937 !important; }
   .hw-box {
     padding: 14px 16px; border-radius: 12px;
     background: var(--blue-s); border: 1px solid var(--blue-l);
@@ -1193,6 +1258,8 @@
   .st-card-bd.tight { padding: 10px 12px; }
   .st-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px 12px; }
   .st-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px; }
+  .st-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 9px; }
+  #stRefScaleMode, #stImgRefScaleMode { min-width: 116px; }
   .st-field > .lbl, .st-card-bd > .lbl { display: block; font-size: 11.5px; color: var(--ink-2); margin-bottom: 4px; font-weight: 600; }
   .st-select, .st-input { width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 12.5px; outline: none; }
   .st-select:focus, .st-input:focus { border-color: var(--purple); box-shadow: 0 0 0 3px var(--blue-s); }
@@ -1269,7 +1336,7 @@
   .st-hub-tab.active { background: var(--purple); border-color: var(--purple); color: #fff; }
   .st-hub-add { flex: 0 0 auto; align-self: center; width: 26px; height: 26px; margin-left: 2px; border: 1px dashed var(--line-hover); border-radius: 7px; background: var(--surface); color: var(--purple); font-size: 16px; line-height: 1; cursor: pointer; }
   .st-hub-add:hover { border-color: var(--purple); background: var(--blue-s); }
-  .st-hub-body { display: flex; align-items: stretch; }
+  .st-hub-body { display: flex; align-items: stretch; min-height: 340px; }
   .st-hub-left { flex: 0 0 280px; min-width: 0; border-right: 1px solid var(--line); padding: 12px; background: var(--surface); }
   .st-hub-right { flex: 1 1 0; min-width: 0; padding: 12px; display: flex; flex-direction: column; background: var(--surface); }
   .st-hub-col-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink); margin-bottom: 9px; }
@@ -1395,7 +1462,10 @@
   .st-float-audio .wave { height: 54px; padding: 4px 6px; background: var(--blue-s); border-radius: 8px; }
   .st-float-audio audio { width: 100%; margin-top: 10px; height: 32px; }
   .st-float-audio .cap { font-size: 11px; color: var(--ink-2); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .st-media-item .st-media-typ { position: absolute; left: 2px; bottom: 2px; max-width: calc(100% - 20px); font-size: 9px; background: rgba(30,24,51,.72); color: #fff; padding: 0 4px; border-radius: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .st-media-item .st-media-typ { position: absolute; left: 2px; bottom: 2px; max-width: calc(100% - 4px); font-size: 9px; background: rgba(30,24,51,.78); color: #fff; padding: 0 3px; border-radius: 3px; overflow: hidden; white-space: nowrap; text-overflow: clip; }
+  .st-float-cap { position: absolute; left: 6px; top: 6px; z-index: 3; max-width: calc(100% - 12px); display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 5px; background: rgba(0,0,0,.55); color: #fff; font-size: 11.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .st-float-cap .nm { overflow: hidden; text-overflow: clip; white-space: nowrap; }
+  .st-float-cap .res { flex: 0 0 auto; color: #E9E2FF; font-variant-numeric: tabular-nums; }
   .st-media-x { position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; padding: 0; border: none; border-radius: 50%; background: rgba(30,24,51,.66); color: #fff; font-size: 12px; line-height: 16px; text-align: center; cursor: pointer; z-index: 2; }
   .st-media-x:hover { background: var(--purple); }
   .st-media-empty { display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--ink-3); border: 1px dashed var(--line-hover); border-radius: 8px; height: 62px; width: 66px; flex: 0 0 66px; }
@@ -1670,7 +1740,7 @@
         <span class="brand-name" data-i18n-key="brand.name">吉客视界</span>
         <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)">v0.0.1</button>
       </span>
-      <span class="brand-tagline" id="brandEngine" data-i18n-skip>tela 0.5.19</span>
+      <span class="brand-tagline" id="brandEngine" data-i18n-skip>tela 0.5.20</span>
     </span>
   </div>
 
@@ -1867,8 +1937,20 @@
           <div class="st-grid2">
             <div class="st-field"><span class="lbl">视频底座 (Checkpoint)</span><select class="st-select" id="stCkpt" onchange="stOnModelChange()"></select></div>
             <div class="st-field"><span class="lbl">文本编码器</span><select class="st-select" id="stTextEnc" onchange="stOnModelChange()"></select></div>
-            <div class="st-field"><span class="lbl">DiT 精度</span><select class="st-select" id="stDitQuant" onchange="stOnModelChange()"></select></div>
-            <div class="st-field"><span class="lbl">视频 VAE 解码</span><select class="st-select" id="stVaeDec" onchange="stOnModelChange()"></select></div>
+          </div>
+          <div class="sub" style="margin:11px 0 6px;font-weight:600;">精度设置 · 分别控制各模型的加载精度与量化路径</div>
+          <div class="st-grid4">
+            <div class="st-field"><span class="lbl" data-tip="主模型 DiT 的运行时量化精度；显存不够选 int8 / nvfp4，画质优先选 bf16">DiT 精度（主模型）</span><select class="st-select" id="stDitQuant" onchange="stOnModelChange()"></select></div>
+            <div class="st-field"><span class="lbl" data-tip="文本编码器精度；开启 int4 约省 12GB 内存，文字理解精度略降">文本编码器精度</span>
+              <select class="st-select" id="stTextInt4" onchange="stOnVramManualChange()">
+                <option value="off">高精度（默认）</option>
+                <option value="on">int4 低内存（省约 12GB）</option>
+              </select>
+            </div>
+            <div class="st-field"><span class="lbl" data-tip="视频 VAE 解码精度；int8 最省显存，画质优先可用 fp16">视频 VAE 精度</span><select class="st-select" id="stVaeDec" onchange="stOnModelChange()"></select></div>
+            <div class="st-field" data-cap="swiglu_quant"><span class="lbl" data-tip="量化 DiT MLP 里的 SwiGLU 激活：开启=融合量化（默认，更快）；关闭=先写 BF16 再单独量化，INT8 下皮肤与颗粒纹理可能更细，但更慢">SwiGLU 量化路径</span>
+              <select class="st-select" id="stSwigluQuant" onchange="stOnModelChange()"><option value="auto">自动（跟随引擎）</option><option value="on">开启（融合量化）</option><option value="off">关闭（单独量化）</option></select>
+            </div>
           </div>
         </div>
       </div>
@@ -1909,7 +1991,7 @@
           <div class="st-grid3" style="margin-top:9px;">
             <div class="st-field"><span class="lbl" data-tip="CFG（无分类器引导，Classifier-Free Guidance）是扩散模型中让生成结果更“听提示词的话”的核心技术。使用加速 LoRA 时，CFG 默认为 1.0，不建议提高 CFG 值。">CFG（设置1.0时 负向提示词不生效）</span><input class="st-input" type="number" id="stCfg" value="1.0" step="0.5" min="1.0" max="7.0" oninput="stOnSampling()" /></div>
             <div class="st-field"><span class="lbl">随机种子 (-1=随机)</span><input class="st-input" type="number" id="stSeed" value="-1" oninput="stOnSampling()" /></div>
-            <div class="st-field"><span class="lbl">TeaCache 步间缓存</span><select class="st-select" id="stStepCache" onchange="stOnSampling()"><option value="off">关闭</option><option value="tea">tea (≥15步推荐)</option><option value="taylor">taylor</option><option value="reuse">reuse</option><option value="reuse+tea">reuse+tea</option></select></div>
+            <div class="st-field" data-cap="preview_scale"><span class="lbl" data-tip="只控制生成时终端色块动态预览与最终 Kitty 预览图的尺寸倍率，不影响成片像素；默认 4 显示更大">预览缩放 (0.5–4)</span><input class="st-input" type="number" id="stPreviewScale" value="4" min="0.5" max="4" step="0.1" oninput="stOnSampling()" /></div>
           </div>
           <div class="st-field" style="margin-top:9px;">
             <span class="lbl">手动 Sigmas (--knots) · 从 1 逐步降噪到 0，留空走默认步数</span>
@@ -1922,26 +2004,27 @@
       <div class="st-card" id="stCompatCard">
         <div class="st-card-hd"><span>引擎高级参数</span><span class="st-hint" id="stCompatHint">按当前 Tela 引擎能力自动显示，落后版本会隐藏不支持项</span></div>
         <div class="st-card-bd">
-          <div class="st-grid3">
-            <div class="st-field" data-cap="swiglu_quant"><span class="lbl">SwiGLU 激活量化</span>
-              <select class="st-select" id="stSwigluQuant" onchange="stOnCompatChange()"><option value="auto">自动（跟随引擎）</option><option value="on">开启（省显存）</option><option value="off">关闭（保精度）</option></select>
-            </div>
-            <div class="st-field" data-cap="preview_scale"><span class="lbl">预览缩放 (0.5–4)</span>
-              <input class="st-input" type="number" id="stPreviewScale" value="1" min="0.5" max="4" step="0.1" oninput="stOnCompatChange()" />
-            </div>
-            <div class="st-field" data-cap="ram_budget"><span class="lbl">主机内存预算 (--ram-budget)</span>
-              <input class="st-input" id="stRamBudget" placeholder="留空自动 · 如 24gb / 16384mb" oninput="stOnCompatChange()" />
-            </div>
-          </div>
-          <div class="st-grid3" style="margin-top:9px;">
-            <div class="st-field" data-cap="spill_dir"><span class="lbl">内存溢出目录 (--spill-dir)</span>
-              <input class="st-input" id="stSpillDir" placeholder="留空自动" oninput="stOnCompatChange()" />
-            </div>
-            <div class="st-field" data-cap="plato_key"><span class="lbl">Plato Keys 校准文件 (--plato-key)</span>
+          <div class="st-grid2">
+            <div class="st-field" data-cap="plato_key" style="grid-column:span 2;"><span class="lbl">Plato Keys 校准文件 (--plato-key)</span>
               <span style="display:flex;gap:5px;"><input class="st-input" id="stPlatoKey" placeholder="留空不用" style="flex:1;min-width:0;" oninput="stOnCompatChange()" /><button class="btn btn-sm" onclick="stPickPlatoKey()">选择</button></span>
             </div>
-            <div class="st-field" data-cap="audio_slice"><span class="lbl">参考音频片段锁 (start-end 秒)</span>
-              <input class="st-input" id="stAudioSlice" placeholder="如 3.5-8.0 · 留空用整段" oninput="stOnCompatChange()" />
+          </div>
+          <!-- tela 0.5.20 新增：Steering vectors (dial) -->
+          <div class="st-grid3" style="margin-top:9px;">
+            <div class="st-field" data-cap="dial" style="grid-column: span 3;"><span class="lbl">*引导向量 dial（可多个，逗号分隔 名字:强度[:hold]）</span>
+              <input class="st-input mono" id="stDials" placeholder="如 名字:1.0:hold, 名字:0.8 · 留空不用" data-tip="免训练引导向量，微调生成倾向（非滑块 LoRA，无需训练）。语法：名字:强度[:hold]，逗号分隔可多个。强度默认 1，官方未限定范围，正负方向与强弱取决于具体向量；:hold 把本向量设为基准，其余向量对它正交化以免互相干扰。裸名在 models/dials/ 与 models/loras/dials/ 查找，也可直接填 .safetensors 路径；需模型支持 supports_dials。官方无内置向量清单，向量文件需自备放入上述目录。留空不用。" oninput="stOnCompatChange()" />
+            </div>
+          </div>
+          <!-- tela 0.5.20 新增：ControlNet-Union v2 -->
+          <div class="st-grid3" style="margin-top:9px;">
+            <div class="st-field" data-cap="controlnet"><span class="lbl">*ControlNet 模型</span>
+              <select class="st-select" id="stControlnet" data-tip="结构控制模型（Fun ControlNet-Union v2），配合深度图/姿态骨架/Canny 边缘图约束画面构图与动作，是通用构图控制，换人、动作迁移、普通生成都能用。需下载模型到模型管理列表并安装后才会出现在下拉里。" onchange="stOnCompatChange()"><option value="">不使用</option></select>
+            </div>
+            <div class="st-field" data-cap="controlnet"><span class="lbl">控制引导图/视频（深度/姿态/Canny）</span>
+              <span style="display:flex;gap:5px;"><input class="st-input" id="stControlImage" placeholder="留空不用" style="flex:1;min-width:0;" data-tip="给 ControlNet 看的约束图：深度图、姿态骨架或 Canny 边缘图（图片或视频）。ControlNet 会照着它控制构图和动作。" oninput="stOnCompatChange()" /><button class="btn btn-sm" onclick="stPickControlImage()">选择</button></span>
+            </div>
+            <div class="st-field" data-cap="controlnet"><span class="lbl">强度 / 起止（如 1.0:0.0:0.75）</span>
+              <input class="st-input mono" id="stControlnetSchedule" placeholder="留空用 1.0:0.0:1.0" data-tip="格式 强度:起始:结束，默认 1.0:0.0:1.0。强度=控制力度（官方示例 1.5，越大越贴合控制图）；起始/结束=控制生效的时间区间（0~1 表示从开头到结尾）。例 1.0:0.0:0.75 表示只在整段前 75% 的过程里施加控制，后段交给模型自由发挥，可缓解后期画面僵硬。" oninput="stOnCompatChange()" />
             </div>
           </div>
         </div>
@@ -1949,9 +2032,9 @@
 
       <!-- vram protection strategy -->
       <div class="st-card">
-        <div class="st-card-hd"><span>显存保护策略</span><span class="st-hint">改动下方开关会自动切为「自定义」</span></div>
+        <div class="st-card-hd"><span>显存保护策略</span><span class="st-hint">改动模型或参数会自动切为「自定义」</span></div>
         <div class="st-card-bd">
-          <div class="st-field"><span class="lbl">策略</span>
+          <div class="st-field"><span class="lbl">模型参数搭配策略</span>
             <select class="st-select" id="stVramPolicy" onchange="stApplyVramPolicy(this.value)">
               <option value="auto">自动（推荐，按显存容积调度）</option>
               <option value="speed">极速优先（Spark 稀疏 + 低预算）</option>
@@ -1960,28 +2043,22 @@
               <option value="custom">自定义（手动组合）</option>
             </select>
           </div>
-          <div class="st-grid2" style="margin-top:9px;">
-            <div class="st-field"><span class="lbl">显存安全线</span>
-              <select class="st-select" id="stVramBudget" onchange="stOnVramManualChange()">
-                <option value="low">最低保守（后台多开最稳）</option>
-                <option value="recommended">推荐安全（默认）</option>
-                <option value="high">最高激进（清后台冲速）</option>
-                <option value="custom">手动自定义</option>
-              </select>
-            </div>
-            <div class="st-field"><span class="lbl">低内存保护（文本编码器 int4）</span>
-              <select class="st-select" id="stTextInt4" onchange="stOnVramManualChange()">
-                <option value="off">关闭（默认，文本编码器高精度）</option>
-                <option value="on">开启（约省 12GB 内存，略微损失文字精度）</option>
-              </select>
-            </div>
+          <div class="st-field" style="margin-top:9px;"><span class="lbl">显存安全线</span>
+            <select class="st-select" id="stVramBudget" onchange="stOnVramManualChange()">
+              <option value="low">最低保守（后台多开最稳）</option>
+              <option value="recommended">推荐安全（默认）</option>
+              <option value="high">最高激进（清后台冲速）</option>
+              <option value="custom">手动自定义</option>
+            </select>
           </div>
           <div class="st-row" style="margin-top:9px;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;">
             <div class="st-field" style="flex:1;min-width:150px;"><span class="lbl">Spark 稀疏注意力</span><select class="st-select" id="stSpark" onchange="stOnVramManualChange()"><option value="auto">自动（推荐开）</option><option value="on">强制开启</option><option value="off">关闭（Dense）</option></select></div>
+            <div class="st-field" style="flex:1;min-width:160px;"><span class="lbl">TeaCache 步间缓存</span><select class="st-select" id="stStepCache" onchange="stOnVramManualChange()"><option value="off">关闭</option><option value="tea">tea (≥15步推荐)</option><option value="taylor">taylor</option><option value="reuse">reuse</option><option value="reuse+tea">reuse+tea</option></select></div>
             <div class="st-field" style="flex:1;min-width:160px;"><span class="lbl">Tau / Warmup</span><span style="display:flex;gap:5px;"><input class="st-input mono" id="stTau" placeholder="1.3" step="0.1" oninput="stOnVramManualChange()" /><input class="st-input mono" id="stWarm" placeholder="0.2" step="0.05" oninput="stOnVramManualChange()" /></span></div>
-            <div class="st-field" style="flex:1.6;min-width:230px;"><span class="lbl">Min Rows / DnA 缓存</span><span style="display:flex;gap:5px;"><input class="st-input mono" id="stMinRows" placeholder="12288" step="1024" style="flex:0.85;min-width:70px;" oninput="stOnVramManualChange()" /><select class="st-select" id="stRefCache" onchange="stOnVramManualChange()" style="flex:1.15;min-width:96px;"><option value="off">DnA 关</option><option value="auto">auto</option><option value="dna">dna</option></select></span></div>
+            <div class="st-field" style="flex:1.6;min-width:230px;"><span class="lbl">Min Rows / DnA 缓存</span><span style="display:flex;gap:5px;"><input class="st-input mono" id="stMinRows" placeholder="12288" step="1024" style="flex:0.85;min-width:70px;" oninput="stOnVramManualChange()" /><select class="st-select" id="stRefCache" onchange="stOnVramManualChange()" style="flex:1.15;min-width:124px;"><option value="off">DnA 关</option><option value="auto" selected>DnA 自动开启</option><option value="dna">DnA 开</option></select></span></div>
+            <div class="st-field" data-cap="spark_reblock_reuse" style="flex:1;min-width:180px;"><span class="lbl" data-tip="Spark 每步会重排 patch 分块顺序：默认复用首步排序（省算力）；关闭则每步重算，仅供 2-4 步蒸馏模型做 A/B 对比，不提速">*分块顺序复用</span><select class="st-select" id="stSparkReblock" onchange="stOnVramManualChange()"><option value="auto">自动（跟随引擎）</option><option value="on">复用首步（省算力）</option><option value="off">每步重算（A/B 用）</option></select></div>
           </div>
-          <div class="sub" id="stVramPolicyHint" style="line-height:1.6;margin-top:9px;">自动策略按显卡容积选安全线；改动下方任一开关会自动切为「自定义」。20 系显卡无 Spark 硬件支持，请选「关闭」或「画质优先」。</div>
+          <div class="sub" id="stVramPolicyHint" style="line-height:1.6;margin-top:9px;">自动策略按显卡容积选安全线；改动模型、LoRA 或任一参数会自动切为「自定义」。20 系显卡无 Spark 硬件支持，请选「关闭」或「画质优先」。</div>
         </div>
       </div>
 
@@ -2000,7 +2077,7 @@
             <button type="button" class="st-btn st-win-cfg-btn" id="stWinCfgBtn" onclick="stOpenWinPanel(this)" data-tip="分段帧数设置：调整分镜过渡帧数、分镜分段帧数、分段重叠帧数" aria-label="分段帧数设置">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span data-i18n-key="st.winCfgBtn">分段帧数</span>
             </button>
-            <div class="st-field" style="flex:1 1 132px;min-width:116px;"><span class="lbl">分段融合</span><select class="st-select" id="stWinBlend" onchange="stOnSampling()"><option value="auto">auto（推荐）</option><option value="average">average（均值）</option><option value="pin">pin（钉住）</option><option value="warmup">warmup（预热）</option></select></div>
+            <div class="st-field" style="flex:1 1 132px;min-width:116px;"><span class="lbl">分段融合</span><select class="st-select" id="stWinBlend" onchange="stOnSampling()"><option value="auto">自动（推荐）</option><option value="average">average（均值）</option><option value="pin">pin（钉住）</option><option value="warmup">warmup（预热）</option></select></div>
             <div class="st-field" style="flex:1 1 112px;min-width:100px;"><span class="lbl">位置编码</span><select class="st-select" id="stWinRope" onchange="stOnSampling()"><option value="local">local（分段内）</option><option value="global">global（全局）</option></select></div>
             <div class="st-field" style="flex:1 1 100px;min-width:0;"><span class="lbl">画质 CRF</span><select class="st-select" id="stCrf" onchange="stOnQuality()"></select></div>
             <div class="st-field" style="flex:1 1 96px;min-width:0;"><span class="lbl">容差 / 色度</span><select class="st-select" id="stTol" onchange="stOnQuality()"><option value="yuv420p">4:2:0</option><option value="yuv444p">4:4:4</option></select></div>
@@ -2061,10 +2138,9 @@
           <div class="st-row" style="margin-top:9px;">
             <div class="st-field" style="flex:1;min-width:220px;">
               <span class="lbl">参考图尺寸 <span style="color:var(--ink-3);font-weight:400;">（MP · 越大越像参考图，越吃显存）</span></span>
-              <div class="st-row" style="gap:18px;align-items:center;flex-wrap:wrap;">
+              <div class="st-row" style="gap:24px;align-items:center;flex-wrap:wrap;">
                 <div class="st-field" style="flex:0 0 auto;min-width:0;">
-                  <span class="lbl">缩放</span>
-                  <select class="st-select" id="stRefScaleMode" onchange="stOnRefScaleMode('vid')" title="不缩放=按素材原尺寸；自定义=手动指定 MP；自动=按 tela 推荐（≤2张 0.92MP，>2张 0.5MP）"><option value="custom" selected>自定义</option><option value="none">不缩放</option><option value="auto">自动</option></select>
+                  <select class="st-select" id="stRefScaleMode" onchange="stOnRefScaleMode('vid')" title="不缩放=按素材原尺寸；自定义缩放=手动指定 MP；自动=按 tela 推荐（≤2张 0.92MP，>2张 0.5MP）"><option value="custom" selected>自定义缩放</option><option value="none">不缩放</option><option value="auto">自动</option></select>
                 </div>
                 <span class="st-refsize-ctl" id="stRefSizeCtl">
                   <input class="st-input mono" type="number" id="stRefSize" value="1.0" step="0.1" min="0.2" max="2" style="width:72px;" oninput="stOnRefSizeInput('stRefSize','stRefUncap')" onblur="stFmtRefSize(this)" data-tip="参考图缩放到多少百万像素(MP)，默认1.0，范围0.2~2.0" />
@@ -2105,7 +2181,11 @@
             <div class="st-slots-row" id="stSlotsRow">
               <div class="st-slot-group" id="stImgGroup"><div class="st-hub-group-cap"><span>参考图像</span></div><div class="st-hub-grid" id="stImgSlots"></div></div>
               <div class="st-slot-group" id="stVidGroup"><div class="st-hub-group-cap"><span>参考视频</span></div><div class="st-hub-grid" id="stVidSlots"></div></div>
-              <div class="st-slot-group" id="stAudGroup"><div class="st-hub-group-cap"><span>参考音频</span></div><div class="st-hub-grid" id="stAudSlots"></div></div>
+              <div class="st-slot-group" id="stAudGroup"><div class="st-hub-group-cap"><span>参考音频</span></div><div class="st-hub-grid" id="stAudSlots"></div>
+                <div class="st-field" data-cap="audio_slice" style="margin-top:6px;"><span class="lbl">片段截取 · 仅 Audio 1（start-end 秒）</span>
+                  <input class="st-input mono" id="stAudioSlice" placeholder="如 3.5-8.0 · 留空用整段" data-tip="片段截取 · 仅 Audio 1 · 输入起始秒-结束秒" oninput="stOnCompatChange()" />
+                </div>
+              </div>
               <div class="st-slot-group hidden" id="stFlGroup">
                 <div class="st-hub-fl" id="stFlSlots"></div>
                 <div class="st-hub-fl-opt" id="stFlOptions" data-tip="首帧图像比例：按首图宽高比与分辨率档位计算尺寸，向下对齐到 32 的倍数；勾选后自定义宽高不生效">
@@ -2123,7 +2203,7 @@
           <div class="st-hub-right">
             <div class="st-hub-col-hd"><span>提示词输入区</span><span class="sub" id="stPromptCount">支持 @ 引用素材栏</span></div>
             <div id="stSinglePromptBox">
-              <div style="position:relative;flex:1 1 0;min-height:200px;display:flex;">
+              <div style="position:relative;flex:1 1 0;min-height:0;display:flex;">
                 <div id="stPromptRich" class="st-prompt-rich" contenteditable="true" data-placeholder="描述镜头运动、主体动作、环境氛围与想要的声音或台词… 输入 @ 引用素材，或粘贴含 <Picture N>/<Video N>/<Audio N> 的提示词" oninput="stOnPromptRichInput()" onpaste="stOnPromptRichPaste(event)" oncopy="stOnPromptRichCopy(event)" oncut="stOnPromptRichCopy(event)" onkeydown="stOnPromptRichKeyDown(event)" onclick="stOnPromptRichClick(event)" spellcheck="false"></div>
                 <textarea id="stPrompt" rows="5" style="display:none;"></textarea>
                 <div id="stAtMenu" class="st-at-menu hidden"></div>
@@ -2179,8 +2259,8 @@
           <div class="st-grid2">
             <div class="st-field"><span class="lbl" data-i18n-key="sw.ckpt">换人底座</span><select class="st-select" id="swCkpt" onchange="swOnCkptChange()"></select></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.textEnc">文本编码器</span><select class="st-select" id="swTextEnc"></select></div>
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.ditQuant">DiT 精度</span><select class="st-select" id="swDitQuant"><option value="auto">auto</option><option value="nvfp4">nvfp4</option><option value="nvfp4a8">nvfp4a8</option><option value="w4a8">w4a8</option><option value="int8">int8</option></select></div>
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.attnQuant">注意力精度</span><select class="st-select" id="swAttnQuant"><option value="auto">auto</option><option value="fp4">fp4</option><option value="fp8">fp8</option><option value="int8">int8</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.ditQuant">DiT 精度</span><select class="st-select" id="swDitQuant"><option value="auto">自动</option><option value="nvfp4">nvfp4</option><option value="nvfp4a8">nvfp4a8</option><option value="w4a8">w4a8</option><option value="int8">int8</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.attnQuant">注意力精度</span><select class="st-select" id="swAttnQuant"><option value="auto">自动</option><option value="fp4">fp4</option><option value="fp8">fp8</option><option value="int8">int8</option></select></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.vaeDec">视频 VAE 解码</span><select class="st-select" id="swVaeDec"><option value="int8">int8</option><option value="int8:bf16">int8:bf16</option><option value="int4">int4</option></select></div>
             <div class="st-field" id="swLoraWrap"><span class="lbl" data-i18n-key="sw.lora">加速 LoRA</span><select class="st-select" id="swLora"></select></div>
           </div>
@@ -2241,7 +2321,7 @@
         <div class="st-card-hd"><span data-i18n-key="sw.canvasTitle">画布</span><span class="st-hint" data-i18n-key="sw.canvasHint">比例 / 分辨率 / 片段时长</span></div>
         <div class="st-card-bd">
           <div class="st-grid3">
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.aspect">画面比例</span><select class="st-select" id="swAspect" onchange="swSyncField('aspect',this.value)"><option value="auto">auto</option><option value="9:16">9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.aspect">画面比例</span><select class="st-select" id="swAspect" onchange="swSyncField('aspect',this.value)"><option value="auto">自动</option><option value="9:16">9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option><option value="4:3">4:3</option><option value="3:4">3:4</option></select></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.mp">分辨率</span><select class="st-select" id="swMp" onchange="swSyncField('mp',this.value)"><option value="0.38">0.38MP</option><option value="0.57">0.57MP</option><option value="0.98">0.98MP</option><option value="1.2">1.2MP</option></select></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.dur">片段时长</span><select class="st-select" id="swDur" onchange="swSyncField('dur',this.value)"><option value="preview_5s" data-i18n-key="sw.durPreview">试片 5 秒</option><option value="full" data-i18n-key="sw.durFull">跟随原视频</option></select></div>
           </div>
@@ -2255,26 +2335,26 @@
         <div class="st-card-bd">
           <div class="st-grid3">
             <div class="st-field"><span class="lbl" data-i18n-key="sw.steps">步数 (0=自动)</span><input class="st-input mono" type="number" id="swSteps" value="0" min="0" max="60" /></div>
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.spark">Spark 稀疏</span><select class="st-select" id="swSpark"><option value="auto">auto</option><option value="on">on</option><option value="off">off</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.spark">Spark 稀疏</span><select class="st-select" id="swSpark"><option value="auto">自动</option><option value="on">on</option><option value="off">off</option></select></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.seed">随机种子</span><input class="st-input mono" type="number" id="swSeed" value="1489" /></div>
           </div>
           <div class="st-grid3" style="margin-top:9px;">
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.winMode">分段模式</span><select class="st-select" id="swWinMode" onchange="swOnWinMode()"><option value="auto">auto</option><option value="off">off</option><option value="manual">manual</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.winMode">分段模式</span><select class="st-select" id="swWinMode" onchange="swOnWinMode()"><option value="auto">自动</option><option value="off">off</option><option value="manual">manual</option></select></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.winF">分段帧数</span><input class="st-input mono" type="number" id="swWinF" value="141" min="73" step="17" /></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.winO">重叠帧数</span><input class="st-input mono" type="number" id="swWinO" value="39" min="22" step="17" /></div>
           </div>
           <div class="st-grid3" style="margin-top:9px;">
             <div class="st-field"><span class="lbl" data-i18n-key="sw.refTokens">参考 Token</span><select class="st-select" id="swRefTokens"><option value="full">full</option><option value="codec">codec</option><option value="pcrg">pcrg</option></select></div>
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.refCache">DnA 参考缓存</span><select class="st-select" id="swRefCache"><option value="off">off</option><option value="auto">auto</option><option value="dna">dna</option></select></div>
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.audio">音频模式</span><select class="st-select" id="swAudio"><option value="auto">auto</option><option value="generate">generate</option><option value="none">none</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.refCache">DnA 参考缓存</span><select class="st-select" id="swRefCache"><option value="off">DnA 关</option><option value="auto" selected>DnA 自动开启</option><option value="dna">DnA 开</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.audio">音频模式</span><select class="st-select" id="swAudio"><option value="auto">自动</option><option value="generate">generate</option><option value="none">none</option></select></div>
           </div>
           <div class="st-grid3" style="margin-top:9px;">
             <div class="st-field"><span class="lbl" data-i18n-key="sw.crf">画质 CRF</span><input class="st-input mono" type="number" id="swCrf" value="16" min="0" max="51" /></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.pixFmt">色度格式</span><select class="st-select" id="swPixFmt"><option value="yuv420p">4:2:0</option><option value="yuv444p">4:4:4</option></select></div>
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.cudaGraph">CUDA Graph</span><select class="st-select" id="swCudaGraph"><option value="auto">auto</option><option value="on">on</option><option value="off">off</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.cudaGraph">CUDA Graph</span><select class="st-select" id="swCudaGraph"><option value="auto">自动</option><option value="on">on</option><option value="off">off</option></select></div>
           </div>
           <div class="st-grid2" style="margin-top:9px;">
-            <div class="st-field"><span class="lbl" data-i18n-key="sw.guideMp">引导视频分辨率</span><select class="st-select" id="swGuideMp"><option value="auto">auto</option><option value="0.28">0.28MP</option><option value="0.5">0.5MP</option><option value="1">1MP</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="sw.guideMp">引导视频分辨率</span><select class="st-select" id="swGuideMp"><option value="auto">自动</option><option value="0.28">0.28MP</option><option value="0.5">0.5MP</option><option value="1">1MP</option></select></div>
             <div class="st-field"><span class="lbl" data-i18n-key="sw.style">提示词风格</span><select class="st-select" id="swStyle"><option value="concise">concise</option><option value="detailed">detailed</option></select></div>
           </div>
           <div class="st-row" style="margin-top:9px;gap:14px;flex-wrap:wrap;">
@@ -2303,10 +2383,9 @@
           </div>
           <div class="st-grid2" style="margin-top:9px;">
             <div class="st-field"><span class="lbl">参考图尺寸 <span style="color:var(--ink-3);font-weight:400;">（MP · 越大越像参考图，越吃显存）</span></span>
-              <div class="st-row" style="gap:18px;align-items:center;flex-wrap:wrap;">
+              <div class="st-row" style="gap:24px;align-items:center;flex-wrap:wrap;">
                 <div class="st-field" style="flex:0 0 auto;min-width:0;">
-                  <span class="lbl">缩放</span>
-                  <select class="st-select" id="stImgRefScaleMode" onchange="stOnRefScaleMode('image')" title="不缩放=按素材原尺寸；自定义=手动指定 MP；自动=按 tela 推荐（≤2张 0.92MP，>2张 0.5MP）"><option value="custom" selected>自定义</option><option value="none">不缩放</option><option value="auto">自动</option></select>
+                  <select class="st-select" id="stImgRefScaleMode" onchange="stOnRefScaleMode('image')" title="不缩放=按素材原尺寸；自定义缩放=手动指定 MP；自动=按 tela 推荐（≤2张 0.92MP，>2张 0.5MP）"><option value="custom" selected>自定义缩放</option><option value="none">不缩放</option><option value="auto">自动</option></select>
                 </div>
                 <span class="st-refsize-ctl" id="stImgRefSizeCtl">
                   <input class="st-input mono" type="number" id="stImgRefSize" value="1.0" step="0.1" min="0.2" max="2" style="width:72px;" oninput="stOnRefSizeInput('stImgRefSize','stImgRefUncap')" onblur="stFmtRefSize(this)" data-tip="参考图缩放到多少百万像素(MP)，默认1.0，范围0.2~2.0" />
@@ -2968,6 +3047,33 @@
             </div>
           </div>
         </div>
+
+        <!-- 内存使用上限：等效 --ram-budget，控制 tela 可占用的主机内存 -->
+        <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
+          <div class="lbl" style="margin:0;">内存使用上限</div>
+          <div class="sub" style="line-height:1.55;">对应引擎的主机内存预算（--ram-budget）。调低可减少模型与编解码缓存占用的系统内存，换层更频繁、略慢；调高更快，但会挤占其他程序内存。开启「自动设置」时交给引擎按物理内存决定，关闭后手动指定。</div>
+          <div class="cfg-vram-info-row">
+            <span class="mono" id="cfgRamHostInfo">检测中…</span>
+            <span id="cfgRamCustomRange"></span>
+          </div>
+          <div class="cfg-vram-ctrl-row">
+            <span class="cfg-vram-auto-lbl">自动设置</span>
+            <label class="sw"><input type="checkbox" id="cfgRamAuto" checked onchange="onCfgRamAutoChange()" /><span class="sw-bg"></span></label>
+            <div class="cfg-vram-manual" id="cfgRamManual">
+              <input type="range" id="cfgRamSlider" min="4" max="64" step="1" value="16" oninput="onCfgRamSliderInput()" />
+              <input type="number" id="cfgRamCustomGb" class="mono" min="4" max="64" step="1" value="16" oninput="onCfgRamNumberInput()" onchange="onCfgRamNumberCommit()" />
+              <span class="sub" style="white-space:nowrap;">GB</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 内存溢出目录：等效 --spill-dir，低内存时把模型权重临时换出到磁盘 -->
+        <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
+          <div class="lbl" style="margin:0;">内存溢出目录（<code class="mono">--spill-dir</code>）</div>
+          <div class="sub" style="line-height:1.55;">对应引擎的磁盘换页区。主机内存不够放全部模型权重时，引擎把权重切片暂存到这个目录，用高速 NVMe 磁盘换取可跑的模型规模（类似系统虚拟内存，但只换模型权重、且走磁盘直写）。留空＝用引擎默认目录（<code class="mono">~/.cache/tela/spill</code>），一般无需改；有高速 NVMe 且想指定位置时才填。路径必须是<b>纯英文、不含中文/空格</b>，否则会被忽略。正常工作结束引擎会删除本次换出文件；异常中断（强杀/崩溃）残留的会话目录，会在下次启动生成时由引擎自动扫描清理；也可在「清理缓存」脚本里清掉。</div>
+          <input type="text" id="cfgSpillDir" placeholder="留空用默认目录 · 如 D:/tela-spill" data-tip="引擎磁盘换页目录（--spill-dir）。留空用默认 ~/.cache/tela/spill；填了必须是纯英文、无中文无空格的路径，否则忽略。" />
+        </div>
+
         <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
           <div class="lbl" style="margin:0;">GitHub 下载加速前缀（可选，国内超时时开启）</div>
           <div class="sw-row">
@@ -3024,7 +3130,7 @@
               <button type="button" class="btn btn-sm" id="btnCheckTelaUpdate" onclick="checkTelaLatest()">检查更新</button>
             </div>
             <div class="upd-ver-row">
-              <span>当前版本 <code class="mono" id="updTelaDev" data-i18n-skip>v0.5.19</code></span>
+              <span>当前版本 <code class="mono" id="updTelaDev" data-i18n-skip>v0.5.20</code></span>
               <span>最新版本 <code class="mono" id="updTelaLatest">--</code></span>
               <span class="badge" id="updTelaBadge">检测中</span>
             </div>
@@ -3042,7 +3148,7 @@
                 <span class="badge" id="sm75ProfileBadge">—</span>
               </div>
             </div>
-            <div style="font-size:12.5px;line-height:1.55;color:var(--ink-2);" id="sm75Summary">RTX 20 系显卡使用 wawo-123/tela-rtx20xx-sm75 兼容引擎（基于 tela v0.4.27）。</div>
+            <div style="font-size:12.5px;line-height:1.55;color:var(--ink-2);" id="sm75Summary">官方 0.5.20 源码已支持 sm_75，但官方预编译包未编入该内核，20 系装官方包仍跑不了；RTX 20 系目前仍需用 wawo-123/tela-rtx20xx-sm75 兼容引擎（基于 v0.4.27）。</div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:2px;">
               <button type="button" class="btn btn-sm btn-blue" onclick="openSm75Download()">下载兼容引擎</button>
               <a class="btn btn-sm" href="https://github.com/wawo-123/tela-rtx20xx-sm75" target="_blank" rel="noopener">前往 GitHub 仓库 ↗</a>
@@ -3231,6 +3337,34 @@
 <!-- ========================================================================= -->
 <!-- ENVIRONMENT MANAGER                                                        -->
 <!-- ========================================================================= -->
+<!-- 环境检测浮动面板：顶部「环境检测」按钮 / 引擎识别成功后弹出，显示检测结果 + 状态文案 + 补齐按钮 -->
+<div class="mask env-check-mask" id="envCheckModal">
+  <div class="env-check-card">
+    <div class="env-check-hd">
+      <div class="env-check-hd-t">🔍 环境检测</div>
+      <button type="button" class="jv-mgr-x" onclick="closeEnvCheckModal()" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="env-check-status complete" id="envCheckStatus">正在检测本机依赖…</div>
+    <div class="env-check-list" id="envCheckList"></div>
+    <div class="env-check-actions" id="envCheckActions"></div>
+  </div>
+</div>
+
+<!-- 引擎识别成功：居中浮动庆祝弹窗（点击确认关闭首次启动的环境管理） -->
+<div class="mask env-success-mask" id="envSuccessModal">
+  <div class="env-success-card">
+    <div class="env-success-ico">🎉</div>
+    <div class="env-success-title">恭喜，环境配置成功！</div>
+    <div class="env-success-sub" id="envSuccessDetail">Tela 引擎已就绪，接下来可以开始创作了。</div>
+    <div class="env-success-steps">
+      <div class="env-success-step"><span class="env-success-step-n">1</span><span><b>查找并下载模型</b>：点击主界面左下角「模型管理」，按显卡型号勾选并下载所需模型。</span></div>
+      <div class="env-success-step"><span class="env-success-step-n">2</span><span><b>配置系统参数</b>：点击「设置」可调整显存、更新、接口等相关参数。</span></div>
+      <div class="env-success-step"><span class="env-success-step-n">3</span><span><b>随时重新配置</b>：以后如需更换环境或引擎，点击左侧「环境管理」即可再次调整。</span></div>
+    </div>
+    <button type="button" class="btn btn-primary env-success-confirm" onclick="closeEnvSuccessModal()">确认，进入主界面</button>
+  </div>
+</div>
+
 <div class="mask" id="envWizard">
   <div class="modal jv-mgr" style="max-width:1320px;width:min(1320px,96vw);height:780px;min-height:780px;max-height:calc(100vh - 40px);display:flex;flex-direction:column;">
     <div class="modal-h jv-mgr-h">
@@ -3238,25 +3372,37 @@
       <button type="button" class="jv-mgr-x" id="envWizardClose" onclick="closeEnvWizard()" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </div>
     <div class="modal-b jv-mgr-grid" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,0.7fr);gap:14px;padding:14px 16px;">
-      <!-- 左：环境列表 + 本机信息 + 引擎设置 + 操作 -->
-      <div style="display:flex;flex-direction:column;gap:10px;min-height:0;overflow-y:auto;">
-        <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
-          <button class="btn btn-sm btn-blue" id="envWizardRefresh" onclick="loadEnvWizard()">↻ 识别环境</button>
-          <span class="sub" id="envDetectedCount">正在识别...</span>
+      <!-- 左：顶部固定识别条 + 下方滚动区（硬件 / 环境卡 / 引擎） -->
+      <div style="display:flex;flex-direction:column;gap:10px;min-height:0;">
+        <div class="env-topbar" id="envTopBar">
+          <div class="env-topbar-left">
+            <button class="btn btn-sm btn-blue" id="envWizardRefresh" onclick="loadEnvWizard()">🔄 识别环境</button>
+            <span class="env-lcd" id="envDetectedCount">正在识别...</span>
+          </div>
+          <div class="env-topbar-right">
+            <button class="btn btn-sm hidden" id="envRepairStop" onclick="envStopRepair()">■ 停止补齐</button>
+            <button class="btn btn-sm" onclick="envOpenCheckModal()">🔍 环境检测</button>
+          </div>
         </div>
-        <div id="envWizardBody">
-          <div class="sub">正在检测本机环境...</div>
-        </div>
-
+        <div class="env-scroll" id="envScroll">
         <div class="jv-mgr-sec" style="display:flex;flex-direction:column;gap:8px;">
           <div class="lbl" style="margin:0;">本机硬件与系统</div>
           <div class="hw-box" id="envHwBox" style="display:block;line-height:1.75;font-size:12px;">读取中…</div>
         </div>
 
-        <div class="jv-mgr-sec" style="display:flex;flex-direction:column;gap:8px;">
+        <div class="env-wrap" id="envWrap">
+          <div id="envWizardBody">
+            <div class="sub">正在检测本机环境...</div>
+          </div>
+        </div>
+
+        <div class="jv-mgr-sec" id="envEngineCard" style="display:flex;flex-direction:column;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div class="lbl" style="margin:0;">Tela 引擎</div>
-            <span class="badge" id="envTelaBadge">检测中</span>
+            <span style="display:flex;align-items:center;gap:6px;">
+              <button class="badge b-ghost" id="envTelaRescan" onclick="envRescanEngine()" title="手动装好引擎后点此重新识别版本（也可浏览选择 tela.exe，支持嵌套目录）" style="cursor:pointer;">🔄 刷新版本</button>
+              <span class="badge" id="envTelaBadge">检测中</span>
+            </span>
           </div>
           <div class="hw-box" id="envTelaBox" style="display:block;line-height:1.7;font-size:12px;">读取中…</div>
           <div class="hw-box err hidden" id="envPathWarn" style="display:block;line-height:1.7;font-size:12.5px;font-weight:700;"></div>
@@ -3269,11 +3415,12 @@
           <div class="sub" id="envTelaCandidates" style="line-height:1.7;"></div>
           <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
             <button class="btn btn-sm" onclick="envShowEngineDownloads()">下载引擎</button>
+            <button class="btn btn-sm hidden" id="envEngineDlSwitch" onclick="envEngineDownloadSwitch()" title="中断当前慢源，用下一个测速源重新下载">⇄ 切换源</button>
             <button class="btn btn-sm hidden" id="envEngineDlStop" onclick="envEngineDownloadStop()">■ 停止下载</button>
           </div>
           <div id="envEngineDownloads" class="hidden" style="display:flex;flex-direction:column;gap:9px;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);">
             <div style="font-size:12px;color:var(--ink-2);line-height:1.7;">
-              引擎包按显卡与驱动选择：<b>20 系显卡</b>用下方 sm75 兼容引擎；<b>30~50 系显卡</b>按驱动版本选 CUDA 13.4 或 CUDA 12.8（两版功能相同，仅运行库不同）。一键下载会自动解压到 <code>engines/</code>；也可点下方按钮复制链接，用浏览器/下载器手动下载后把压缩包内容<b>直接解压到 <code>engines/</code></b>（该目录已是引擎根目录，不要再套一层文件夹）。
+              引擎包按显卡与驱动选择：<b>20 系显卡</b>用下方 sm75 兼容引擎（官方 0.5.20 虽源码支持 sm_75，但预编译包未编入该内核，20 系仍需此兼容包）；<b>30~50 系显卡</b>按驱动版本选 CUDA 13.4 或 CUDA 12.8（两版功能相同，仅运行库不同）。一键下载会自动解压到 <code>engines/</code>；也可点下方按钮复制链接，用浏览器/下载器手动下载后把压缩包内容<b>直接解压到 <code>engines/</code></b>（该目录已是引擎根目录，不要再套一层文件夹）。<b style="color:#d97706;">⚠️ 引擎目录必须纯英文、不含中文/空格，中文目录可能导致 tela 启动失败或读不到模型。</b>
             </div>
             <div class="seg" id="envEngineCudaSeg">
               <button class="seg-item active" data-cuda="cu134" onclick="envSwitchCudaTab('cu134')">CUDA 13.4（30~50 系 · 驱动 R580+）</button>
@@ -3290,6 +3437,7 @@
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-sm" onclick="envCopyEngineLink('cu134','github')">🔗 复制 GitHub 链接</button>
                 <button class="btn btn-sm" onclick="envCopyEngineLink('cu134','proxy')">🔗 复制 gh-proxy 加速链接</button>
+                <button class="btn btn-sm" onclick="envOpenInstallDir('cu134')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
               </div>
             </div>
             <!-- CUDA 12.8 面板 -->
@@ -3302,11 +3450,12 @@
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-sm" onclick="envCopyEngineLink('cu12','github')">🔗 复制 GitHub 链接</button>
                 <button class="btn btn-sm" onclick="envCopyEngineLink('cu12','proxy')">🔗 复制 gh-proxy 加速链接</button>
+                <button class="btn btn-sm" onclick="envOpenInstallDir('cu12')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
               </div>
             </div>
             <!-- sm75 兼容引擎面板：20 系显卡专用 -->
             <div class="env-cuda-pane hidden" data-cuda-pane="sm75" style="display:flex;flex-direction:column;gap:8px;">
-              <div class="sub" style="line-height:1.6;">社区 sm75 兼容引擎（基于 tela v0.4.27）· 用于 <b>RTX 20 系（sm_75）</b>显卡 · 约 65 MB · 仓库 <a href="https://github.com/wawo-123/tela-rtx20xx-sm75" target="_blank" rel="noopener" style="color:var(--purple);">wawo-123/tela-rtx20xx-sm75 ↗</a></div>
+              <div class="sub" style="line-height:1.6;">社区 sm75 兼容引擎（基于 tela v0.4.27）· 用于 <b>RTX 20 系（sm_75）</b>显卡 · 约 65 MB · 仓库 <a href="https://github.com/wawo-123/tela-rtx20xx-sm75" target="_blank" rel="noopener" style="color:var(--purple);">wawo-123/tela-rtx20xx-sm75 ↗</a><br /><b style="color:#d97706;">说明：</b>官方 0.5.20 源码已合并 sm_75 支持，但官方预编译包（cu134/cu128）只编了 sm_86/89/120、未含 sm_75 内核，20 系装官方包仍跑不了；此兼容包是目前 20 系唯一可用的预编译引擎。</div>
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-sm btn-blue" onclick="envEngineDownload('sm75')">⬇ 兼容引擎下载</button>
                 <button class="btn btn-sm" onclick="envEngineDownload('sm75',true)">⚡ gh-proxy 加速下载</button>
@@ -3314,27 +3463,28 @@
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-sm" onclick="envCopyEngineLink('sm75','github')">🔗 复制 GitHub 链接</button>
                 <button class="btn btn-sm" onclick="envCopyEngineLink('sm75','proxy')">🔗 复制 gh-proxy 加速链接</button>
+                <button class="btn btn-sm" onclick="envOpenInstallDir('sm75')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
               </div>
             </div>
           </div>
         </div>
 
-        <div id="envActions" class="jv-mgr-sec" style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
-          <button class="btn btn-blue" id="envWizardConfirm" onclick="confirmEnvSelection()" disabled>使用所选环境作为运行环境</button>
-          <button class="btn btn-sm" onclick="envRunCheck()">🔍 环境检测</button>
-          <button class="btn btn-sm" onclick="envRunRepair()">🔧 一键补齐缺失依赖</button>
-          <button class="btn btn-sm hidden" id="envRepairStop" onclick="envStopRepair()">■ 停止补齐</button>
         </div>
       </div>
 
-      <!-- 右：日志 -->
+      <!-- 右：日志（含引擎下载进度条/速度/多线程） -->
       <div class="jv-mgr-right">
         <div class="jv-mgr-dl-hd">
           <span style="font-size:13px;font-weight:700;">环境日志</span>
           <span style="display:flex;gap:7px;align-items:center;">
+            <button class="btn btn-sm hidden" id="envLogSwitchDl" onclick="envEngineDownloadSwitch()" title="中断当前慢源，用下一个测速源重新下载">⇄ 切换源</button>
             <button class="btn btn-sm hidden" id="envLogStopDl" onclick="envEngineDownloadStop()" title="停止下载并清理未下载完的碎片文件">■ 停止下载</button>
             <button class="btn btn-sm" onclick="envCopyLog()">复制日志</button>
           </span>
+        </div>
+        <div class="jv-mgr-progress" id="envDlProgressWrap" hidden>
+          <div class="jv-mgr-progress-bar"><span id="envDlProgressBar"></span></div>
+          <div class="jv-mgr-progress-txt" id="envDlProgressTxt">服务已就绪…</div>
         </div>
         <div class="jv-mgr-logwrap" style="margin-top:9px;">
           <pre class="jv-mgr-log" id="envLog"></pre>
@@ -3399,7 +3549,7 @@ const state = {
     // 采样/精度/防爆等参数：新 UI 无独立控件时由配方/修复补丁驱动，提交前由换人页同步。
     adv: {
       ckpt: 'auto', text_enc: '', dit_quant: 'auto', attn_quant: 'auto', vae_dec: 'int8',
-      ref_tokens: 'full', ref_cache: 'off', prompt_style: 'concise',
+      ref_tokens: 'full', ref_cache: 'auto', prompt_style: 'concise',
       keep_bg: true, blur_mode: 'none', guide_mp: 'auto',
       steps: 0, spark: 'auto', win_mode: 'auto', win_f: 141, win_o: 39,
       audio: 'auto', crf: 16, pix_fmt: 'yuv420p', cuda_graph: 'auto', seed: 1489, extra_args: ''
@@ -4601,6 +4751,12 @@ function populateModelSelectors() {
   fillKeep('stDwd', dwdHtml, '');
   stSyncDwdOptions();
 
+  // tela 0.5.20 ControlNet：从 catalog 里筛已安装的 controlnet 模型。
+  const cnList = (m.catalog || []).filter(c => c.role === 'controlnet' && c.installed);
+  const cnHtml = `<option value="">不使用</option>` +
+    cnList.map(c => `<option value="${esc(c.filename)}" data-i18n-skip>${esc(c.filename)} (${c.size_gb}G)</option>`).join('');
+  fillKeep('stControlnet', cnHtml, '');
+
   const cleanLoras = loras.filter(l => l.role !== 'codecopsd' && l.role !== 'dwd_adapter');
   fillKeep('pvLora2', `<option value="">无副 LoRA</option>` + cleanLoras.map(l => `<option value="${esc(l.filename)}" data-i18n-skip title="${esc(l.desc || loraPurposeJs(l))}">${loraOptionLabelJs(l)}</option>`).join(''), '');
 
@@ -5220,7 +5376,7 @@ const sw = id => document.getElementById(id);
 /* 用 appStatus 的模型清单填充换人页的底座 / 编码器 / LoRA 下拉。 */
 function swFillModelOptions() {
   const swapDits = (appStatus?.models?.available_dit || []).filter(d => d.role !== 'image');
-  const swapOpts = `<option value="auto">auto</option>` + swapDits.map(d =>
+  const swapOpts = `<option value="auto">自动</option>` + swapDits.map(d =>
     `<option value="${esc(d.filename)}">${esc(d.label || d.filename)}${d.precision ? ' · ' + esc(d.precision) : ''}</option>`).join('');
   const ck = sw('swCkpt'); if (ck) { const prev = ck.value; ck.innerHTML = swapOpts; if ([...ck.options].some(o => o.value === prev)) ck.value = prev; }
   const tes = appStatus?.models?.available_text_encoders || [];
@@ -5228,7 +5384,7 @@ function swFillModelOptions() {
     `<option value="${esc(t.filename)}">${esc(t.label || t.filename)}</option>`).join('');
   const te = sw('swTextEnc'); if (te) { const prev = te.value; te.innerHTML = teOpts; if ([...te.options].some(o => o.value === prev)) te.value = prev; }
   const loras = (appStatus?.models?.available_loras || []).filter(l => l.role !== 'codecopsd' && !l.is_dwd_adapter);
-  const loraOpts = `<option value="none">none</option><option value="auto">auto</option>` + loras.map(l =>
+  const loraOpts = `<option value="none">none</option><option value="auto">自动</option>` + loras.map(l =>
     `<option value="${esc(l.filename)}" title="${esc(l.desc || loraPurposeJs(l))}">${esc(l.label || l.filename)} (${esc(loraPurposeJs(l))})</option>`).join('');
   const lo = sw('swLora'); if (lo) { const prev = lo.value; lo.innerHTML = loraOpts; if ([...lo.options].some(o => o.value === prev)) lo.value = prev; else lo.value = 'auto'; }
 }
@@ -5316,7 +5472,7 @@ function swSyncAll() {
   a.attn_quant = gv('swAttnQuant') || 'auto';
   a.vae_dec = gv('swVaeDec') || 'int8';
   a.ref_tokens = gv('swRefTokens') || 'full';
-  a.ref_cache = gv('swRefCache') || 'off';
+  a.ref_cache = gv('swRefCache') || 'auto';
   a.prompt_style = gv('swStyle') || 'concise';
   a.keep_bg = sw('swKeepBg')?.checked ?? true;
   a.blur_mode = gv('swBlur') || 'none';
@@ -6061,7 +6217,7 @@ function stRenderImgMedia() {
     const idx = stMedia.indexOf(m);
     return `<div class="st-media-item" data-tip="点击加入生图参考图" onclick="stAddImgRef(${idx})">`
       + `<img src="${esc(m.url)}" />`
-      + `<span class="st-media-typ">${esc(m.name.slice(0, 8))}</span>`
+      + `<span class="st-media-typ">${esc(m.name || '')}</span>`
       + `<button type="button" class="st-media-x" data-tip="从媒体库移除并删除缓存文件" onclick="event.stopPropagation();stRemoveMedia(${idx})">×</button>`
       + `</div>`;
   }).join('');
@@ -6219,6 +6375,8 @@ async function stAddImgRef(i) {
   try {
     const blob = await stPrepImageBlob(m, s);
     const fd = new FormData();
+    fd.append('scope', 'prep');
+    fd.append('src', m.path || '');
     fd.append('file', blob, (m.name || 'ref').replace(/\.[^.]+$/, '') + '_prep.png');
     const resp = await fetch('/api/upload', { method: 'POST', body: fd });
     const res = await resp.json();
@@ -6290,7 +6448,7 @@ function resetVideoToAuto() {
   document.getElementById('stDitQuant').value = 'auto';
   document.getElementById('pvAttnQuant').value = 'auto';
   document.getElementById('stVaeDec').value = 'int8';
-  document.getElementById('stRefCache').value = 'off';
+  document.getElementById('stRefCache').value = 'auto';
   state.video.adv.lora_mode = 'auto';
   state.video.adv.lora2 = '';
   document.getElementById('stDwd').value = '';
@@ -6369,6 +6527,7 @@ function pickFile(target) {
   else if (target === 'swapVid') inp.accept = 'video/*';
   else if (target === 'vidAudio') inp.accept = '.wav,.mp3,.m4a,.flac,.ogg,audio/*';
   else if (target === 'platoKey') inp.accept = '.safetensors,.json,.bin,*';
+  else if (target === 'controlImage') inp.accept = 'image/*,video/*';
   else if (target === 'vidMulti') inp.accept = 'image/*,video/*,.wav,.mp3,.m4a,.flac,.ogg';
   else if (target === 'upscaleInput') inp.accept = 'image/*,video/*';
   else inp.accept = 'image/*';
@@ -6450,6 +6609,11 @@ function applyUploadedFile(target, d) {
     const inp = document.getElementById('stPlatoKey');
     if (inp) { inp.value = d.path; inp.dispatchEvent(new Event('input', { bubbles: true })); }
     toast('已选择 Plato Key：' + d.orig_name);
+    return;
+  } else if (target === 'controlImage') {
+    const inp = document.getElementById('stControlImage');
+    if (inp) { inp.value = d.path; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+    toast('已选择控制引导图：' + d.orig_name);
     return;
   } else if (target === 'upscaleInput') {
     state.upscale.inputPath = d.path; state.upscale.inputUrl = d.url; state.upscale.inputName = d.orig_name;
@@ -7254,7 +7418,7 @@ function buildTaskPayload(forSubmit = false) {
       vae_dec_quant: isPro ? (el('stVaeDec')?.value || 'auto') : 'auto',
       cuda_graph: isPro ? state.video.adv.cuda_graph : 'auto',
       ref_vlm_drop: isPro ? state.video.adv.ref_vlm_drop : 'auto',
-      ref_cache: isPro ? (el('stRefCache')?.value || 'off') : 'off',
+      ref_cache: isPro ? (el('stRefCache')?.value || 'auto') : 'auto',
       crf: numOr(state.video.crf, 16),
       pix_fmt: state.video.pix_fmt || state.video.adv.pix_fmt,
       prompt: state.video.prompt,
@@ -8895,7 +9059,7 @@ function reuseActiveStageMeta() {
     if (p.attn_quant != null) state.video.adv.attn_quant = p.attn_quant;
     if (p.vae_enc_quant != null) state.video.adv.vae_enc_quant = p.vae_enc_quant;
     setIfOpt('stVaeDec', p.vae_dec_quant || 'int8', 'int8');
-    setIfOpt('stRefCache', p.ref_cache || 'off', 'off');
+    setIfOpt('stRefCache', p.ref_cache || 'auto', 'auto');
     if (p.lora_mode != null) state.video.adv.lora_mode = p.lora_mode;
     if (p.lora2 != null) state.video.adv.lora2 = p.lora2;
     if (p.lora2_strength != null) state.video.adv.lora2_strength = p.lora2_strength;
@@ -8994,7 +9158,7 @@ function reuseActiveStageMeta() {
     a.dit_quant = p.dit_quant || 'auto';
     a.attn_quant = p.attn_quant || 'auto';
     a.vae_dec = p.vae_dec_quant || 'int8';
-    a.ref_cache = p.ref_cache || 'off';
+    a.ref_cache = p.ref_cache || 'auto';
     a.guide_mp = p.guide_mp || 'auto';
     if (p.lora != null) syncSwapField('lora', p.lora);
     if (p.lora_strength != null) syncSwapField('loraStr', p.lora_strength);
@@ -9345,7 +9509,8 @@ function auditEn(text) {
 
 const CUSTOM_CAT_LABELS = {
   diffusion_models: '主模型', loras: 'LoRA / 适配器',
-  text_encoders: '文本编码器', vae: 'VAE 模型', upscale_models: '高清超分', other: '其它'
+  text_encoders: '文本编码器', vae: 'VAE 模型', upscale_models: '高清超分',
+  model_patches: '结构控制', other: '其它'
 };
 const CUSTOM_ROLE_LABELS = {
   ref2va: '参考生视频 Ref2VA', fl2va: '首尾帧生视频 FL2VA', image: 'PDD 生图', general: 'H3 主模型',
@@ -9364,7 +9529,7 @@ function renderCustomModels() {
     return;
   }
   const catLabel = k => en
-    ? ({ diffusion_models: 'Checkpoints', loras: 'LoRA / Adapters', text_encoders: 'Text encoders', vae: 'VAEs', upscale_models: 'Upscalers', other: 'Other' }[k] || k)
+    ? ({ diffusion_models: 'Checkpoints', loras: 'LoRA / Adapters', text_encoders: 'Text encoders', vae: 'VAEs', upscale_models: 'Upscalers', model_patches: 'ControlNet', other: 'Other' }[k] || k)
     : (CUSTOM_CAT_LABELS[k] || k);
   const roleLabel = k => en
     ? ({ ref2va: 'Ref2VA (reference video)', fl2va: 'FL2VA (first/last frame)', image: 'PDD image', general: 'H3 checkpoint', remake_swap: 'Motion transfer', remake_edit: 'Video edit', dwd_adapter: 'DWD adapter', codecopsd: 'CodecOPSD', text_encoder: 'Text encoder', vae: 'VAE', upscaler: 'Upscaler', upscaler_vae: 'Upscaler VAE', any: 'General LoRA', unknown: 'Unrecognized' }[k] || k)
@@ -9375,7 +9540,7 @@ function renderCustomModels() {
     const bag = m.usable ? okGroups : badGroups;
     (bag[cat] = bag[cat] || []).push(m);
   });
-  const catOrder = ['diffusion_models', 'text_encoders', 'vae', 'upscale_models', 'loras', 'other'];
+  const catOrder = ['diffusion_models', 'text_encoders', 'vae', 'model_patches', 'upscale_models', 'loras', 'other'];
   const rowHtml = m => {
     const ok = !!m.usable;
     const typeLabel = m.hybrid ? (en ? 'Fused hybrid' : '融合模型') : roleLabel(m.role);
@@ -9476,6 +9641,7 @@ const MGR_GROUPS = [
   { key: 'text_encoders', label: '文本编码器' },
   { key: 'vae', label: 'VAE 模型' },
   { key: 'loras', label: 'LoRA / 适配器' },
+  { key: 'model_patches', label: '结构控制 ControlNet', enLabel: 'ControlNet' },
   { key: 'upscaler', label: '高清超分', enLabel: 'Upscalers' },
 ];
 const stIsUpscaler = c => c && (c.role === 'upscaler' || c.role === 'upscaler_vae' || c.upscaler_family);
@@ -10071,6 +10237,57 @@ function onCfgVramNumberCommit() {
   scheduleSettingsPersist();
 }
 
+/* 主机内存上限：与显存上限同款「自动 + 手动 GB」，下发引擎 --ram-budget。 */
+function cfgRamOn() { return document.getElementById('cfgRamAuto')?.checked !== false; }
+function cfgRamRange() {
+  const total = Number(appStatus?.env?.doctor?.ram_total_gb || 0);
+  const max = total > 0 ? Math.max(8, Math.min(1024, Math.floor(total * 0.9))) : 64;
+  return { min: 4, max };
+}
+function cfgRamClamp(v, minG, maxG) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return minG;
+  return Math.min(maxG, Math.max(minG, Math.round(n)));
+}
+function syncCfgRamManualUi() {
+  const manual = document.getElementById('cfgRamManual');
+  if (manual) manual.style.opacity = cfgRamOn() ? '.45' : '1';
+  ['cfgRamSlider', 'cfgRamCustomGb'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = cfgRamOn();
+  });
+}
+function onCfgRamAutoChange() { syncCfgRamManualUi(); scheduleSettingsPersist(); }
+function onCfgRamSliderInput() {
+  const s = document.getElementById('cfgRamSlider'), n = document.getElementById('cfgRamCustomGb');
+  if (!s || !n) return;
+  const v = cfgRamClamp(s.value, Number(s.min), Number(s.max));
+  if (n.value !== String(v)) n.value = String(v);
+  scheduleSettingsPersist();
+}
+function onCfgRamNumberInput() {
+  const s = document.getElementById('cfgRamSlider'), n = document.getElementById('cfgRamCustomGb');
+  if (!s || !n || n.value === '') return;
+  const { min, max } = cfgRamRange();
+  const v = cfgRamClamp(n.value, min, max);
+  s.value = String(v);
+  if (Number(n.value) >= min && Number(n.value) <= max) n.value = String(v);
+  scheduleSettingsPersist();
+}
+function onCfgRamNumberCommit() {
+  const s = document.getElementById('cfgRamSlider'), n = document.getElementById('cfgRamCustomGb');
+  if (!s || !n) return;
+  const { min, max } = cfgRamRange();
+  const v = cfgRamClamp(n.value, min, max);
+  n.value = String(v); s.value = String(v);
+  scheduleSettingsPersist();
+}
+function cfgRamPayloadValue() {
+  if (cfgRamOn()) return 'auto';
+  const { min, max } = cfgRamRange();
+  return `${cfgRamClamp(document.getElementById('cfgRamCustomGb')?.value || min, min, max)}gb`;
+}
+
 function refreshSettingsGpuAndVram() {
   const c = appStatus?.config || {};
   const env = appStatus?.env || {};
@@ -10121,6 +10338,30 @@ function refreshSettingsGpuAndVram() {
   const auto = document.getElementById('cfgVramAuto');
   if (auto) auto.checked = cfgVramBudgetMode !== 'custom';
   syncCfgVramManualUi();
+
+  // 主机内存上限：默认自动，物理内存只读展示，手动范围按检测值计算。
+  const ramGb = Number(env.doctor?.ram_total_gb || 0);
+  const ramInfo = document.getElementById('cfgRamHostInfo');
+  if (ramInfo) ramInfo.textContent = ramGb > 0 ? `物理内存 ${ramGb} GB` : '未检测到物理内存';
+  const rr = cfgRamRange();
+  const rrEl = document.getElementById('cfgRamCustomRange');
+  if (rrEl) rrEl.textContent = `允许范围：${rr.min} ~ ${rr.max} GB`;
+  const ramSlider = document.getElementById('cfgRamSlider');
+  const ramNum = document.getElementById('cfgRamCustomGb');
+  const curRam = Number(c.ram_budget_custom_gb || 0) >= rr.min
+    ? cfgRamClamp(c.ram_budget_custom_gb, rr.min, rr.max)
+    : cfgRamClamp(Math.min(rr.max, Math.max(rr.min, Math.round(ramGb * 0.7) || rr.min)), rr.min, rr.max);
+  [ramSlider, ramNum].forEach(el => {
+    if (!el) return;
+    el.min = String(rr.min); el.max = String(rr.max); el.value = String(curRam);
+  });
+  const ramAuto = document.getElementById('cfgRamAuto');
+  if (ramAuto) ramAuto.checked = c.ram_budget_auto !== false;
+  syncCfgRamManualUi();
+
+  // 内存溢出目录：全局持久化配置，留空交给引擎默认。
+  const spillEl = document.getElementById('cfgSpillDir');
+  if (spillEl) spillEl.value = c.spill_dir || '';
 }
 
 function fillSettingsModal() {
@@ -10143,8 +10384,8 @@ function fillSettingsModal() {
     sm75Badge.textContent = isSm75 ? '当前适用' : (cc > 0 ? `sm_${cc}` : '未检测');
     sm75Badge.className = 'badge' + (isSm75 ? ' b-green' : '');
     if (sm75Sum) sm75Sum.textContent = isSm75
-      ? '当前显卡为 RTX 20 系（sm_75），使用 wawo-123/tela-rtx20xx-sm75 兼容引擎（基于 tela v0.4.27）。'
-      : 'RTX 20 系显卡（sm_75）使用 wawo-123/tela-rtx20xx-sm75 兼容引擎（基于 tela v0.4.27）；30~50 系使用官方 Tela。';
+      ? '当前显卡为 RTX 20 系（sm_75）。官方 0.5.20 源码已支持但预编译包未编入 sm_75 内核，需用 wawo-123/tela-rtx20xx-sm75 兼容引擎（基于 v0.4.27）。'
+      : '官方 0.5.20 源码已支持 sm_75，但官方预编译包未编入该内核；20 系显卡仍需 wawo-123/tela-rtx20xx-sm75 兼容引擎（v0.4.27），30~50 系用官方 Tela。';
   }
 }
 
@@ -10253,10 +10494,28 @@ function stRefSizePayload(sizeId, uncapId, modeId) {
 }
 function stOnVramManualChange() {
   const sel = document.getElementById('stVramPolicy');
+  if (sel && sel.value === 'custom') return;
   if (sel) sel.value = 'custom';
   const hint = document.getElementById('stVramPolicyHint');
-  if (hint) hint.textContent = '自定义：按你手动选择的开关执行，策略显示为「自定义」。';
+  if (hint) hint.textContent = '自定义：按你手动选择的模型与参数执行，策略显示为「自定义」。';
   stPersistVramSettings();
+}
+/* 用户手动改动模型 / LoRA / 任一参数时，搭配策略自动切到「自定义」。
+   只监听真实用户事件，初始化与能力探测的程序赋值不会误触发。 */
+let _stPolicyMarkersBound = false;
+function bindPolicyCustomMarkers() {
+  if (_stPolicyMarkersBound) return;
+  _stPolicyMarkersBound = true;
+  const ids = [
+    'stCkpt','stTextEnc','stDitQuant','stTextInt4','stVaeDec','stSwigluQuant',
+    'stSampler','stSteps','stShift','stCfg','stSeed','stSigmaCustom','stStepCache','stPreviewScale',
+    'stDials','stControlnet','stControlImage','stControlnetSchedule','stPlatoKey','stSparkReblock',
+    'stDwd','stRefCache','stMinRows','stTau','stWarm','stAspect','stMp','stWidth','stHeight','stSeconds','stCrf',
+    'stWinMode','stWinBlend','stWinF','stWinO','stShotOv','stImgCkpt','stImgVae','stImgSampler',
+    'stRefScaleMode','stImgRefScaleMode','swDitQuant','swAttnQuant','swRefCache','swSpark','swAudio','swCudaGraph'
+  ];
+  ids.forEach(id => document.getElementById(id)?.addEventListener('change', stOnVramManualChange));
+  document.getElementById('stLoraRows')?.addEventListener('change', stOnVramManualChange);
 }
 
 async function stPersistVramSettings() {
@@ -10279,7 +10538,10 @@ async function persistSettings() {
     download_prefix: (document.getElementById('cfgDownloadPrefix')?.value || '').trim(),
     download_prefix_enabled: document.getElementById('cfgDownloadPrefixEnabled')?.checked === true,
     vram_budget_mode: cfgVramBudgetMode || 'recommended',
-    vram_budget_custom_gb: Number(document.getElementById('cfgVramCustomGb')?.value || 0)
+    vram_budget_custom_gb: Number(document.getElementById('cfgVramCustomGb')?.value || 0),
+    ram_budget_auto: cfgRamOn(),
+    ram_budget_custom_gb: Number(document.getElementById('cfgRamCustomGb')?.value || 0),
+    spill_dir: (document.getElementById('cfgSpillDir')?.value || '').trim()
   };
   try {
     await apiJson('/api/settings', { method: 'POST', body: JSON.stringify(body) });
@@ -10290,7 +10552,7 @@ function scheduleSettingsPersist() {
   _settingsSaveTimer = setTimeout(persistSettings, 180);
 }
 function bindInstantSettings() {
-  ['cfgAutoCheckUpdate', 'cfgDownloadPrefixEnabled', 'cfgDownloadPrefix'].forEach(id => {
+  ['cfgAutoCheckUpdate', 'cfgDownloadPrefixEnabled', 'cfgDownloadPrefix', 'cfgSpillDir'].forEach(id => {
     const el = document.getElementById(id);
     if (!el || el.dataset.instantBound) return;
     el.dataset.instantBound = '1';
@@ -10368,12 +10630,12 @@ function renderTelaRecommendation(tc) {
   if (!el) return;
   tc = tc || {};
   // 开发版本＝吉客视界开发时使用的引擎；当前版本＝用户本机引擎；最新版本＝Tela 官方最新
-  const dev = jvVerTuple(tc.dev_version || '0.5.19');
+  const dev = jvVerTuple(tc.dev_version || '0.5.20');
   const local = jvVerTuple(tc.local_version || '');
   const latest = jvVerTuple(window._telaLatest || '');
   const isEn = localStorage.getItem('tela.ui.language') === 'en';
   const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-  const dv = dev ? dev.join('.') : '0.5.19';
+  const dv = dev ? dev.join('.') : '0.5.20';
   const lv = local ? local.join('.') : '';
   const tv = latest ? latest.join('.') : '';
   const set = (txt, cls) => { el.textContent = txt; el.className = 'badge' + (cls ? ' ' + cls : ''); };
@@ -10540,7 +10802,7 @@ function renderUpdateModal() {
   };
   if (stMap[tc.status]) telaCard.classList.add(stMap[tc.status]);
   const devEl = document.getElementById('updTelaDev');
-  if (devEl) devEl.textContent = 'v' + (tc.dev_version || '0.5.19');
+  if (devEl) devEl.textContent = 'v' + (tc.dev_version || '0.5.20');
   const latestEl = document.getElementById('updTelaLatest');
   if (latestEl) latestEl.textContent = window._telaLatest || '--';
   renderTelaRecommendation(tc);
@@ -10706,13 +10968,41 @@ async function triggerUpdateRestart(prepResult = null) {
 let envInfo = null;
 let envWizardDismissable = true;
 let pendingEnv = null;
+const ENV_SCAN_CACHE_KEY = 'jvEnvScanCache';   // 首次识别结果缓存：之后进入环境管理直接复用，不再重复扫描
+const ENV_APPLIED_KEY = 'jvEnvApplied';        // 已应用环境模式 + 路径，持久化卡片配色
+
+/* 识别按钮文案：首次「识别环境」，缓存存在后「重新识别」 */
+function envSetRefreshLabel() {
+  const btn = document.getElementById('envWizardRefresh');
+  if (!btn) return;
+  const cached = !!localStorage.getItem(ENV_SCAN_CACHE_KEY);
+  btn.textContent = (cached ? '🔄 重新识别' : '🔄 识别环境');
+}
 
 function closeEnvWizard() {
   document.getElementById('envWizard').classList.remove('open');
   pendingEnv = null;
   if (envRepairTimer) { clearInterval(envRepairTimer); envRepairTimer = null; }
-  const btn = document.getElementById('envWizardConfirm');
-  if (btn) btn.disabled = true;
+  const card = document.getElementById('envEngineCard');
+  if (card) card.classList.remove('env-engine-flash');
+}
+
+/* 环境就绪后：居中浮动庆祝弹窗（一次会话只弹一次，确认后关闭环境管理回主UI） */
+let envSuccessShown = false;
+function envShowSuccessModal(info) {
+  if (envSuccessShown) return;
+  envSuccessShown = true;
+  const detail = document.getElementById('envSuccessDetail');
+  const ver = info?.version || '';
+  if (detail) detail.textContent = ver
+    ? `已识别 Tela 引擎 v${ver}，环境已就绪，接下来可以开始创作了。`
+    : '环境已就绪，所需依赖齐全，接下来可以开始创作了。';
+  document.getElementById('envCheckModal')?.classList.remove('open');
+  document.getElementById('envSuccessModal')?.classList.add('open');
+}
+function closeEnvSuccessModal() {
+  document.getElementById('envSuccessModal')?.classList.remove('open');
+  closeEnvWizard();
 }
 
 function openEnvWizard(manual = false) {
@@ -10722,12 +11012,18 @@ function openEnvWizard(manual = false) {
   document.getElementById('envWizardClose')?.classList.toggle('hidden', !manual);
   pendingEnv = null;
   envCheckItems = [];
-  const btn = document.getElementById('envWizardConfirm');
-  if (btn) { btn.disabled = true; btn.textContent = '使用所选环境作为运行环境'; }
   const logBox = document.getElementById('envLog');
-  if (logBox) logBox.textContent = '[就绪] 点「识别环境」扫描本机可用环境；点「环境检测」查看依赖是否齐全。\n';
+  if (logBox) logBox.textContent = '[就绪] 选好运行环境后点卡片右下角「应用为运行环境」；首次使用需下载 Tela 引擎。\n';
   document.getElementById('envWizard').classList.add('open');
-  loadEnvWizard();
+  envSetRefreshLabel();
+  // 首次启动自动识别一次并把结果写入缓存；之后直接进入缓存，避免每次刷新 UI。
+  const cached = localStorage.getItem(ENV_SCAN_CACHE_KEY);
+  if (cached) {
+    try { envInfo = JSON.parse(cached); renderEnvWizard(); } catch { loadEnvWizard(); }
+  } else {
+    loadEnvWizard();
+  }
+  envApplyAppliedStyle();
   envRefreshEngineCard();
   envRefreshHwInfo();
 }
@@ -10736,30 +11032,79 @@ function selectEnvOption(card) {
   document.querySelectorAll('#envWizardBody .env-opt').forEach(c => c.classList.remove('selected'));
   card.classList.add('selected');
   pendingEnv = { mode: card.dataset.envMode, path: card.dataset.envPath || '' };
-  const confirm = document.getElementById('envWizardConfirm');
-  if (confirm) confirm.disabled = false;
 }
 
-async function confirmEnvSelection() {
-  if (!pendingEnv) return;
-  const card = document.querySelector('#envWizardBody .env-opt.selected');
-  const typed = ((card?.querySelector('input[type="text"]')?.value) || '').trim();
-  const confirm = document.getElementById('envWizardConfirm');
-  if (confirm) { confirm.disabled = true; confirm.textContent = '正在应用...'; }
+/* 卡片右下角「应用为运行环境」：应用选中环境，不关闭弹窗，引导去下载引擎 */
+async function applyEnvFromCard(mode) {
+  const card = document.querySelector(`#envWizardBody .env-opt[data-env-mode="${mode}"]`);
+  if (!card) return;
+  const typed = ((card.querySelector('input[type="text"]')?.value) || '').trim();
+  const path = typed || card.dataset.envPath || '';
+  const btn = card.querySelector('.env-opt-apply');
+  if (btn) { btn.disabled = true; btn.textContent = '正在应用...'; }
   try {
     const res = await apiJson('/api/env/apply', {
       method: 'POST',
-      body: JSON.stringify({ mode: pendingEnv.mode, path: typed || pendingEnv.path })
+      body: JSON.stringify({ mode, path })
     });
-    toast('运行环境已设为当前选择，识别到模型：' + (res.scan?.available_dit?.length || 0));
-    if (confirm) confirm.textContent = '使用所选环境作为运行环境';
+    if (btn) btn.textContent = '应用为运行环境';
+    toast('运行环境已应用，识别到模型：' + (res.scan?.available_dit?.length || 0));
+    // 持久化已应用环境（供卡片配色长期保持）
+    try { localStorage.setItem(ENV_APPLIED_KEY, JSON.stringify({ mode, path, user_mode: res?.config?.user_mode || mode })); } catch {}
+    if (envInfo) { envInfo.user_mode = res?.config?.user_mode || mode; }
     await loadStatus();
-    await loadEnvWizard();
-    if (!envWizardDismissable) closeEnvWizard();
+    renderEnvWizard();
+    envApplyAppliedStyle();
+    envGuideAfterApply(mode);
   } catch (err) {
     toast(err.message);
-    if (confirm) { confirm.disabled = false; confirm.textContent = '使用所选环境作为运行环境'; }
+    if (btn) { btn.disabled = false; btn.textContent = '应用为运行环境'; }
   }
+}
+
+/* 应用环境后：日志写显眼引导 + 自动滚到引擎卡片 + 展开下载面板 + 闪烁 5 次
+   引导文本按环境配色、上下加分隔线、去掉方括号开头，切换环境时不会混在一起 */
+function envGuideAfterApply(mode) {
+  const label = { comfyui: '现成的 ComfyUI', python: '系统 Python', builtin: '项目内置独立环境' }[mode] || mode;
+  const cls = `env-log-guide env-guide-${mode}`;
+  const bar = '════════════════════════════════════════';
+  envLogLine({ raw: true, msg: `\n${bar}`, cls });
+  envLogLine({ raw: true, msg: `运行环境已应用：${label}`, cls });
+  envLogLine({ raw: true, msg: `1. 已选定环境目录，但使用前必须先安装 Tela 引擎，否则无法正常使用。`, cls });
+  envLogLine({ raw: true, msg: `2. 一键下载：选择引擎版本并点击下载，会自动解压到项目引擎目录。`, cls });
+  envLogLine({ raw: true, msg: `3. 手动下载：复制文件链接可以自行下载引擎文件，建议解压到项目引擎目录（.\\engines）。`, cls });
+  envLogLine({ raw: true, msg: `4. 引擎是 C++ 程序，目录必须纯英文、无中文/空格，中文目录可能启动失败或读不到模型。`, cls });
+  envLogLine({ raw: true, msg: `5. 如果是手动安装引擎，解压后点「浏览 tela.exe」选择引擎主程序（支持嵌套文件夹，但仍需避开中文目录），或点引擎卡片右上角「刷新版本」自动识别。`, cls });
+  envLogLine({ raw: true, msg: `${bar}\n`, cls });
+  // 展开下载面板并滚动到引擎卡片
+  const dl = document.getElementById('envEngineDownloads');
+  if (dl) dl.classList.remove('hidden');
+  const scroll = document.getElementById('envScroll');
+  const card = document.getElementById('envEngineCard');
+  if (scroll && card) scroll.scrollTo({ top: Math.max(0, card.offsetTop - scroll.offsetTop - 8), behavior: 'smooth' });
+  // 闪烁 5 次
+  if (card) {
+    card.classList.remove('env-engine-flash');
+    void card.offsetWidth;
+    card.classList.add('env-engine-flash');
+    setTimeout(() => card.classList.remove('env-engine-flash'), 2700);
+  }
+}
+
+/* 按持久化的已应用环境给卡片上色：选中卡浅色多色渐变，其余浅灰灰字 */
+function envApplyAppliedStyle() {
+  const wrap = document.getElementById('envWrap');
+  const applied = JSON.parse(localStorage.getItem(ENV_APPLIED_KEY) || 'null');
+  const mode = (applied?.user_mode || applied?.mode || (envInfo?.user_mode || '')).toLowerCase();
+  const cards = document.querySelectorAll('#envWizardBody .env-opt');
+  if (!wrap) return;
+  wrap.classList.toggle('has-applied', !!mode);
+  cards.forEach(c => {
+    const hit = c.dataset.envMode === mode;
+    c.classList.toggle('applied', hit);
+    c.classList.toggle('faded', !!mode && !hit);
+    if (hit) c.classList.add('selected');
+  });
 }
 
 function envBadge(ok) {
@@ -10776,9 +11121,13 @@ function renderEnvWizard() {
   const builtin = pys.find(p => String(p.source || '').includes('内置')) || pys.find(p => p.deps?.ok);
   const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const active = (envInfo.user_mode || '').toLowerCase();
+  const checkSvg = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const letter = (ch) => `<div class="env-opt-letter"><span class="letter-txt">${ch}</span><span class="letter-check">${checkSvg}</span></div>`;
+  const applyBtn = (mode) => `<button class="env-opt-apply" onclick="event.stopPropagation();applyEnvFromCard('${mode}')">应用为运行环境</button>`;
 
   const comfyCard = `
     <div class="env-opt ${comfy ? 'rec' : ''}" data-env-mode="comfyui" data-env-path="${esc(comfy?.path || '')}">
+      ${letter('A')}
       <div class="env-opt-h">🗂 使用现成的 ComfyUI ${comfy ? '<span class="env-opt-badge">推荐</span>' : ''}</div>
       <div class="env-opt-detail">
         ${comfy ? `${envBadge(true)} <code>${esc(comfy.path)}</code><br>模型：${envBadge(!!comfy.has_models)} · 内置 Python：${envBadge(!!comfy.python)}`
@@ -10788,10 +11137,12 @@ function renderEnvWizard() {
         <button class="btn btn-sm" onclick="event.stopPropagation();browseEnvPath('comfyPath')">浏览</button>
         <input type="text" id="comfyPath" placeholder="ComfyUI 目录路径" value="${esc(comfy?.path || '')}" onclick="event.stopPropagation()" style="flex:1;min-width:180px;" />
       </div>
+      ${applyBtn('comfyui')}
     </div>`;
 
   const pyCard = `
     <div class="env-opt ${!comfy && sysPy ? 'rec' : ''}" data-env-mode="python" data-env-path="${esc(sysPy?.path || '')}">
+      ${letter('B')}
       <div class="env-opt-h">🐍 使用系统 Python ${!comfy && sysPy ? '<span class="env-opt-badge">推荐</span>' : ''}</div>
       <div class="env-opt-detail">
         ${sysPy ? `${envBadge(true)} <code>${esc(sysPy.path)}</code> · Python ${esc(sysPy.version)}`
@@ -10802,28 +11153,29 @@ function renderEnvWizard() {
         <button class="btn btn-sm" onclick="event.stopPropagation();browseEnvPath('sysPyPath')">浏览</button>
         <input type="text" id="sysPyPath" placeholder="python.exe 路径" value="${esc(sysPy?.path || '')}" onclick="event.stopPropagation()" style="flex:1;min-width:180px;" />
       </div>
+      ${applyBtn('python')}
     </div>`;
 
   const builtinCard = `
     <div class="env-opt" data-env-mode="builtin" data-env-path="${esc(builtin?.path || '')}">
+      ${letter('C')}
       <div class="env-opt-h">📦 项目内置独立环境</div>
       <div class="env-opt-detail">
         ${builtin ? `${envBadge(true)} <code>${esc(builtin.path)}</code> · Python ${esc(builtin.version)}`
                   : envBadge(false)}
-        <br>依赖已装好，无需联网下载
+        <br>纯净包首次启动时会自动下载绿色版 Python 并补齐依赖（需联网）
       </div>
+      ${applyBtn('builtin')}
     </div>`;
 
   body.innerHTML = comfyCard + pyCard + builtinCard;
   body.querySelectorAll('.env-opt').forEach(c => c.addEventListener('click', () => selectEnvOption(c)));
 
-  // 默认选中已持久化的运行环境
+  // 默认选中已持久化的运行环境（配色由 envApplyAppliedStyle 统一处理）
   const preset = body.querySelector(`.env-opt[data-env-mode="${active}"]`);
   if (preset) {
     preset.classList.add('selected');
     pendingEnv = { mode: preset.dataset.envMode, path: preset.dataset.envPath || '' };
-    const confirm = document.getElementById('envWizardConfirm');
-    if (confirm) confirm.disabled = false;
   }
   const cnt = document.getElementById('envDetectedCount');
   if (cnt) cnt.textContent = `已识别 ${envInfo.comfyui?.length || 0} 个 ComfyUI · ${pys.length} 个 Python`;
@@ -10834,7 +11186,11 @@ async function loadEnvWizard() {
   body.innerHTML = '<div class="sub">正在检测本机环境...</div>';
   try {
     envInfo = await apiJson('/api/env/detect');
+    // 首次识别结果写缓存，之后进入环境管理直接复用，不再重复扫描
+    try { localStorage.setItem(ENV_SCAN_CACHE_KEY, JSON.stringify(envInfo)); } catch {}
     renderEnvWizard();
+    envApplyAppliedStyle();
+    envSetRefreshLabel();
     const cnt = document.getElementById('envDetectedCount');
     if (cnt) cnt.textContent = `已识别 ${envInfo.comfyui?.length || 0} 个 ComfyUI · ${(envInfo.pythons || []).length} 个 Python`;
     envRefreshEngineCard();
@@ -10844,34 +11200,103 @@ async function loadEnvWizard() {
   }
 }
 
-/* ---------- environment check + one-click repair (logs stay in this modal) ---------- */
+/* ---------- environment check + one-click repair ---------- */
 let envCheckItems = [];
 let envRepairCursor = 0;
 let envRepairTimer = null;
+let envCheckFromEngine = false;   // 面板由「引擎识别成功」自动弹出，还是用户手动点检测
+let envRepairAfterCheck = false;  // 补齐完成后是否回到面板显示「环境完整」并弹恭喜窗
 
 function envLogLine(line) {
   const box = document.getElementById('envLog');
   if (!box) return;
   const near = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  box.textContent += `[${line.t}] ${line.msg}\n`;
+  const span = document.createElement('span');
+  if (line.cls) span.className = line.cls;
+  // raw 行（引导提示/分隔线）不带 [ 时间 ] 方括号开头，避免多行提示看起来粘连
+  span.textContent = (line.raw ? line.msg : `[${line.t}] ${line.msg}`) + '\n';
+  box.appendChild(span);
   if (near) box.scrollTop = box.scrollHeight;
 }
 
+/* 顶部「环境检测」按钮：弹出浮动面板显示检测结果（不再写日志） */
+function envOpenCheckModal() {
+  envCheckFromEngine = false;
+  document.getElementById('envCheckModal')?.classList.add('open');
+  envRunCheck();
+}
+function closeEnvCheckModal() {
+  document.getElementById('envCheckModal')?.classList.remove('open');
+}
+/* 引擎识别成功后：自动弹出同一个检测面板，跑一次检测 */
+function envCheckAfterEngine() {
+  envCheckFromEngine = true;
+  document.getElementById('envCheckModal')?.classList.add('open');
+  envRunCheck();
+}
+
 async function envRunCheck() {
-  const box = document.getElementById('envLog');
-  if (box) box.textContent = '';
+  const status = document.getElementById('envCheckStatus');
+  const list = document.getElementById('envCheckList');
+  const actions = document.getElementById('envCheckActions');
+  if (status) { status.className = 'env-check-status'; status.textContent = '正在检测本机依赖…'; }
+  if (list) list.innerHTML = '';
+  if (actions) actions.innerHTML = '';
   try {
     const res = await apiJson('/api/env/check');
     envCheckItems = res.items || [];
-    envLogLine({ t: new Date().toTimeString().slice(0, 8), msg: `环境检测完成，共 ${envCheckItems.length} 项` });
-    envCheckItems.forEach(x => envLogLine({
-      t: '  ',
-      msg: `${x.ok ? '✅' : '❎'} ${x.name}：${x.detail}${x.fixable && !x.ok ? '（可自动补齐）' : ''}`
-    }));
-    const bad = envCheckItems.filter(x => !x.ok).length;
-    envLogLine({ t: new Date().toTimeString().slice(0, 8), msg: bad ? `发现 ${bad} 项待处理，可点「一键补齐缺失依赖」。` : '全部正常，无需补齐。' });
-  } catch (e) { toast(e.message); }
+    if (list) {
+      list.innerHTML = envCheckItems.map(x =>
+        `<div class="env-check-row"><span class="ecr-ico">${x.ok ? '✅' : '❎'}</span>` +
+        `<span><span class="ecr-name">${escHtml(x.name)}</span>：<span class="ecr-detail">${escHtml(x.detail)}${x.fixable && !x.ok ? '（可自动补齐）' : ''}</span></span></div>`
+      ).join('');
+    }
+    // 可补齐的缺失项才需要「一键补齐」；引擎/显卡等 fixable=false 的项不阻塞进主界面
+    const fixableMissing = envCheckItems.filter(x => x.fixable && !x.ok);
+    envRenderCheckResult(fixableMissing.length);
+  } catch (e) {
+    if (status) { status.className = 'env-check-status missing'; status.textContent = '检测失败：' + e.message; }
+  }
   await envRefreshEngineCard();
+}
+
+/* 按缺失数量渲染面板状态文案与按钮
+   missing=0 → 环境完整：直接给「进入主界面」按钮（引擎识别触发时自动弹恭喜窗）
+   missing>0 → 使用前还需补全缺失依赖，给「一键补齐缺失依赖」按钮 */
+function envRenderCheckResult(missingCount) {
+  const status = document.getElementById('envCheckStatus');
+  const actions = document.getElementById('envCheckActions');
+  if (missingCount > 0) {
+    if (status) {
+      status.className = 'env-check-status missing';
+      status.textContent = `⚠ 环境检测完成：还有 ${missingCount} 项依赖未就绪。使用前还需补全缺失依赖程序，点击下方「一键补齐缺失依赖」自动安装。`;
+    }
+    if (actions) actions.innerHTML =
+      '<button class="btn btn-sm" onclick="closeEnvCheckModal()">稍后再说</button>' +
+      '<button class="btn btn-primary btn-sm" onclick="envRepairFromCheck()">🔧 一键补齐缺失依赖</button>';
+  } else {
+    if (status) {
+      status.className = 'env-check-status complete';
+      status.textContent = '✅ 环境检测完成：环境完整，所有依赖已就绪，可以直接开始使用。';
+    }
+    if (actions) actions.innerHTML =
+      '<button class="btn btn-sm" onclick="closeEnvCheckModal()">关闭</button>' +
+      '<button class="btn btn-primary btn-sm" onclick="envEnterFromCheck()">✅ 进入主界面</button>';
+    // 引擎识别触发的场景：环境已完整 → 直接弹恭喜窗进主界面
+    if (envCheckFromEngine) setTimeout(() => envEnterFromCheck(), 350);
+  }
+}
+
+/* 面板里点「进入主界面」：走恭喜窗（确认后关掉环境管理回主 UI） */
+function envEnterFromCheck() {
+  envShowSuccessModal({ version: (envInfo?.engine_version || '') });
+}
+
+/* 面板里点「一键补齐缺失依赖」：关闭面板 → 后台补齐 → 日志刷进度 → 成功后回面板显示完整并弹恭喜窗 */
+async function envRepairFromCheck() {
+  envRepairAfterCheck = true;
+  closeEnvCheckModal();
+  await envRunRepair();
 }
 
 function envShowEngineDownloads() {
@@ -10920,12 +11345,12 @@ async function envRefreshEngineCard() {
         : `<span style="color:var(--green);font-weight:700;">✓ ${escHtml(info.exe)}</span>`;
       const sm75Now = !!(info.engine_profile && info.engine_profile.sm75);
       const cudaTip = sm75Now
-        ? '当前为 sm75 兼容引擎（基于 tela v0.4.27），适用于 RTX 20 系显卡。'
+        ? '当前为 sm75 兼容引擎（基于 tela v0.4.27），适用于 RTX 20 系显卡；官方 0.5.20 源码支持 sm_75 但预编译包未编入该内核。'
         : info.cuda_variant === 'cu128'
-          ? '当前为 CUDA 12.8 构建，驱动 R570+ 可用，适用于 RTX 30/40/50 系。'
+          ? '当前为 CUDA 12.8 构建，驱动 R570+ 可用，适用于 RTX 30/40/50 系（不含 20 系：官方包未编 sm_75 内核）。'
           : info.cuda_variant === 'cu134'
-            ? '当前为 CUDA 13.4 构建，需驱动 R580+，适用于 RTX 30/40/50 系。'
-            : '引擎版本信息未知。20 系显卡选用 sm75 兼容引擎；30~50 系按驱动选 CUDA 13.4（R580+）或 CUDA 12.8（R570+）。';
+            ? '当前为 CUDA 13.4 构建，需驱动 R580+，适用于 RTX 30/40/50 系（不含 20 系：官方包未编 sm_75 内核）。'
+            : '引擎版本信息未知。20 系显卡需用 sm75 兼容引擎（官方包未编 sm_75 内核）；30~50 系按驱动选 CUDA 13.4（R580+）或 CUDA 12.8（R570+）。';
       const gpuTip = cudaTip;
       box.innerHTML = `<div>引擎版本：<b>${v}</b>${info.custom ? ' <span class="sub">（手动指定）</span>' : ''}</div>` +
         `<div>路径：${disk}</div><div class="sub" style="line-height:1.6;">${gpuTip}</div>`;
@@ -10942,7 +11367,7 @@ async function envRefreshEngineCard() {
       const list = info.candidates || [];
       cand.innerHTML = list.length
         ? '项目内检测到引擎：' + list.map(c => `<button class="btn btn-sm" onclick="envPickTelaPath(${JSON.stringify(c.path).replace(/"/g, '&quot;')})">${escHtml(c.version || '?')} · ${escHtml(c.path)}</button>`).join(' ')
-        : '项目内未检测到其他引擎，可通过「浏览 tela.exe」手动指定。';
+        : '项目内未检测到其他引擎，可通过「浏览 tela.exe」手动指定（支持嵌套目录，路径请勿含中文）。';
     }
   } catch (e) { toast(e.message); }
 }
@@ -10961,6 +11386,11 @@ async function envApplyTelaPath() {
     toast('引擎路径已锁定');
     await envRefreshEngineCard();
     await loadStatus();
+    // 识别成功 → 弹环境检测面板：有缺失提示补齐，齐全则进主界面
+    try {
+      const info = await apiJson('/api/env/engine/info');
+      if (info && !info.missing && info.version) envCheckAfterEngine();
+    } catch {}
   } catch (e) { toast(e.message); }
 }
 
@@ -10972,6 +11402,27 @@ async function envResetTelaPath() {
     toast('已恢复项目内默认引擎');
     await envRefreshEngineCard();
     await loadStatus();
+  } catch (e) { toast(e.message); }
+}
+
+/* 手动装好引擎后刷新版本：后端重新扫描项目内 tela.exe 并清 doctor 缓存，免浏览选择。
+   不做额外引导；实际使用仍建议点「浏览 tela.exe」以兼容嵌套目录（路径勿含中文）。 */
+async function envRescanEngine() {
+  try {
+    const info = await apiJson('/api/env/engine/rescan', { method: 'POST' });
+    const input = document.getElementById('envTelaExeInput');
+    if (input && !input.value.trim() && info.exe) input.value = info.exe;
+    await envRefreshEngineCard();
+    toast(info.missing ? '仍未识别到引擎，请确认已解压 tela.exe（可点浏览选择）' : `已识别引擎 v${info.version || '?'}（路径请避开中文目录）`);
+    if (!info.missing && info.version) envCheckAfterEngine();
+  } catch (e) { toast(e.message); }
+}
+
+/* 打开引擎手动安装目录（engines/），目录内附《引擎安装说明.txt》。 */
+async function envOpenInstallDir(variant) {
+  try {
+    const r = await apiJson('/api/env/open-install-dir', { method: 'POST', body: JSON.stringify({ variant: variant || 'cu134' }) });
+    toast('已打开引擎安装目录：' + (r.install_dir || ''));
   } catch (e) { toast(e.message); }
 }
 
@@ -11005,11 +11456,10 @@ async function envEngineDownload(variant, useProxy = false) {
   try {
     await apiJson('/api/env/engine/download/start', { method: 'POST', body: JSON.stringify({ variant, use_proxy: !!useProxy }) });
     envEngCursor = 0;
-    // 两处停止按钮同时显示（引擎卡片区 + 日志框头部）。
-    ['envEngineDlStop', 'envLogStopDl'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
-    const src = useProxy ? '（gh-proxy 加速）' : '（官方直连）';
+    // 两处「切换源 + 停止」按钮同时显示（引擎卡片区 + 日志框头部）。
+    ['envEngineDlSwitch', 'envEngineDlStop', 'envLogSwitchDl', 'envLogStopDl'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
     const dlName = variant === 'sm75' ? 'sm75 兼容引擎' : (variant === 'cu12' ? 'CUDA 12.8' : 'CUDA 13.4');
-    envLogLine({ t: new Date().toTimeString().slice(0, 8), msg: `开始下载 ${dlName} 引擎包 ${src}，日志见右侧…` });
+    envLogLine({ t: new Date().toTimeString().slice(0, 8), msg: `开始下载 ${dlName} 引擎包，将并行测速 5 个源并选最快…` });
     if (envEngTimer) clearInterval(envEngTimer);
     envEngTimer = setInterval(envPollEngineDl, 600);
     envPollEngineDl();
@@ -11023,14 +11473,43 @@ async function envEngineDownloadStop() {
   } catch (e) { toast(e.message); }
 }
 
+async function envEngineDownloadSwitch() {
+  try {
+    await apiJson('/api/env/engine/download/switch', { method: 'POST' });
+    toast('正在中断当前源，切换到下一个测速源…');
+  } catch (e) { toast(e.message); }
+}
+
+function envRenderEngineDlProgress(s) {
+  const wrap = document.getElementById('envDlProgressWrap');
+  const bar = document.getElementById('envDlProgressBar');
+  const txt = document.getElementById('envDlProgressTxt');
+  if (!wrap) return;
+  const active = !!s.running;
+  wrap.hidden = !active;
+  if (!active) return;
+  const mb = n => (Number(n) || 0) / 1024 / 1024;
+  const pct = Math.min(100, Number(s.percent) || 0);
+  if (bar) bar.style.width = `${pct}%`;
+  const threads = Math.max(1, Number(s.threads) || 1);
+  const srcTip = Number(s.source_total) > 0 ? ` · 源${s.source_index}/${s.source_total}` : '';
+  if (txt) {
+    txt.innerHTML = `<span class="p1">${esc(s.current_file || 'Tela 引擎包')}</span>` +
+      `<span class="p2">${esc(s.phase || '下载中')}${srcTip} · ${Number(s.total_bytes) > 0
+        ? `${mb(s.done_bytes).toFixed(0)} / ${mb(s.total_bytes).toFixed(0)} MB · ${pct.toFixed(1)}%`
+        : `${mb(s.done_bytes).toFixed(0)} MB · 总大小未知`} · ${mb(s.speed).toFixed(1)} MB/s · ${threads} 线程</span>`;
+  }
+}
+
 async function envPollEngineDl() {
   try {
     const s = await apiJson('/api/env/engine/download/status?since=' + envEngCursor);
     envEngCursor = s.log_cursor || 0;
     (s.logs || []).forEach(envLogLine);
+    envRenderEngineDlProgress(s);
     if (!s.running && s.done_status && s.done_status !== 'idle') {
       if (envEngTimer) { clearInterval(envEngTimer); envEngTimer = null; }
-      ['envEngineDlStop', 'envLogStopDl'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
+      ['envEngineDlSwitch', 'envEngineDlStop', 'envLogSwitchDl', 'envLogStopDl'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
       envRefreshEngineCard();
     }
   } catch (e) { /* keep polling */ }
@@ -11064,6 +11543,28 @@ async function envPollRepair() {
     if (!s.running && s.done_status && s.done_status !== 'idle') {
       if (envRepairTimer) { clearInterval(envRepairTimer); envRepairTimer = null; }
       document.getElementById('envRepairStop')?.classList.add('hidden');
+      if (s.done_status === 'success') {
+        // 从检测面板发起的补齐：回面板重测 → 显示「环境完整」→ 弹恭喜窗
+        if (envRepairAfterCheck) {
+          envRepairAfterCheck = false;
+          toast('依赖补齐成功，正在复检环境…');
+          envCheckFromEngine = true;
+          document.getElementById('envCheckModal')?.classList.add('open');
+          await envRunCheck();
+          envShowSuccessModal();  // 补齐成功后进主界面
+        } else {
+          toast('依赖补齐成功，环境已就绪');
+          await envRefreshEngineCard();
+        }
+      } else {
+        // 失败/停止：友好提示，可再次检测→补齐重试
+        envRepairAfterCheck = false;
+        const why = s.done_status === 'stopped' ? '已停止补齐' : '部分依赖安装失败';
+        toast(`${why}，可再次点「环境检测」→「一键补齐缺失依赖」重试`);
+        envCheckFromEngine = false;
+        document.getElementById('envCheckModal')?.classList.add('open');
+        await envRunCheck();
+      }
     }
   } catch (e) { /* keep polling */ }
 }
@@ -11098,7 +11599,11 @@ async function browseEnvPath(inputId) {
 async function browseEnvFile(inputId) {
   try {
     const res = await apiJson('/api/pick-file', { method: 'POST' });
-    if (res.path) document.getElementById(inputId).value = res.path;
+    if (res.path) {
+      document.getElementById(inputId).value = res.path;
+      // 选好 tela.exe 即自动锁定并识别（成功则弹庆祝窗）
+      if (inputId === 'envTelaExeInput') await envApplyTelaPath();
+    }
   } catch {}
 }
 
@@ -11298,16 +11803,16 @@ function stApplyCapabilityUI(caps) {
       const sm75 = !!(caps?.sm75 || (caps?.profile && caps.profile.sm75));
       if (sm75) {
         hint.textContent = en
-          ? `sm75 compatible engine Tela ${ver} · 20-series only`
-          : `sm75 兼容引擎 Tela ${ver} · 用于 20 系显卡`;
+          ? `sm75 compatible engine Tela ${ver} · 20-series only (official builds lack sm_75 kernels)`
+          : `sm75 兼容引擎 Tela ${ver} · 用于 20 系显卡（官方包未编 sm_75 内核）`;
       } else {
         const srcTxt = en ? (source === 'probe' ? 'Detected engine' : 'Static fallback') : (source === 'probe' ? '已探测引擎' : '静态兜底');
         hint.textContent = `${srcTxt} Tela ${ver}`
           + (behind ? (en ? ' · version behind, upgrade to enable all parameters' : ' · 版本落后，建议升级以启用全部参数') : '');
       }
     }
-    // 每个 [data-cap] 字段：引擎不支持则隐藏；探测不到 caps 时全部显示。
-    card.querySelectorAll('[data-cap]').forEach(el => {
+    // 每个 [data-cap] 字段（含已移出高级参数卡片的控件）：引擎不支持则隐藏；探测不到 caps 时全部显示。
+    document.querySelectorAll('[data-cap]').forEach(el => {
       const cap = el.getAttribute('data-cap');
       el.style.display = (caps && features[cap] === false) ? 'none' : '';
     });
@@ -11361,19 +11866,49 @@ function stUpscalerSpec() {
 // 采集新版引擎参数：默认值（auto/1/空）后端会自动跳过，不注入命令。
 function stCollectCompatFields() {
   const g = id => (document.getElementById(id)?.value ?? '').toString().trim();
+  // ControlNet 调度串 strength:start:end（0.5.20）：留空用引擎默认 1.0:0.0:1.0。
+  let cnStrength = 1.0, cnStart = null, cnEnd = null;
+  const sched = g('stControlnetSchedule');
+  if (sched) {
+    const parts = sched.split(':').map(s => s.trim()).filter(Boolean);
+    const num = s => { const v = Number(s); return Number.isFinite(v) ? v : null; };
+    if (parts.length >= 1 && num(parts[0]) !== null) cnStrength = num(parts[0]);
+    if (parts.length >= 2 && num(parts[1]) !== null) cnStart = num(parts[1]);
+    if (parts.length >= 3 && num(parts[2]) !== null) cnEnd = num(parts[2]);
+  }
+  // dial：逗号分隔 name[:strength[:hold]]；hold 可为 :hold 或第四段 true。
+  const dials = g('stDials').split(/[,，]/).map(s => s.trim()).filter(Boolean).map(s => {
+    const p = s.split(':').map(x => x.trim());
+    const d = { name: p[0] };
+    if (p.length >= 2 && p[1] && Number.isFinite(Number(p[1]))) d.strength = Number(p[1]);
+    if (p.some(x => /^hold$/i.test(x))) d.hold = true;
+    return d;
+  });
   return {
     swiglu_quant: g('stSwigluQuant') || 'auto',
     preview_scale: Number(g('stPreviewScale') || 1) || 1,
-    ram_budget: g('stRamBudget'),
-    spill_dir: g('stSpillDir'),
+    ram_budget: cfgRamPayloadValue(),
     plato_key: g('stPlatoKey'),
-    upscaler: stUpscalerSpec()
+    upscaler: stUpscalerSpec(),
+    // tela 0.5.20（ref_size_mode / ref_prompt_only 已移除：与素材区像素缩放重复，由素材区统一控制）
+    spark_reblock_reuse: g('stSparkReblock') || 'auto',
+    dials: dials,
+    controlnet: g('stControlnet'),
+    control_image: g('stControlImage'),
+    controlnet_strength: cnStrength,
+    controlnet_start: cnStart,
+    controlnet_end: cnEnd
   };
 }
 
 function stPickPlatoKey() {
   if (typeof pickFile !== 'function') return;
   pickFile('platoKey');
+}
+
+function stPickControlImage() {
+  if (typeof pickFile !== 'function') return;
+  pickFile('controlImage');
 }
 
 function stOnSampling() {
@@ -12284,7 +12819,7 @@ function stMediaCellHtml(m, i) {
   const thumb = m.media_type === 'audio'
     ? `<div class="st-audio-art">${ST_AUDIO_WAVE}</div>`
     : `<img src="${esc(stThumbUrl(m))}" alt="" />`;
-  return `<div class="st-media-item" data-mi="${i}" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="点击加入素材库">${thumb}<span class="st-media-typ">${esc(m.name.slice(0,8))}</span><button type="button" class="st-media-x" data-tip="从媒体库移除并删除缓存文件" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
+  return `<div class="st-media-item" data-mi="${i}" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="点击加入素材库">${thumb}<span class="st-media-typ">${esc(m.name || '')}</span><button type="button" class="st-media-x" data-tip="从媒体库移除并删除缓存文件" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
 }
 function stRenderMedia() {
   const box = document.getElementById('stMediaStrip');
@@ -12372,7 +12907,7 @@ function stRenderMediaFloat() {
   const grid = document.getElementById(gridId);
   grid.innerHTML = stMedia.length ? stMedia.map((m, i) => {
     const thumb = m.media_type === 'audio' ? `<div class="st-audio-art">${ST_AUDIO_WAVE}</div>` : `<img src="${esc(stThumbUrl(m))}" alt="" />`;
-    return `<div class="st-media-item${used.has(m.path) ? ' used' : ''}" data-mi="${i}" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="加入素材库">${thumb}<span class="st-media-typ">${esc(m.name.slice(0,8))}</span><button type="button" class="st-media-x" data-tip="移除" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
+    return `<div class="st-media-item${used.has(m.path) ? ' used' : ''}" data-mi="${i}" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="加入素材库">${thumb}<span class="st-media-typ">${esc(m.name || '')}</span><button type="button" class="st-media-x" data-tip="移除" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
   }).join('') : '<div class="st-hint" style="grid-column:1/-1;">还没有媒体，先导入图片/视频/音频</div>';
 }
 async function stRemoveMedia(i) {
@@ -12386,6 +12921,11 @@ async function stRemoveMedia(i) {
     }
     for (const kind of ['image', 'video', 'audio']) {
       stSlots[kind] = stSlots[kind].filter(x => !removed.has(x.path));
+    }
+    // 预处理图是独立缓存文件，原素材移除时后端会连带删除；这里同步清掉生图页的引用。
+    if (Array.isArray(state.image?.refs)) {
+      state.image.refs = state.image.refs.filter(x => !removed.has(x.path));
+      stRenderImgRefs?.();
     }
     stRenderMedia();
     stRenderMediaFloat?.();
@@ -12427,10 +12967,27 @@ function stPreviewMedia(el, i, show) {
     d.style.pointerEvents = 'auto';
     d.innerHTML = `<div class="st-float-audio"><div class="wave">${ST_AUDIO_WAVE}</div><audio controls preload="metadata" src="${esc(m.url)}"></audio><div class="cap">${esc(m.name)}</div></div>`;
   } else if (m.media_type === 'video') {
-    // 视频：悬停立即静音播放。
-    d.innerHTML = `<video src="${esc(m.url)}" controls autoplay muted style="${inner}"></video>`;
+    // 视频：左上叠加文件名与真实分辨率（元数据就绪后回填）。
+    d.innerHTML = `<div class="st-float-cap"><span class="nm">${esc(m.name || '')}</span><span class="res">—</span></div>`
+      + `<video src="${esc(m.url)}" controls autoplay muted style="${inner}"></video>`;
+    const v = d.querySelector('video');
+    const fill = () => {
+      if (!v?.videoWidth) return;
+      const r = d.querySelector('.st-float-cap .res');
+      if (r) r.textContent = `${v.videoWidth}×${v.videoHeight}`;
+    };
+    if (v?.readyState >= 1) fill(); else v?.addEventListener('loadedmetadata', fill, { once: true });
   } else {
-    d.innerHTML = `<img src="${esc(m.url)}" style="${inner}" />`;
+    // 图片：左上叠加文件名与真实分辨率（图片解码后回填）。
+    d.innerHTML = `<div class="st-float-cap"><span class="nm">${esc(m.name || '')}</span><span class="res">—</span></div>`
+      + `<img src="${esc(m.url)}" style="${inner}" />`;
+    const im = d.querySelector('img');
+    const fill = () => {
+      if (!im?.naturalWidth) return;
+      const r = d.querySelector('.st-float-cap .res');
+      if (r) r.textContent = `${im.naturalWidth}×${im.naturalHeight}`;
+    };
+    if (im?.complete && im.naturalWidth) fill(); else im?.addEventListener('load', fill, { once: true });
   }
   document.body.appendChild(d);
   d.addEventListener('mouseenter', () => { clearTimeout(_stPreviewHideTimer); _stPreviewHideTimer = null; });
@@ -12482,6 +13039,8 @@ async function stAddMediaToSlot(i) {
     try {
       const blob = await stPrepImageBlob(m, s);
       const fd = new FormData();
+      fd.append('scope', 'prep');
+      fd.append('src', m.path || '');
       fd.append('file', blob, (m.name || 'ref').replace(/\.[^.]+$/, '') + '_prep.png');
       const resp = await fetch('/api/upload', { method: 'POST', body: fd });
       const res = await resp.json();
@@ -14871,7 +15430,7 @@ const ST_TIPS = {
   'stTau': 'Spark Tau：稀疏注意力阈值，留空用推荐值',
   'stWarm': 'Spark Warmup：前几步用稠密注意力稳定画面，留空用推荐值',
   'stMinRows': 'Spark Min Rows：触发稀疏的最小行数，留空用推荐值',
-  'stRefCache': 'DnA 参考缓存：多参考图时加速，auto 在参考占比高时自动开启',
+  'stRefCache': 'DnA 参考缓存（缓存参考 token 的 KV）：参考占比≥35% 时自动开启，无参考图不会触发；强制开启只在多参考场景有收益',
   // canvas
   'stAspect': '画面比例：16:9 横屏、9:16 竖屏等，决定成片宽高比',
   'stMp': '分辨率档位：数值越大越清晰越吃显存；末项“自定义”可手填宽高',
@@ -14919,7 +15478,7 @@ const ST_OPTION_TIPS = {
     'off': '关闭，使用稠密注意力，最稳但慢'
   },
   'stRefCache': {
-    'off': '关闭 DnA 参考缓存', 'auto': '参考图占比高时自动开启', 'dna': '强制开启 DnA 参考缓存'
+    'off': '关闭 DnA 参考缓存', 'auto': '参考占比≥35% 时自动开启（默认）', 'dna': '强制开启 DnA 参考缓存（多参考图才划算）'
   },
   'stDitQuant': {
     'auto': '跟随模型默认精度', 'int8': '8 位量化，8GB 显存推荐，质量损失小',
@@ -15259,6 +15818,7 @@ function stInit() {
   stOnSteps();
   stRenderSide();
   if (typeof stOnUpscalerChange === 'function') stOnUpscalerChange();
+  bindPolicyCustomMarkers();
   // 异步探测引擎能力并按真实支持项渲染采样器/新版参数控件（不阻塞初始化）。
   stLoadEngineCapabilities();
 }

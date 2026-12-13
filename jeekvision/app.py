@@ -32,7 +32,7 @@ from urllib.parse import quote, urlparse
 import uuid
 import webbrowser
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -81,8 +81,9 @@ from jeekvision.updater import (
 )
 
 APP_VERSION = "0.0.1"
+# 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随 0.5.20 新功能上调。
 RECOMMENDED_TELA_VERSION = "0.5.19"
-BEST_TELA_VERSION = "0.5.19"
+BEST_TELA_VERSION = "0.5.20"
 # 引擎约 600MB，默认引导手动下载；gh-proxy 为国内加速镜像。
 TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
 # 官方每个版本同时发布 cu134 / cu128 两个构建，两版功能同版本、只差 CUDA 运行库：
@@ -96,6 +97,13 @@ TELA_SM75_ZIP = ("https://github.com/wawo-123/tela-rtx20xx-sm75/releases/latest/
                  "tela-v0.4.27-rtx20xx-sm75-win64-cuda12.8.zip")
 TELA_SM75_PROXY_ZIP = "https://gh-proxy.com/" + TELA_SM75_ZIP
 TELA_SM75_REPO = "https://github.com/wawo-123/tela-rtx20xx-sm75"
+# 国内 GitHub 加速镜像前缀（2026 实测可用）。下载前并行测速选最快，慢源自动切换。
+GH_PROXY_PREFIXES = (
+    "https://ghfast.top/",
+    "https://gh-proxy.com/",
+    "https://ghproxy.net/",
+    "https://ghproxy.homeboyc.cn/",
+)
 _UVICORN_SERVER: Any = None
 _EXIT_CODE_OVERRIDE: int = 0
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -205,6 +213,15 @@ if os.name == "nt":
 _prepend_path(
     WORKSPACE_DIR / "tela" / "runtime" / "ffmpeg",
     BIN_DIR,
+)
+# pip 镜像兜底列表（对应 env_fix.PIP_MIRRORS）：国内多源轮询，最后回官方 PyPI。
+PIP_MIRRORS: tuple[tuple[str, list[str]], ...] = (
+    ("清华镜像", ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple"]),
+    ("阿里云镜像", ["-i", "https://mirrors.aliyun.com/pypi/simple/"]),
+    ("华为云镜像", ["-i", "https://repo.huaweicloud.com/repository/pypi/simple/"]),
+    ("中科大镜像", ["-i", "https://pypi.mirrors.ustc.edu.cn/simple/"]),
+    ("豆瓣镜像", ["-i", "https://pypi.doubanio.com/simple/"]),
+    ("官方源", []),
 )
 CONFIG_FILE = ROOT_DIR / "jeekvision_config.json"
 RECIPES_FILE = ROOT_DIR / "jeekvision_recipes.json"
@@ -428,6 +445,9 @@ def load_config() -> dict[str, Any]:
         "vram_policy": "auto",  # auto | quality | speed | low_vram
         "vram_budget_mode": "recommended",  # recommended | low | high | custom
         "vram_budget_custom_gb": 0.0,
+        "ram_budget_auto": True,       # 主机内存上限：自动交给引擎决定
+        "ram_budget_custom_gb": 0.0,   # 手动上限（GB），auto 关闭时生效
+        "spill_dir": "",               # 内存溢出磁盘目录（--spill-dir）：留空交给引擎默认
         "text_int4": False,
         "llm_api_base": "",
         "llm_api_key": "",
@@ -1233,6 +1253,12 @@ _STATIC_CAPABILITIES: dict[str, Any] = {
         "lora_fold": True,
         "lora_branch": True,
         "lora_ref": True,
+        # 0.5.20 新增能力（BEST 对齐；老引擎经探测/版本判定后关闭）。
+        "controlnet": True,
+        "dial": True,
+        "spark_reblock_reuse": True,
+        "prompt_ref": True,
+        "ref_match_max": True,
     },
 }
 
@@ -1250,6 +1276,11 @@ _CAP_FLAG_TOKENS: dict[str, str] = {
     "audio_slice": ":<start>-<end>",
     "ref_window": ":w<range>",
     "canvas_latent": "--canvas",
+    "controlnet": "--controlnet",
+    "dial": "--dial",
+    "spark_reblock_reuse": "--spark-reblock-reuse",
+    "prompt_ref": ":prompt keeps a ref",
+    "ref_match_max": ":match",
 }
 
 
@@ -1558,10 +1589,14 @@ def _image_size_from_header(fp: Path) -> tuple[int, int]:
 
 
 def _resolve_ref_size(raw: Any, default: str) -> str:
-    """解析参考图 size 后缀：none=不缩放（裸路径）；auto/空沿用 default；否则规范化为 '<n>mp'（0.2~8mp 限幅）。"""
+    """解析参考图 size 后缀：none=不缩放（裸路径）；auto/空沿用 default；否则规范化为 '<n>mp'（0.2~8mp 限幅）。
+    tela 0.5.20 新增 match/max：match 按生成像素面积缩放（等同 auto 默认行为），
+    max 将短边封顶 2048 且不放大；两者仅对图片参考生效。"""
     s = str(raw or "").strip().lower()
     if not s or s in ("auto", "default", "自动", "默认"):
         return default
+    if s in ("match", "max"):
+        return s
     if s in ("none", "off", "raw", "original", "不缩放", "原图"):
         return "none"
     m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*(?:mp)?", s)
@@ -1576,12 +1611,28 @@ def _resolve_ref_size(raw: Any, default: str) -> str:
     return f"{v:g}mp"
 
 
-def _ref_spec(path: str, size: str) -> str:
-    """生成 --ref 参数值：size=none 时下发裸路径（原图全尺寸），否则加 :<n>mp 后缀。"""
+def _ref_spec(path: str, size: str, prompt_only: bool = False) -> str:
+    """生成 --ref 参数值：size=none 时下发裸路径（原图全尺寸），否则加 :<n>mp / :match / :max 后缀。
+    tela 0.5.20 的 :prompt 把该参考只送提示词编码器、跳过 VAE 与 DiT 参考行。"""
     s = str(size or "").strip().lower()
-    if s in ("none", "off", "raw", "original", "不缩放", "原图"):
-        return path
-    return f"{path}:{size}"
+    spec = path if s in ("none", "off", "raw", "original", "不缩放", "原图") else f"{path}:{size}"
+    if prompt_only:
+        spec += ":prompt"
+    return spec
+
+
+def _ref_size_cap(req: Any, default: str) -> str:
+    """统一解析 ref size：0.5.20 的 ref_size_mode=match|max 覆盖 n mp 数值（仅图片）。"""
+    cap = _resolve_ref_size(getattr(req, "ref_size", "auto"), default)
+    mode = str(getattr(req, "ref_size_mode", "auto") or "auto").strip().lower()
+    if mode in ("match", "max") and engine_supports("ref_match_max"):
+        return mode
+    return cap
+
+
+def _ref_prompt_only(req: Any) -> bool:
+    """0.5.20 :prompt 仅提示词引用；需引擎支持 prompt_ref，老引擎忽略。"""
+    return bool(getattr(req, "ref_prompt_only", False)) and engine_supports("prompt_ref")
 
 
 def _mp_cap_for_repeat(value: str, raw: Any = None) -> str:
@@ -2798,18 +2849,24 @@ def resolve_chain_upscaler_spec(
     models_dir = str((cfg or {}).get("models_dir", "") or "")
     scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=int((doc or {}).get("gpu_cc") or 0))
     ups = scan.get("available_upscalers") or []
+    # x4 别名（tela 0.5.20）：relayvsr-x4 / relayvsr:x4 / -x4 都要匹配 ×4 底座。
+    relay_x4 = is_relay and ("x4" in low or "4x" in low)
     want_var = "7b" if "7b" in low else ("3b" if "3b" in low else "")
     matched: dict[str, Any] | None = None
     for u in ups:
         ufam = str(u.get("family") or "").lower()
         uvar = str(u.get("variant") or "").lower()
         if is_relay and ufam == "relayvsr":
+            if relay_x4 and uvar != "x4":
+                continue
+            if not relay_x4 and uvar == "x4":
+                continue
             matched = u
             break
         if is_seed and ufam == "seedvr2" and (not want_var or uvar == want_var):
             matched = u
             break
-    fam_label = "RelayVSR ×2" if is_relay else (
+    fam_label = ("RelayVSR ×4" if relay_x4 else "RelayVSR ×2") if is_relay else (
         "SeedVR2 7B" if want_var == "7b" else ("SeedVR2 3B" if want_var == "3b" else "SeedVR2")
     )
     if not matched:
@@ -2860,7 +2917,10 @@ def append_compat_engine_flags(
         cmd += ["--ram-budget", rb]
     elif rb == "auto" and engine_supports("ram_budget"):
         cmd += ["--ram-budget", "auto"]
-    spill = str(getattr(req, "spill_dir", "") or "").strip()
+    # spill 目录取全局配置优先（设置面板持久化），payload 值仅作旧请求兜底。
+    spill = str((cfg or {}).get("spill_dir", "") or "").strip()
+    if not spill:
+        spill = str(getattr(req, "spill_dir", "") or "").strip()
     if spill and not path_has_unsafe_chars(spill) and engine_supports("spill_dir"):
         cmd += ["--spill-dir", spill]
 
@@ -2888,6 +2948,66 @@ def append_compat_engine_flags(
                 if cmd[i] == "--audio" and Path(cmd[i + 1]).is_file():
                     cmd[i + 1] = f"{cmd[i + 1]}:{sl}"
                     break
+
+    # ===== tela 0.5.20 新增能力 =====
+    # Spark 注意力重分块复用：显式 on/off 才注入，auto 跟随引擎默认。
+    srr = str(getattr(req, "spark_reblock_reuse", "auto") or "auto").strip().lower()
+    if srr in ("on", "off") and engine_supports("spark_reblock_reuse"):
+        cmd += ["--spark-reblock-reuse", srr]
+
+    # Steering vectors（dial）：training-free 引导向量，可重复，需模型 supports_dials。
+    # 值为 none/空 不注入；文件不存在时用裸名（引擎在 dials/ 与 loras/dials/ 搜索）。
+    dials = getattr(req, "dials", None)
+    if dials and engine_supports("dial"):
+        for d in dials[:4] if isinstance(dials, list) else []:
+            if not isinstance(d, dict):
+                continue
+            nm = str(d.get("name", "") or "").strip()
+            if not nm or nm.lower() in ("none", "off"):
+                continue
+            st = d.get("strength", None)
+            hold = bool(d.get("hold", False))
+            spec = nm
+            if st is not None:
+                try:
+                    spec += f":{float(st):.2f}"
+                except (TypeError, ValueError):
+                    pass
+                if hold:
+                    spec += ":hold"
+            elif hold:
+                spec += ":1.00:hold"
+            cmd += ["--dial", spec]
+
+    # ControlNet（0.5.20）：需 --control 引导媒体；引擎对 canvas/mask/facefix/窗口等
+    # 组合会 upfront 拒绝，这里按已知不兼容项记 conflict 并跳过，避免下发必失败的命令。
+    cn = str(getattr(req, "controlnet", "") or "").strip()
+    ctrl = str(getattr(req, "control_image", "") or "").strip()
+    if cn and cn.lower() not in ("off", "none") and engine_supports("controlnet"):
+        blocker = None
+        if not ctrl or not Path(ctrl).is_file():
+            blocker = "ControlNet 需要有效的 --control 引导图/视频（深度、姿态或 Canny）。"
+        elif str(getattr(req, "canvas", "") or "").strip():
+            blocker = "ControlNet 不支持与画布/局部重绘（--canvas）同时使用。"
+        elif str(getattr(req, "mask", "") or "").strip():
+            blocker = "ControlNet 不支持与遮罩（--mask）同时使用。"
+        elif bool(getattr(req, "facefix", False)):
+            blocker = "ControlNet 不支持 facefix。"
+        if blocker:
+            if conflicts is not None:
+                conflicts.append({"field": "controlnet", "severity": "error", "hard": True, "message": blocker})
+        else:
+            spec = cn
+            try:
+                cst = float(getattr(req, "controlnet_strength", 1.0) or 1.0)
+                spec += f":{cst:.2f}"
+                cstart = getattr(req, "controlnet_start", None)
+                cend = getattr(req, "controlnet_end", None)
+                if cstart is not None or cend is not None:
+                    spec += f":{float(cstart or 0.0):.2f}:{float(cend if cend is not None else 1.0):.2f}"
+            except (TypeError, ValueError):
+                pass
+            cmd += ["--controlnet", spec, "--control", ctrl]
     return cmd
 
 
@@ -4586,16 +4706,17 @@ def compile_video_plan(
             cmd += ["--last-frame", req.last_frame.strip()]
     elif submode == "multiref":
         ordered = img_refs + vid_refs + aud_refs
-        mp_cap = _resolve_ref_size(getattr(req, "ref_size", "auto"), "0.92mp" if len(img_refs) <= 2 else "0.5mp")
+        mp_cap = _ref_size_cap(req, "0.92mp" if len(img_refs) <= 2 else "0.5mp")
+        po = _ref_prompt_only(req)
         for it in ordered:
             if _is_video_path(it) or _is_audio_path(it):
                 cmd += ["--ref", it]
             else:
-                cmd += ["--ref", _ref_spec(it, mp_cap)]
+                cmd += ["--ref", _ref_spec(it, mp_cap, po)]
     else:
         if img_refs:
-            mp_cap = _resolve_ref_size(getattr(req, "ref_size", "auto"), "0.92mp")
-            cmd += ["--ref", _ref_spec(img_refs[0], mp_cap)]
+            mp_cap = _ref_size_cap(req, "0.92mp")
+            cmd += ["--ref", _ref_spec(img_refs[0], mp_cap, _ref_prompt_only(req))]
 
     if submode != "fl2va":
         if getattr(req, "refmods", None):
@@ -5042,7 +5163,7 @@ def compile_swap_plan(
     if req.ref_mask and req.ref_mask.strip():
         cmd += ["--ref-mask", req.ref_mask.strip()]
 
-    img_cap = _resolve_ref_size(getattr(req, "ref_size", "auto"), "0.92mp" if not extra_imgs else "0.6mp")
+    img_cap = _ref_size_cap(req, "0.92mp" if not extra_imgs else "0.6mp")
     role_ref = req.role_image.strip() or "<role_image>"
     out_mp = round((tw * th) / 1_000_000.0, 2)
     guide_mp = _resolve_guide_mp(
@@ -5061,10 +5182,10 @@ def compile_swap_plan(
         for ep in extra_imgs:
             cmd += ["--ref", ep]
     else:
-        cmd += ["--ref", _ref_spec(role_ref, img_cap)]
-        extra_cap = _resolve_ref_size(getattr(req, "ref_size", "auto"), "0.5mp")
+        cmd += ["--ref", _ref_spec(role_ref, img_cap, _ref_prompt_only(req))]
+        extra_cap = _ref_size_cap(req, "0.5mp")
         for ep in extra_imgs:
-            cmd += ["--ref", _ref_spec(ep, extra_cap)]
+            cmd += ["--ref", _ref_spec(ep, extra_cap, _ref_prompt_only(req))]
         cmd += ["--ref", guide_ref_spec]
 
     if not is_remake:
@@ -5295,9 +5416,10 @@ def compile_image_plan(
     if float(req.cfg or 1.0) > 1.0 and neg_prompt_arg:
         cmd += ["--prompt-neg", neg_prompt_arg]
     if refs:
-        mp_cap = _resolve_ref_size(getattr(req, "ref_size", "auto"), "0.92mp" if len(refs) <= 2 else "0.5mp")
+        mp_cap = _ref_size_cap(req, "0.92mp" if len(refs) <= 2 else "0.5mp")
+        po = _ref_prompt_only(req)
         for rp in refs:
-            cmd += ["--ref", _ref_spec(rp, mp_cap)]
+            cmd += ["--ref", _ref_spec(rp, mp_cap, po)]
 
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
@@ -5866,6 +5988,9 @@ class SettingsReq(BaseModel):
     vram_policy: str | None = None
     vram_budget_mode: str | None = None  # recommended | low | high | custom
     vram_budget_custom_gb: float | None = None
+    ram_budget_auto: bool | None = None
+    ram_budget_custom_gb: float | None = None
+    spill_dir: str | None = None
     text_int4: bool | None = None
     user_ui_mode: str | None = None
     llm_api_base: str | None = None
@@ -5983,7 +6108,20 @@ class PromptItemReq(BaseModel):
     source: str = ""  # ai | "" (manual)
 
 
-class ImageGenReq(BaseModel):
+class Tela520Fields(BaseModel):
+    """tela 0.5.20 新增参数，供 generate 请求共用（图片/视频/换装）。"""
+    spark_reblock_reuse: str = "auto"  # auto | on | off — Spark 重分块复用开关
+    dials: list[dict[str, Any]] = []  # steering vectors: [{name, strength?, hold?}]
+    controlnet: str = ""  # ControlNet 模型名/路径（需 control_image）
+    controlnet_strength: float = 1.0
+    controlnet_start: float | None = None
+    controlnet_end: float | None = None
+    control_image: str = ""  # --control 引导图/视频（深度/姿态/Canny）
+    ref_prompt_only: bool = False  # --ref :prompt 仅提示词引用（跳过 VAE）
+    ref_size_mode: str = "auto"  # auto | match | max（0.5.20 参考图尺寸模式）
+
+
+class ImageGenReq(Tela520Fields):
     checkpoint: str = "auto"
     lora: str = "none"
     lora_strength: float = 1.0
@@ -6021,7 +6159,7 @@ class ImageGenReq(BaseModel):
     expert_override: bool = False
 
 
-class VideoGenReq(BaseModel):
+class VideoGenReq(Tela520Fields):
     checkpoint: str = "auto"
     lora: str = "auto"
     lora_strength: float = 1.0
@@ -6091,7 +6229,7 @@ class VideoGenReq(BaseModel):
     expert_override: bool = False
 
 
-class SwapGenReq(BaseModel):
+class SwapGenReq(Tela520Fields):
     swap_engine: str = "ref2va"  # ref2va | viggle_swap | viggle_edit
     checkpoint: str = "auto"
     lora: str = "auto"
@@ -6726,16 +6864,13 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
     py_exe = str(cfg.get("python_path") or sys.executable)
 
     def _download_ffmpeg() -> bool:
-        ok = True
-        if not find_tool("ffmpeg"):
-            ok = _download_file_stream(
-                "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/ffmpeg.exe",
-                BIN_DIR / "ffmpeg.exe", "ffmpeg.exe") and ok
+        # 已存在但缺 libx264 的 ffmpeg 必须替换，否则 tela 封装时报 Unknown encoder。
+        need_ffmpeg = not find_tool("ffmpeg") or not ffmpeg_has_libx264(find_tool("ffmpeg"))
+        ok = _download_with_fallback("ffmpeg", force=need_ffmpeg)
         if not find_tool("ffprobe"):
-            ok = _download_file_stream(
-                "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/ffprobe.exe",
-                BIN_DIR / "ffprobe.exe", "ffprobe.exe") and ok
-        return bool(ok and find_tool("ffmpeg") and find_tool("ffprobe"))
+            ok = _download_with_fallback("ffprobe") and ok
+        return bool(ok and find_tool("ffmpeg") and ffmpeg_has_libx264(find_tool("ffmpeg"))
+                    and find_tool("ffprobe"))
 
     started = env_fix.start_repair(
         tela_exe=str(TELA_EXE), models_dir=models_dir, python_exe=py_exe,
@@ -6826,6 +6961,71 @@ def api_env_engine_info() -> dict[str, Any]:
     }
 
 
+@app.post("/api/env/engine/rescan")
+def api_env_engine_rescan() -> dict[str, Any]:
+    """手动装好引擎后重新识别：刷新doctor缓存 + 重新扫描项目内 tela.exe。
+    不清空用户手动锁定的 exe_path；仅当未锁定时用最新扫描结果。"""
+    _DOCTOR_CACHE["ts"] = 0.0
+    cfg = load_config()
+    custom = str(cfg.get("tela_exe_path") or "").strip()
+    exe = TELA_EXE
+    ver = ""
+    if exe.is_file():
+        try:
+            proc = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=30, cwd=str(exe.parent),
+                                  env=_engine_subprocess_env(exe),
+                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            m = re.search(r"(\d+\.\d+\.\d+)", (proc.stdout or "") + (proc.stderr or ""))
+            ver = m.group(1) if m else ""
+        except Exception:
+            pass
+    return {
+        "ok": True, "exe": str(exe), "custom": bool(custom),
+        "missing": not exe.is_file(), "version": ver,
+        "candidates": discover_local_tela_exes(),
+    }
+
+
+@app.post("/api/env/open-install-dir")
+def api_env_open_install_dir(req: dict[str, Any] | None = None) -> dict[str, Any]:
+    """打开引擎手动安装目录 engines/，并确保目录内有《引擎安装说明.txt》。"""
+    install_dir = BIN_DIR.parent
+    install_dir.mkdir(parents=True, exist_ok=True)
+    variant = str((req or {}).get("variant") or "cu134")
+    note = install_dir / "引擎安装说明.txt"
+    if not note.exists():
+        zip_name = {
+            "cu134": "tela-windows-x86_64-cuda13.4.zip",
+            "cu12": "tela-windows-x86_64-cuda12.8.zip",
+            "sm75": "tela-v0.4.27-rtx20xx-sm75-cuda12.8.zip",
+        }.get(variant, "tela-windows-x86_64.zip")
+        body = (
+            "Tela 引擎手动安装说明\n"
+            "========================================\n\n"
+            "1. 把下载到的引擎压缩包（例如 " + zip_name + "）放到本文件夹内。\n\n"
+            "2. 在本文件夹内【直接解压】压缩包，让 bin、assets、lib、include、presets\n"
+            "   等文件夹和 tela.exe 出现在【本文件夹里】，而不是再套一层同名子文件夹。\n"
+            "   正确：engines\\bin\\tela.exe\n"
+            "   错误：engines\\tela-xxx\\bin\\tela.exe（多套了一层）\n\n"
+            "3. 嵌套文件夹也能识别：可在环境管理页点「浏览 tela.exe」手动选中引擎主程序。\n"
+            "   但目录名/路径【不能含中文、空格或特殊符号】——tela 是 C++ 程序，\n"
+            "   在中文目录下可能启动失败或读不到模型，请放在纯英文路径。\n\n"
+            "4. 装好后回到环境管理页，点引擎卡片右上角「🔄 刷新版本」自动识别，\n"
+            "   再点「🔍 环境检测」确认依赖齐全，即可开始生成。\n"
+        )
+        try:
+            note.write_text(body, encoding="utf-8-sig")
+        except OSError:
+            pass
+    if os.name == "nt":
+        try:
+            subprocess.Popen(["explorer", str(install_dir)])
+        except OSError:
+            pass
+    return {"ok": True, "install_dir": str(install_dir), "note": str(note)}
+
+
 @app.get("/api/env/engine/capabilities")
 def api_env_engine_capabilities(force: bool = False) -> dict[str, Any]:
     """返回引擎真实支持的采样器/新参数清单，前端据此渲染控件；探测失败回退静态表。"""
@@ -6853,6 +7053,14 @@ def _engine_download_urls(variant: str) -> tuple[str, str]:
     return direct, proxy
 
 
+def _engine_download_all_urls(variant: str) -> list[str]:
+    """生成全部下载源（4 个国内加速镜像 + GitHub 直连），供下载前并行测速选最快。"""
+    direct, _proxy = _engine_download_urls(variant)
+    urls = [prefix + direct for prefix in GH_PROXY_PREFIXES]
+    urls.append(direct)  # 直连兜底
+    return [effective_download_url(u) for u in urls]
+
+
 class EngineDownloadReq(BaseModel):
     variant: str = "cu134"  # cu134 | cu12 | sm75
     use_proxy: bool = False  # True=加速链优先；False=官方直连优先
@@ -6863,16 +7071,15 @@ def api_env_engine_download_start(req: EngineDownloadReq | None = None) -> dict[
     """一键下载并解压指定 CUDA 版本的引擎包到项目 engines 目录。"""
     variant = (req.variant if req and req.variant in ("cu134", "cu12", "sm75") else "cu134")
     use_proxy = bool(req and req.use_proxy)
-    direct, proxy = _engine_download_urls(variant)
-    # 优先源放首位；另一源兜底（首个源失败时自动切换）。
-    urls = [proxy, direct] if use_proxy else [direct, proxy]
+    # 传全部源，下载器会先并行测速按速度排序，慢源/失败源自动切换。
+    urls = _engine_download_all_urls(variant)
     started = engine_installer.start(
         install_dir=BIN_DIR.parent,
-        urls=[effective_download_url(u) for u in urls],
+        urls=urls,
     )
     if not started:
         raise HTTPException(status_code=409, detail="已有引擎下载任务在进行中")
-    return {"ok": True, "variant": variant, "use_proxy": use_proxy}
+    return {"ok": True, "variant": variant, "use_proxy": use_proxy, "source_count": len(urls)}
 
 
 @app.get("/api/env/engine/download-url")
@@ -6892,6 +7099,15 @@ def api_env_engine_download_status(since: int = 0) -> dict[str, Any]:
 @app.post("/api/env/engine/download/stop")
 def api_env_engine_download_stop() -> dict[str, Any]:
     engine_installer.stop()
+    return {"ok": True}
+
+
+@app.post("/api/env/engine/download/switch")
+def api_env_engine_download_switch() -> dict[str, Any]:
+    """手动切换到下一个下载源（中断当前慢源，用下一个源重新下载）。"""
+    ok = engine_installer.request_switch()
+    if not ok:
+        raise HTTPException(status_code=409, detail="当前没有进行中的引擎下载任务")
     return {"ok": True}
 
 
@@ -6978,7 +7194,7 @@ def api_model_dirs_add(req: dict[str, Any]) -> dict[str, Any]:
         if not make_if_missing:
             raise HTTPException(status_code=400, detail=f"目录不存在：{path}")
         try:
-            for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+            for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
                 (path / sub).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise HTTPException(status_code=400, detail=f"无法创建目录 {path}：{exc}") from exc
@@ -7056,7 +7272,7 @@ def api_env_apply(req: ApplyEnvReq) -> dict[str, Any]:
         models = _resolve_comfy_models_dir(str(root))
         if not models.is_dir():
             raise HTTPException(status_code=400, detail=f"找不到 ComfyUI 模型目录：{models}")
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
             (models / sub).mkdir(parents=True, exist_ok=True)
         linked = flatten_subfolders_with_hardlinks(models)
         set_persistent_env_models(str(models))
@@ -7072,7 +7288,7 @@ def api_env_apply(req: ApplyEnvReq) -> dict[str, Any]:
     elif mode in ("python", "builtin"):
         models_raw = req.models_dir.strip().strip('"') or str(DEFAULT_MODEL_DIR)
         models = Path(models_raw)
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
             models.mkdir(parents=True, exist_ok=True)
             (models / sub).mkdir(parents=True, exist_ok=True)
         set_persistent_env_models(str(models))
@@ -7107,7 +7323,7 @@ def api_setup_comfyui(req: ComfySetupReq) -> dict[str, Any]:
     if not models_dir.is_dir():
         raise HTTPException(status_code=400, detail=f"找不到目录：{models_dir}")
 
-    for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+    for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
         (models_dir / sub).mkdir(parents=True, exist_ok=True)
 
     linked = flatten_subfolders_with_hardlinks(models_dir)
@@ -7136,7 +7352,7 @@ def api_setup_newbie(req: NewbieSetupReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请选择模型存放文件夹路径")
     models_dir = Path(raw)
     try:
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
             (models_dir / sub).mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise HTTPException(status_code=400, detail=f"无法创建目录 {models_dir}：{exc}") from exc
@@ -7160,7 +7376,7 @@ def api_save_settings(req: SettingsReq) -> dict[str, Any]:
     cfg = load_config()
     if req.models_dir is not None and req.models_dir.strip():
         mdir = _resolve_comfy_models_dir(req.models_dir)
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
             (mdir / sub).mkdir(parents=True, exist_ok=True)
         flatten_subfolders_with_hardlinks(mdir)
         set_persistent_env_models(str(mdir))
@@ -7174,6 +7390,15 @@ def api_save_settings(req: SettingsReq) -> dict[str, Any]:
         cfg["vram_budget_mode"] = req.vram_budget_mode
     if req.vram_budget_custom_gb is not None:
         cfg["vram_budget_custom_gb"] = max(0.0, round(float(req.vram_budget_custom_gb), 1))
+    if req.ram_budget_auto is not None:
+        cfg["ram_budget_auto"] = bool(req.ram_budget_auto)
+    if req.ram_budget_custom_gb is not None:
+        cfg["ram_budget_custom_gb"] = max(0.0, round(float(req.ram_budget_custom_gb), 1))
+    if req.spill_dir is not None:
+        spill_val = str(req.spill_dir).strip()
+        # 允许留空（交给引擎默认）；填了则必须是不含中文/空格/特殊符号的纯英文路径。
+        if not spill_val or not path_has_unsafe_chars(spill_val):
+            cfg["spill_dir"] = spill_val
     if req.text_int4 is not None:
         cfg["text_int4"] = bool(req.text_int4)
     if req.user_ui_mode in ("beginner", "pro"):
@@ -7601,7 +7826,7 @@ def _try_borrow_ffmpeg_from_paths(extra_roots: list[Path]) -> bool:
 def _worker_fix_cublas() -> dict[str, Any]:
     details = check_cuda_runtime_details()
     if details["ok"]:
-        TASKS.log("✓ CUDA 12 核心运行库 (cudart / cublas / cublasLt) 已就绪！")
+        TASKS.log("✓ CUDA 核心运行库 (cudart / cublas / cublasLt) 已就绪！")
         return {"ok": True, "source": "already_installed"}
 
     missing = details["missing_dlls"]
@@ -7611,43 +7836,87 @@ def _worker_fix_cublas() -> dict[str, Any]:
     if "cublas64_12.dll" in missing or "cublasLt64_12.dll" in missing:
         pkgs.append("nvidia-cublas-cu12")
 
-    TASKS.log(f"⬇ 正在通过 pip 安装 NVIDIA 官方 CUDA 12 运行库包 ({', '.join(pkgs)})...")
-    rc = TASKS.run_cmd([
-        sys.executable,
-        "-m",
-        "pip",
-        "install",
-        "--only-binary=:all:",
-        *pkgs,
-        "-i",
-        "https://pypi.tuna.tsinghua.edu.cn/simple",
-    ])
-    if rc != 0:
-        TASKS.log("清华源响应超时，切换官方 PyPI 源重试...")
+    TASKS.log(f"⬇ 正在通过 pip 安装 NVIDIA 官方 CUDA 运行库包 ({', '.join(pkgs)})...")
+    rc = 1
+    for label, extra in PIP_MIRRORS:
+        TASKS.log(f"→ 通过{label}安装 CUDA 运行库...")
         rc = TASKS.run_cmd([
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "--only-binary=:all:",
-            *pkgs,
+            sys.executable, "-m", "pip", "install", "--only-binary=:all:",
+            *pkgs, *extra, "--retries", "1", "--timeout", "12",
         ])
+        if rc == 0:
+            break
     if rc != 0:
-        raise RuntimeError("自动安装 CUDA 12 运行库失败，请检查网络连接或手动安装 NVIDIA CUDA Toolkit 12。")
+        raise RuntimeError("自动安装 CUDA 运行库失败：所有镜像源均不可用，请检查网络连接或手动安装 NVIDIA CUDA Toolkit。")
 
     importlib.invalidate_caches()
     injected = inject_nvidia_cuda_paths()
     if not check_cuda_runtime_details()["ok"]:
-        raise RuntimeError("安装已完成但仍未检测到 CUDA 12 DLL，请重启程序后重试。")
+        raise RuntimeError("安装已完成但仍未检测到 CUDA 运行库 DLL，请重启程序后重试。")
 
-    TASKS.log(f"✓ CUDA 12 运行库已就位：{', '.join(str(p) for p in injected)}")
+    TASKS.log(f"✓ CUDA 运行库已就位：{', '.join(str(p) for p in injected)}")
     return {"ok": True, "packages": pkgs, "paths": [str(p) for p in injected]}
 
 
 @app.post("/api/fix-cublas")
 def api_fix_cublas() -> dict[str, Any]:
-    TASKS.start_task("env_fix", "自动补齐 CUDA 12 运行库", _worker_fix_cublas)
+    TASKS.start_task("env_fix", "自动补齐 CUDA 运行库", _worker_fix_cublas)
     return {"ok": True}
+
+
+# ffmpeg 必须用带 libx264 的构建：tela 封装视频时固定调用 libx264，
+# 而旧镜像 lj1995 那版编译时用了 --disable-libx264，会报 Unknown encoder 后管道破裂。
+# 按序尝试，优先国内 hf-mirror 可达且已实测带 x264 的 7.1 full build。
+FFMPEG_SOURCES: dict[str, tuple[str, ...]] = {
+    "ffmpeg": (
+        "https://hf-mirror.com/nekohacker591/ffmpeg-host/resolve/main/ffmpeg.exe",
+        "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/ffmpeg.exe",
+    ),
+    # 旧版 ffprobe 本身可正常读流，保留原源即可；列为多源便于日后一处替换。
+    "ffprobe": (
+        "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/ffprobe.exe",
+    ),
+}
+
+
+def ffmpeg_has_libx264(exe_path: str) -> bool:
+    """探测 ffmpeg 是否带 libx264 编码器。找不到/无法执行时返回 False。"""
+    if not exe_path or not Path(exe_path).is_file():
+        return False
+    try:
+        # 先确认确实是 ffmpeg（ffprobe 的 -encoders 也会列出 libx264，需排除）。
+        ver = subprocess.run(
+            [exe_path, "-version"], capture_output=True, text=True, timeout=15,
+        )
+        if "ffmpeg version" not in (ver.stdout or ""):
+            return False
+        out = subprocess.run(
+            [exe_path, "-hide_banner", "-encoders"],
+            capture_output=True, text=True, timeout=15,
+        )
+        return "libx264" in (out.stdout or "")
+    except Exception:
+        return False
+
+
+def _download_with_fallback(stem: str, *, force: bool = False) -> bool:
+    """按 FFMPEG_SOURCES 顺序下载某个组件；ffmpeg 下载后校验 libx264。
+
+    force=True 时即使本地已存在也重新下载（用于替换无 x264 的旧 ffmpeg）。
+    """
+    dst = BIN_DIR / f"{stem}.exe"
+    urls = FFMPEG_SOURCES.get(stem, ())
+    for url in urls:
+        if not force and find_tool(stem):
+            return True
+        if _download_file_stream(url, dst, f"{stem}.exe"):
+            if stem == "ffmpeg" and not ffmpeg_has_libx264(str(dst)):
+                TASKS.log(f"  ⚠ 该镜像的 ffmpeg 不含 libx264，尝试下一个源：{url}")
+                dst.unlink(missing_ok=True)
+                continue
+            TASKS.log(f"  ✓ 组件已就位：{dst}")
+            return True
+    return bool(find_tool(stem) and (stem != "ffmpeg" or ffmpeg_has_libx264(find_tool(stem))))
 
 
 def _download_file_stream(url: str, dst: Path, label: str) -> bool:
@@ -7693,25 +7962,30 @@ def _download_file_stream(url: str, dst: Path, label: str) -> bool:
 
 
 def _worker_fix_ffmpeg() -> dict[str, Any]:
-    if find_tool("ffmpeg") and find_tool("ffprobe"):
+    ffmpeg_path = find_tool("ffmpeg")
+    if ffmpeg_path and ffmpeg_has_libx264(ffmpeg_path) and find_tool("ffprobe"):
         TASKS.log("✓ FFmpeg 与 FFprobe 音视频组件已就绪！")
         return {"ok": True}
 
-    if _try_borrow_ffmpeg_from_paths(_local_ai_search_roots()):
-        TASKS.log("✓ 已从本机现有环境自动关联 FFmpeg 与 FFprobe！")
-        return {"ok": True}
+    # 本机有 ffmpeg 但缺 libx264 时不能放行（tela 封装会失败），继续走下载替换。
+    if not ffmpeg_path and _try_borrow_ffmpeg_from_paths(_local_ai_search_roots()):
+        ffmpeg_path = find_tool("ffmpeg")
+        if ffmpeg_path and ffmpeg_has_libx264(ffmpeg_path) and find_tool("ffprobe"):
+            TASKS.log("✓ 已从本机现有环境自动关联 FFmpeg 与 FFprobe！")
+            return {"ok": True}
 
     if os.name == "nt":
-        TASKS.log("⬇ 正在通过 HF-Mirror 拉取免安装绿色版 FFmpeg 与 FFprobe...")
-        for exe_name in ("ffmpeg.exe", "ffprobe.exe"):
-            stem = exe_name.replace(".exe", "")
-            if find_tool(stem):
-                continue
-            mirror_url = f"https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/{exe_name}"
-            if _download_file_stream(mirror_url, BIN_DIR / exe_name, exe_name):
-                TASKS.log(f"  ✓ 组件已就位：{BIN_DIR / exe_name}")
+        need_ffmpeg = not ffmpeg_path or not ffmpeg_has_libx264(ffmpeg_path)
+        if need_ffmpeg:
+            TASKS.log("⬇ 正在通过 HF-Mirror 拉取带 libx264 的 FFmpeg（约 141 MB，仅首次）...")
+        if need_ffmpeg:
+            _download_with_fallback("ffmpeg", force=True)
+        if not find_tool("ffprobe"):
+            TASKS.log("⬇ 正在通过 HF-Mirror 拉取 FFprobe（约 122 MB，仅首次）...")
+            _download_with_fallback("ffprobe")
 
-    if find_tool("ffmpeg") and find_tool("ffprobe"):
+    ffmpeg_path = find_tool("ffmpeg")
+    if ffmpeg_path and ffmpeg_has_libx264(ffmpeg_path) and find_tool("ffprobe"):
         return {"ok": True}
 
     TASKS.log("尝试调用 winget 兜底安装 FFmpeg ...")
@@ -7725,9 +7999,12 @@ def _worker_fix_ffmpeg() -> dict[str, Any]:
         "--accept-package-agreements",
     ])
     refresh_windows_path()
-    if rc != 0 and not (find_tool("ffmpeg") and find_tool("ffprobe")):
-        raise RuntimeError("自动配置 FFmpeg 未成功，请检查网络连接后重试。")
-    TASKS.log(f"✓ FFmpeg 安装就绪：{find_tool('ffmpeg')}")
+    ffmpeg_path = find_tool("ffmpeg")
+    if not (ffmpeg_path and ffmpeg_has_libx264(ffmpeg_path) and find_tool("ffprobe")):
+        raise RuntimeError(
+            "自动配置 FFmpeg 未成功，或现有 ffmpeg 缺少 libx264 编码器（会导致视频封装失败）。"
+            "请检查网络后重试；也可手动下载带 libx264 的 ffmpeg.exe 放到引擎目录。")
+    TASKS.log(f"✓ FFmpeg 安装就绪（已确认 libx264 可用）：{ffmpeg_path}")
     return {"ok": True}
 
 
@@ -7745,7 +8022,7 @@ def _worker_fix_all_env() -> dict[str, Any]:
 
 @app.post("/api/fix-all-env")
 def api_fix_all_env() -> dict[str, Any]:
-    TASKS.start_task("env_fix", "一键自动补齐 CUDA 12 运行库与 FFmpeg", _worker_fix_all_env)
+    TASKS.start_task("env_fix", "一键自动补齐 CUDA 运行库与 FFmpeg", _worker_fix_all_env)
     return {"ok": True}
 
 
@@ -7760,19 +8037,18 @@ def _ensure_download_sdks() -> None:
         except ImportError:
             missing.append(pkg)
     if missing:
-        TASKS.log(f"正在通过清华镜像准备下载引擎 ({', '.join(missing)}) ...")
-        rc = TASKS.run_cmd([
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-U",
-            *missing,
-            "-i",
-            "https://pypi.tuna.tsinghua.edu.cn/simple",
-        ])
+        TASKS.log(f"正在准备下载引擎 ({', '.join(missing)}) ...")
+        rc = 1
+        for label, extra in PIP_MIRRORS:
+            TASKS.log(f"→ 通过{label}安装下载组件...")
+            rc = TASKS.run_cmd([
+                sys.executable, "-m", "pip", "install", "-U", *missing,
+                *extra, "--retries", "1", "--timeout", "12",
+            ])
+            if rc == 0:
+                break
         if rc != 0:
-            raise RuntimeError("安装下载组件失败，请检查网络连接。")
+            raise RuntimeError("安装下载组件失败：所有镜像源均不可用，请检查网络连接。")
 
 
 def _is_valid_downloaded_model(file_path: Path, category: str, gpu_cc: int = 0) -> bool:
@@ -7788,7 +8064,7 @@ def _is_valid_downloaded_model(file_path: Path, category: str, gpu_cc: int = 0) 
 
 def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int = 0) -> dict[str, Any]:
     if not check_cuda_runtime_details()["ok"]:
-        TASKS.log("▶ [前置自检 1/2] 检测到缺少 CUDA 12 运行库，正在自动补齐...")
+        TASKS.log("▶ [前置自检 1/2] 检测到缺少 CUDA 运行库，正在自动补齐...")
         _worker_fix_cublas()
     if not (find_tool("ffmpeg") and find_tool("ffprobe")):
         TASKS.log("▶ [前置自检 2/2] 检测到缺少 FFmpeg，正在自动配齐...")
@@ -7896,7 +8172,7 @@ def api_download_models(req: DownloadReq) -> dict[str, Any]:
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先完成模型存放目录设置")
     mdir = _normalize_model_dir(req.target_dir) if req.target_dir.strip() else Path(cfg["models_dir"])
-    for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+    for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
         (mdir / sub).mkdir(parents=True, exist_ok=True)
     doc = run_tela_doctor(str(mdir))
     TASKS.start_task(
@@ -7923,7 +8199,7 @@ def api_mgr_download_start(req: MgrDownloadReq) -> dict[str, Any]:
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先完成模型存放目录设置")
     mdir = _normalize_model_dir(req.target_dir.strip() or str(cfg["models_dir"]))
-    for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+    for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
         (mdir / sub).mkdir(parents=True, exist_ok=True)
     doc = get_cached_doctor(str(cfg.get("models_dir", "")), max_age=8.0)
     started = model_downloader.start(
@@ -8120,7 +8396,7 @@ def api_download_bundle(req: DownloadBundleReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请先选择模型存放目录")
     models_dir = Path(raw)
     try:
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
             (models_dir / sub).mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise HTTPException(status_code=400, detail=f"无法创建目录 {models_dir}：{exc}") from exc
@@ -8268,8 +8544,38 @@ def _find_duplicate_upload(content: bytes, ext: str) -> Path | None:
     return None
 
 
+def _save_prep_upload(content: bytes, ext: str, filename: str, src: str) -> dict[str, Any]:
+    """参考图预处理缓存：落到独立目录，绝不进媒体库（uploads）扫描范围。"""
+    prep_dir = OUTPUT_DIR / "prepared"
+    prep_dir.mkdir(parents=True, exist_ok=True)
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(filename or "ref").stem).strip("_")[:40] or "ref"
+    ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
+    name = f"{ts}_{uuid.uuid4().hex[:6]}_{safe_stem}{ext}"
+    dst = prep_dir / name
+    dst.write_bytes(content)
+    # sidecar 记录来源素材：原素材从媒体库移除时据此连带清理缩放缓存。
+    (prep_dir / f"{name}.prep.json").write_text(
+        json.dumps({"src": src, "name": filename}, ensure_ascii=False), encoding="utf-8"
+    )
+    return {
+        "ok": True,
+        "path": str(dst),
+        "url": f"/outputs/prepared/{name}",
+        "filename": name,
+        "orig_name": filename or name,
+        "media_type": "image",
+        "meta": {},
+        "dedup": False,
+        "scope": "prep",
+    }
+
+
 @app.post("/api/upload")
-async def api_upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
+async def api_upload_file(
+    file: UploadFile = File(...),
+    scope: str = Form(""),
+    src: str = Form(""),
+) -> dict[str, Any]:
     raw_ext = Path(file.filename or "upload.bin").suffix.lower()
     ext = re.sub(r"[^a-z0-9.]", "", raw_ext)
     if not ext or not ext.startswith("."):
@@ -8277,6 +8583,9 @@ async def api_upload_file(file: UploadFile = File(...)) -> dict[str, Any]:
     if ext == ".aac":
         raise HTTPException(status_code=400, detail="Tela 暂不支持裸 .aac 音频文件，请转换为 .wav / .mp3 / .m4a / .flac / .ogg 后上传。")
     content = await file.read()
+    # 参考图缩放缓存走独立目录，不参与媒体库去重与列表扫描。
+    if scope.strip().lower() == "prep":
+        return _save_prep_upload(content, ext, file.filename or "ref", src or "")
     duplicate = _find_duplicate_upload(content, ext)
     if duplicate is not None:
         media_type = _media_type_for_filename(duplicate.name)
@@ -8356,8 +8665,27 @@ def api_media_add_from_output(req: MediaFromOutputReq) -> dict[str, Any]:
             "name": name, "filename": dst.name, "media_type": media_type, "dedup": False}
 
 
+_LEGACY_PREP_NAME = re.compile(
+    r"^\d{4}_\d{6}_[0-9a-f]{6}_.+_prep\.(?:png|jpe?g|webp)$", re.IGNORECASE
+)
+
+
+def _cleanup_legacy_prep_uploads() -> list[str]:
+    """清理旧版本误落进媒体库（uploads）的参考图缩放缓存，只匹配程序生成的命名格式。"""
+    root = OUTPUT_DIR / "uploads"
+    if not root.is_dir():
+        return []
+    removed: list[str] = []
+    for path in list(root.iterdir()):
+        if path.is_file() and _LEGACY_PREP_NAME.match(path.name):
+            path.unlink(missing_ok=True)
+            removed.append(str(path))
+    return removed
+
+
 @app.get("/api/media/library")
 def api_media_library() -> dict[str, Any]:
+    _cleanup_legacy_prep_uploads()
     root = OUTPUT_DIR / "uploads"
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -8409,6 +8737,21 @@ def api_media_remove(req: MediaRemoveReq) -> dict[str, Any]:
         for sidecar in (root / f"{path.name}.meta.json", path.with_suffix(".meta.json")):
             if sidecar.is_file() and sidecar.parent == root:
                 sidecar.unlink(missing_ok=True)
+    # 原素材移除时，连带清掉它所有参考图缩放缓存（存在独立 prepared 目录）。
+    prep_dir = OUTPUT_DIR / "prepared"
+    if prep_dir.is_dir():
+        src_set = set(deleted) | {str(target)}
+        for sidecar in prep_dir.glob("*.prep.json"):
+            try:
+                meta = json.loads(sidecar.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if str(meta.get("src") or "") not in src_set:
+                continue
+            prep = prep_dir / sidecar.name[:-len(".prep.json")]
+            prep.unlink(missing_ok=True)
+            sidecar.unlink(missing_ok=True)
+            deleted.append(str(prep))
     return {"ok": True, "filename": target.name, "deleted": deleted}
 
 

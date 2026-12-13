@@ -24,6 +24,17 @@ _LOCK = threading.Lock()
 _CANCEL = threading.Event()
 _WORKER: threading.Thread | None = None
 
+# pip 镜像兜底列表：(显示名, pip -i 参数)。空参数＝官方 PyPI。
+# 顺序按国内可达率排，华为云靠前（绿色版 Python 也从华为云拉取，同一网络通常可达）。
+PIP_MIRRORS: tuple[tuple[str, list[str]], ...] = (
+    ("清华镜像", ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple"]),
+    ("阿里云镜像", ["-i", "https://mirrors.aliyun.com/pypi/simple/"]),
+    ("华为云镜像", ["-i", "https://repo.huaweicloud.com/repository/pypi/simple/"]),
+    ("中科大镜像", ["-i", "https://pypi.mirrors.ustc.edu.cn/simple/"]),
+    ("豆瓣镜像", ["-i", "https://pypi.doubanio.com/simple/"]),
+    ("官方源", []),
+)
+
 
 def log(msg: str, level: str = "INFO") -> None:
     with _LOCK:
@@ -60,10 +71,13 @@ def check_items(*, tela_exe: str, models_dir: str, python_exe: str = "",
     items.append({"key": "engine", "name": "tela 引擎主程序",
                   "ok": ok, "detail": str(exe) if ok else f"找不到 {exe}。请下载引擎包解压到 {install_dir}", "fixable": False})
 
-    h3 = exe.parent / ("h3.dll" if os.name == "nt" else "libh3.so")
-    ok = h3.is_file()
+    # 引擎核心库命名随版本变化：0.5.19 及之前为 h3.dll / libh3.so，
+    # 0.5.20 起命名空间 h3→tela，改为 tela.dll / libtela.so。新旧任一存在即视为完整。
+    lib_names = ("tela.dll", "h3.dll") if os.name == "nt" else ("libtela.so", "libh3.so")
+    found_lib = next((exe.parent / n for n in lib_names if (exe.parent / n).is_file()), None)
+    ok = found_lib is not None
     items.append({"key": "engine_lib", "name": "引擎核心动态库",
-                  "ok": ok, "detail": str(h3) if ok else f"找不到 {h3}（引擎包可能没解压完整）", "fixable": False})
+                  "ok": ok, "detail": str(found_lib) if ok else f"找不到 {' / '.join(lib_names)}（引擎包可能没解压完整）", "fixable": False})
 
     ver = str(doc.get("tela_version") or "")
     items.append({"key": "engine_version", "name": "引擎版本",
@@ -71,7 +85,7 @@ def check_items(*, tela_exe: str, models_dir: str, python_exe: str = "",
 
     ok = bool(cuda.get("ok"))
     missing = cuda.get("missing_dlls") or []
-    items.append({"key": "cuda", "name": "NVIDIA CUDA 12 运行库",
+    items.append({"key": "cuda", "name": "NVIDIA CUDA 运行库",
                   "ok": ok, "detail": "cudart / cublas / cublasLt 已就绪" if ok else "缺少：" + "、".join(missing),
                   "fixable": True})
 
@@ -108,11 +122,12 @@ def _pip_install(python_exe: str, pkgs: list[str]) -> bool:
     if not pkgs:
         return True
     py = python_exe or sys.executable
-    for label, extra in (("清华镜像", ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple"]), ("官方源", [])):
+    for label, extra in PIP_MIRRORS:
         if _CANCEL.is_set():
             raise KeyboardInterrupt()
         log(f"→ 通过{label}安装：{' '.join(pkgs)}")
-        cmd = [py, "-m", "pip", "install", "--only-binary=:all:", *pkgs, *extra]
+        cmd = [py, "-m", "pip", "install", "--only-binary=:all:", *pkgs, *extra,
+               "--retries", "1", "--timeout", "12"]
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",

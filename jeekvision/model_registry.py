@@ -585,6 +585,42 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "hf_path": "anyflow2_h3_t2va_33b_4step_bf16.safetensors",
     },
 
+    # ===== 结构控制 ControlNet（tela 0.5.20 --controlnet，需 --control） =====
+    # 引擎只加载 pruned adaln_basis 版本（Comfy-Org *_pruned_*），放在 model_patches/；
+    # 未剪枝的 alibaba-pai 原始版虽然更大但引擎会拒绝，故不收录。
+    {
+        "id": "controlnet_h3_v2_int8",
+        "name": "Fun ControlNet-Union v2（INT8 ConvRot · tela 0.5.20+）",
+        "category": "model_patches",
+        "filename": "minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 4.22,
+        "group": "controlnet",
+        "role": "controlnet",
+        "badge": "结构控制 · 0.5.20",
+        "desc": "tela 0.5.20 新增 ControlNet-Union v2，配合深度/姿态/Canny 控制图引导构图（--controlnet + --control）。仅 H3 视频模型可用，约 4.2GB 显存，需引擎 0.5.20+。仅加载 pruned 版本。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_int8_convrot.safetensors",
+    },
+    {
+        "id": "controlnet_h3_v2_bf16",
+        "name": "Fun ControlNet-Union v2（BF16 · tela 0.5.20+）",
+        "category": "model_patches",
+        "filename": "minimax_h3_fun_controlnet_union_2.0_pruned_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 7.81,
+        "group": "controlnet",
+        "role": "controlnet",
+        "badge": "结构控制 · BF16",
+        "desc": "ControlNet-Union v2 的 BF16 版本，画质更稳定，需配合 --quant dit=bf16。大显存显卡可选，需引擎 0.5.20+。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "model_patches/minimax_h3_fun_controlnet_union_2.0_pruned_bf16.safetensors",
+    },
+
     # ===== 原生 2D/3D 超分（RelayVSR / SeedVR2，tela v0.5.19 --upscaler） =====
     {
         "id": "relayvsr_x2_dit",
@@ -621,6 +657,42 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "ms_path": None,
         "hf_repo": "Comfy-Org/RelayVSR",
         "hf_path": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+    },
+    {
+        "id": "relayvsr_x4_dit",
+        "name": "RelayVSR ×4 极速超分模型（INT8 ConvRot · tela 0.5.20+）",
+        "category": "diffusion_models",
+        "filename": "relayvsr_x4_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 4.81,
+        "group": "upscaler",
+        "role": "upscaler",
+        "upscaler_family": "relayvsr",
+        "precision": "int8",
+        "badge": "4× 超分 · 0.5.20",
+        "desc": "tela 0.5.20 原生 RelayVSR 4 倍超分底座（73 帧 736×1312→2944×5248 约 51 秒）。需搭配 RelayVSR ×4 Flash VAE，且引擎需 0.5.20+。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/RelayVSR",
+        "hf_path": "diffusion_models/relayvsr_x4_int8_convrot.safetensors",
+    },
+    {
+        "id": "relayvsr_x4_vae",
+        "name": "RelayVSR ×4 Flash 解码器 VAE（FP32 · tela 0.5.20+）",
+        "category": "vae",
+        "filename": "relayvsr_flash_vae_x4_fp32.safetensors",
+        "alt_filenames": [],
+        "size_gb": 0.12,
+        "group": "upscaler",
+        "role": "upscaler_vae",
+        "upscaler_family": "relayvsr",
+        "precision": "fp32",
+        "badge": "RelayVSR ×4 配套",
+        "desc": "RelayVSR ×4 专属轻量 Flash VAE 解码器（约 122 MB），与 RelayVSR ×4 成套使用。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "Comfy-Org/RelayVSR",
+        "hf_path": "vae/relayvsr_flash_vae_x4_fp32.safetensors",
     },
     {
         "id": "seedvr2_3b_dit",
@@ -1203,8 +1275,9 @@ def inspect_upscaler_header(file_path: Path) -> dict[str, Any]:
             res["precision"] = dt.lower() or "other"
             res["reason"] = f"RelayVSR 不支持权重类型 {dt or 'unknown'}（仅支持 INT8 / BF16 / FP16）"
             return res
-        if scale_factor != 2:
-            res["reason"] = f"Tela 当前原生支持 RelayVSR ×2，检测到 ×{scale_factor} 暂未受支持"
+        # tela 0.5.20 原生支持 RelayVSR ×2 与 ×4；更早版本只支持 ×2。
+        if scale_factor not in (2, 4):
+            res["reason"] = f"Tela 原生支持 RelayVSR ×2 / ×4，检测到 ×{scale_factor} 暂未受支持"
             return res
         res["variant"] = f"x{scale_factor}"
         res["valid"] = True
@@ -1271,8 +1344,9 @@ def inspect_upscaler_vae_header(file_path: Path) -> dict[str, Any]:
             cfg_j = json.loads(cfg_raw)
             uf = int(cfg_j.get("upscale_factor") or 0)
             res["upscale_factor"] = uf
-            if uf != 2:
-                res["reason"] = f"Flash VAE 放大倍数 ×{uf} 暂不受支持（当前支持 ×2）"
+            # tela 0.5.20 支持 RelayVSR ×2 / ×4 两档 Flash VAE。
+            if uf not in (2, 4):
+                res["reason"] = f"Flash VAE 放大倍数 ×{uf} 暂不受支持（当前支持 ×2 / ×4）"
                 return res
         except Exception:
             res["reason"] = "RelayVSR Flash VAE 元数据 JSON 解析失败"

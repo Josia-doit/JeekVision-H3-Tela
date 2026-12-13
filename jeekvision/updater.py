@@ -946,18 +946,20 @@ def _refresh_requirements(root_dir: Path) -> bool:
     req_file = root_dir / "requirements.txt"
     if not req_file.is_file():
         return True
-    cmds = [
-        [
-            sys.executable, "-m", "pip", "install", "-r", str(req_file),
-            "-i", "https://pypi.tuna.tsinghua.edu.cn/simple",
-            "--no-warn-script-location",
-        ],
-        [
-            sys.executable, "-m", "pip", "install", "-r", str(req_file),
-            "--no-warn-script-location",
-        ],
+    # 多镜像兜底：任一源失败自动切下一个，最后回官方 PyPI。
+    mirrors = [
+        ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple"],
+        ["-i", "https://mirrors.aliyun.com/pypi/simple/"],
+        ["-i", "https://repo.huaweicloud.com/repository/pypi/simple/"],
+        ["-i", "https://pypi.mirrors.ustc.edu.cn/simple/"],
+        ["-i", "https://pypi.doubanio.com/simple/"],
+        [],
     ]
-    for cmd in cmds:
+    for extra in mirrors:
+        cmd = [
+            sys.executable, "-m", "pip", "install", "-r", str(req_file),
+            *extra, "--no-warn-script-location", "--retries", "1", "--timeout", "12",
+        ]
         try:
             proc = subprocess.run(cmd, cwd=str(root_dir), timeout=180)
             if proc.returncode == 0:

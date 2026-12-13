@@ -13,6 +13,30 @@ function Get-AppMessage([string]$Key, [object[]]$Values = @()) {
     return (([string]$MsgZh.$Key -f $Values) + " / " + ([string]$MsgEn.$Key -f $Values))
 }
 
+# PyPI 镜像兜底列表：任一源连不上自动切下一个，最后回官方 PyPI。
+# 顺序按国内可达率排；华为云放前面（绿色版 Python 也从华为云拉取，同一网络通常可达）。
+$script:PipMirrors = @(
+    "https://pypi.tuna.tsinghua.edu.cn/simple",
+    "https://mirrors.aliyun.com/pypi/simple/",
+    "https://repo.huaweicloud.com/repository/pypi/simple/",
+    "https://pypi.mirrors.ustc.edu.cn/simple/",
+    "https://pypi.doubanio.com/simple/",
+    ""
+)
+# 依次尝试各镜像安装依赖；$ExtraArgs 为 pip install 后的固定参数数组。
+# 返回 $true 表示某个源成功；单源用 --retries 1 --timeout 12 快速失败，避免卡死。
+function Install-PipWithFallback([string[]]$Packages, [string[]]$ExtraArgs = @()) {
+    foreach ($mirror in $script:PipMirrors) {
+        $label = if ($mirror) { $mirror } else { "PyPI 官方源 / official PyPI" }
+        Write-Host (Get-AppMessage "bootstrap.pypi_try" @($label)) -ForegroundColor DarkYellow
+        $idxArgs = @("-i", $mirror) + $ExtraArgs
+        if (-not $mirror) { $idxArgs = $ExtraArgs }
+        & $script:PyExe -m pip install -U @Packages @idxArgs --retries 1 --timeout 12 --no-warn-script-location
+        if ($LASTEXITCODE -eq 0) { return $true }
+    }
+    return $false
+}
+
 $Host.UI.RawUI.WindowTitle = "JeekVision-H3-Tela"
 
 Write-Host "" 
@@ -129,6 +153,7 @@ function Install-PortablePython {
 
     $urls = @(
         "https://mirrors.huaweicloud.com/python/3.12.8/python-3.12.8-embed-amd64.zip",
+        "https://mirrors.aliyun.com/python-release/python-3.12.8-embed-amd64.zip",
         "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip"
     )
     $dlOk = $false
@@ -154,10 +179,32 @@ function Install-PortablePython {
     "python312.zip`r`n.`r`n..`r`nLib\site-packages`r`nimport site`r`n" | Set-Content -Path $PthFile -Encoding ASCII
 
     $PyExe = Join-Path $PyDir "python.exe"
+    $script:PyExe = $PyExe
     $GetPip = Join-Path $env:TEMP "tela_get_pip.py"
     Write-Host (Get-AppMessage "bootstrap.pip_setup") -ForegroundColor Yellow
-    Invoke-WebRequest -UseBasicParsing -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile $GetPip -TimeoutSec 60
-    & $PyExe $GetPip -i https://pypi.tuna.tsinghua.edu.cn/simple --no-warn-script-location
+    # get-pip.py 本身也多源下载，bootstrap.pypa.io 国内常不通。
+    $getPipUrls = @(
+        "https://bootstrap.pypa.io/get-pip.py",
+        "https://mirrors.aliyun.com/pypi/get-pip.py",
+        "https://mirrors.huaweicloud.com/repository/pypi/get-pip.py"
+    )
+    $getPipOk = $false
+    foreach ($u in $getPipUrls) {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $GetPip -TimeoutSec 45
+            if ((Test-Path $GetPip) -and ((Get-Item $GetPip).Length -gt 10000)) { $getPipOk = $true; break }
+        } catch { Write-Host (Get-AppMessage "bootstrap.fallback") -ForegroundColor DarkYellow }
+    }
+    if ($getPipOk) {
+        # get-pip 也走多源轮询，任一镜像装上 pip 即可。
+        foreach ($mirror in $script:PipMirrors) {
+            $label = if ($mirror) { $mirror } else { "PyPI 官方源 / official PyPI" }
+            Write-Host (Get-AppMessage "bootstrap.pypi_try" @($label)) -ForegroundColor DarkYellow
+            $idxArgs = if ($mirror) { @("-i", $mirror) } else { @() }
+            & $PyExe $GetPip @idxArgs --no-warn-script-location --retries 1 --timeout 12
+            if ($LASTEXITCODE -eq 0) { break }
+        }
+    }
     return $PyExe
 }
 
@@ -165,6 +212,7 @@ $PyExe = Find-SystemPython
 if ([string]::IsNullOrWhiteSpace($PyExe)) {
     $PyExe = Install-PortablePython
 }
+$script:PyExe = $PyExe
 
 # 检查 pip 是否存在（兼容极少数未装 pip 的精简 Python）
 & $PyExe -c "import fastapi, uvicorn, multipart, requests" 2>$null
@@ -175,20 +223,34 @@ if ($LASTEXITCODE -ne 0) {
         & $PyExe -m ensurepip --upgrade 2>$null
         if ($LASTEXITCODE -ne 0) {
             $GetPip = Join-Path $env:TEMP "tela_get_pip.py"
-            Invoke-WebRequest -UseBasicParsing -Uri "https://bootstrap.pypa.io/get-pip.py" -OutFile $GetPip -TimeoutSec 60
-            & $PyExe $GetPip -i https://pypi.tuna.tsinghua.edu.cn/simple
+            $getPipUrls = @(
+                "https://bootstrap.pypa.io/get-pip.py",
+                "https://mirrors.aliyun.com/pypi/get-pip.py",
+                "https://mirrors.huaweicloud.com/repository/pypi/get-pip.py"
+            )
+            $getPipOk = $false
+            foreach ($u in $getPipUrls) {
+                try {
+                    Invoke-WebRequest -UseBasicParsing -Uri $u -OutFile $GetPip -TimeoutSec 45
+                    if ((Test-Path $GetPip) -and ((Get-Item $GetPip).Length -gt 10000)) { $getPipOk = $true; break }
+                } catch { Write-Host (Get-AppMessage "bootstrap.fallback") -ForegroundColor DarkYellow }
+            }
+            if ($getPipOk) {
+                foreach ($mirror in $script:PipMirrors) {
+                    $label = if ($mirror) { $mirror } else { "PyPI 官方源 / official PyPI" }
+                    Write-Host (Get-AppMessage "bootstrap.pypi_try" @($label)) -ForegroundColor DarkYellow
+                    $idxArgs = if ($mirror) { @("-i", $mirror) } else { @() }
+                    & $PyExe $GetPip @idxArgs --no-warn-script-location --retries 1 --timeout 12
+                    if ($LASTEXITCODE -eq 0) { break }
+                }
+            }
         }
     }
 
     Write-Host (Get-AppMessage "bootstrap.dependencies") -ForegroundColor Cyan
-    & $PyExe -m pip install -U fastapi uvicorn python-multipart requests -i https://pypi.tuna.tsinghua.edu.cn/simple --no-warn-script-location
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host (Get-AppMessage "bootstrap.pypi") -ForegroundColor Yellow
-        & $PyExe -m pip install -U fastapi uvicorn python-multipart requests --no-warn-script-location
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host (Get-AppMessage "bootstrap.dependencies_failed") -ForegroundColor Red
-            exit 1
-        }
+    if (-not (Install-PipWithFallback @("fastapi", "uvicorn", "python-multipart", "requests"))) {
+        Write-Host (Get-AppMessage "bootstrap.dependencies_failed") -ForegroundColor Red
+        exit 1
     }
 }
 
