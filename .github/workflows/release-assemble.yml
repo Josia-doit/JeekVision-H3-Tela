@@ -1,0 +1,56 @@
+name: Assemble release archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      prefix:
+        description: "Part asset prefix / final archive name"
+        required: true
+        type: string
+      count:
+        description: "Number of parts"
+        required: true
+        type: string
+      sha256:
+        description: "Expected SHA256 of assembled archive"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download parts and assemble archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREFIX: ${{ inputs.prefix }}
+          COUNT: ${{ inputs.count }}
+          EXPECTED_SHA: ${{ inputs.sha256 }}
+          TAG: v0.1.0
+        run: |
+          set -euo pipefail
+          mkdir -p jv_parts
+          for ((i=1; i<=COUNT; i++)); do
+            printf -v n "%03d" "$i"
+            part="${PREFIX}.${n}"
+            echo "Downloading ${part}"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$part" --dir jv_parts --clobber
+          done
+          cat jv_parts/"${PREFIX}".* > "${PREFIX}"
+          actual=$(sha256sum "${PREFIX}" | awk '{print $1}')
+          echo "expected=${EXPECTED_SHA}"
+          echo "actual=${actual}"
+          test "$actual" = "$EXPECTED_SHA"
+          gh release upload "$TAG" "${PREFIX}" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Uploaded ${PREFIX}"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            --jq '.assets[] | select(.name | startswith(env.PREFIX + ".")) | .id' \
+            | while read -r id; do
+                [ -n "$id" ] && gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id" >/dev/null
+              done
+          echo "Cleaned part assets for ${PREFIX}"
