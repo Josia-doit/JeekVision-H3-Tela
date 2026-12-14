@@ -1462,13 +1462,16 @@
   .st-shot-tab.active .st-shot-tab-sec { color: rgba(255,255,255,.9); }
   .st-shot-card.active { border-color: var(--purple); box-shadow: inset 0 0 0 2px var(--blue-s); }
   .st-media-strip { display: flex; flex-wrap: nowrap; gap: 7px; justify-content: flex-start; align-items: center; padding: 3px 1px 5px; min-height: 62px; overflow: hidden; }
-  .st-media-item { flex: 0 0 auto; width: 58px; height: 58px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; position: relative; cursor: pointer; background: var(--soft); }
+  .st-media-item { flex: 0 0 auto; width: 58px; height: 58px; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; position: relative; cursor: grab; background: var(--soft); }
+  .st-media-item:active { cursor: grabbing; }
+  .st-media-item.dragover { border-color: var(--purple); box-shadow: 0 0 0 2px var(--blue-s); }
+  .st-media-item.dragging { opacity: .45; }
   .st-media-more { flex: 0 0 auto; width: 58px; height: 58px; aspect-ratio: 1; border: 1px dashed var(--purple); border-radius: 8px; background: var(--blue-s); color: var(--purple); font-size: 15px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: .15s; }
   .st-media-more:hover { background: var(--purple); color: #fff; }
   .st-media-item:hover { border-color: var(--purple); box-shadow: 0 0 0 2px var(--blue-s); }
   .st-media-item.prepping { border-color: var(--purple); opacity: .6; cursor: progress; }
   .st-media-item.prepping::after { content: '处理中'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(30,24,51,.55); color: #fff; font-size: 10px; font-weight: 600; }
-  .st-media-item img, .st-media-item video { width: 100%; height: 100%; object-fit: cover; }
+  .st-media-item img, .st-media-item video { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
   .st-audio-art { width: 100%; height: 100%; padding: 14px 8px; box-sizing: border-box; background: var(--blue-s); }
   .st-slot .st-audio-art { padding: 22% 12%; }
   .st-float-audio { width: 300px; padding: 12px 14px; }
@@ -2015,7 +2018,7 @@
           <div class="st-card-bd">
             <div class="st-field">
               <span style="display:flex;gap:5px;">
-                <select class="st-select" id="stDwd" onchange="stOnDwdChange()" style="flex:1;min-width:0;"><option value="" data-i18n-key="stDwdNone">不使用</option></select>
+                <select class="st-select" id="stDwd" onchange="stOnDwdChange()" style="flex:1;min-width:0;"><option value="" data-i18n-key="opt.noDwd">不使用 DWD</option></select>
                 <button class="btn btn-sm" id="stDwdGetBtn" data-i18n-key="stDwdGet" onclick="jumpToDwdDownload()">获取模型</button>
               </span>
               <span class="sub" id="stDwdHint" data-i18n-skip style="display:block;font-size:10.5px;line-height:1.45;margin-top:6px;">检测中…</span>
@@ -10014,6 +10017,23 @@ const MGR_GROUPS = [
   { key: 'model_patches', label: '结构控制 ControlNet', enLabel: 'ControlNet' },
   { key: 'upscaler', label: '高清超分', enLabel: 'Upscalers' },
 ];
+// 分类标题的「打开目录」按钮：把前端聚合分组名映射到 models/ 下的真实子目录。
+const MGR_DIR_OF = {
+  diffusion_models: 'diffusion_models', text_encoders: 'text_encoders', vae: 'vae',
+  loras: 'loras', model_patches: 'model_patches', upscaler: 'upscale_models',
+};
+// 单条模型标题下展示的「安装位置」：category 映射到 models/ 子目录（文件名太长，不展示）。
+const mgrInstallPath = c => {
+  const cat = MGR_DIR_OF[c.category] || c.category || 'diffusion_models';
+  return `.\\models\\${cat}\\`;
+};
+async function mgrOpenDir(groupKey) {
+  const category = MGR_DIR_OF[groupKey] || groupKey;
+  try {
+    const r = await apiJson('/api/mgr/open-model-dir', { method: 'POST', body: JSON.stringify({ category }) });
+    if (!r?.ok) toast(I18n.language === 'en' ? 'Failed to open folder' : '打开目录失败');
+  } catch (e) { toast(I18n.language === 'en' ? 'Failed to open folder' : '打开目录失败'); }
+}
 const stIsUpscaler = c => c && (c.role === 'upscaler' || c.role === 'upscaler_vae' || c.upscaler_family);
 
 function renderCatalogList() {
@@ -10033,7 +10053,7 @@ function renderCatalogList() {
     const allChecked = pending.length > 0 && pending.every(c => modelChecks.has(c.id));
     const grpLabel = enUI && grp.enLabel ? grp.enLabel : grp.label;
     return `<div class="jv-mgr-group" id="mgrGrp_${grp.key}" data-cat="${esc(grp.key)}">
-      <div class="jv-mgr-group-hd"><span>${grpLabel} <span class="sub">${installed}/${items.length} ${enUI ? 'installed' : '已安装'}</span></span><button class="btn btn-sm" onclick="toggleGroupChecks('${grp.key}')">${allChecked ? (enUI ? 'Clear' : '取消') : (enUI ? 'All' : '全选')}</button></div>
+      <div class="jv-mgr-group-hd"><span>${grpLabel} <span class="sub">${installed}/${items.length} ${enUI ? 'installed' : '已安装'}</span></span><span style="display:flex;gap:6px;"><button class="btn btn-sm" title="${enUI ? 'Open save folder' : '打开保存目录'}" onclick="mgrOpenDir('${grp.key}')">${enUI ? '📂 Folder' : '📂 打开目录'}</button><button class="btn btn-sm" onclick="toggleGroupChecks('${grp.key}')">${allChecked ? (enUI ? 'Clear' : '取消') : (enUI ? 'All' : '全选')}</button></span></div>
       ${items.map(c => `
         <div class="cat-row" data-cat-id="${esc(c.id)}" ${c.installed ? '' : `style="cursor:pointer;" onclick="toggleModelCheck('${esc(c.id)}')"`}>
           ${c.installed
@@ -10041,6 +10061,7 @@ function renderCatalogList() {
             : `<input type="checkbox" ${modelChecks.has(c.id) ? 'checked' : ''} onclick="event.stopPropagation();toggleModelCheck('${esc(c.id)}')" style="flex-shrink:0;" />`}
           <div style="min-width:0;flex:1;">
             <div><b>${esc(c.name)}</b> <span class="badge ${c.installed ? 'b-green' : 'b-blue'}">${c.installed ? '已安装' : esc(c.badge || '未安装')}</span>${c.installed && c.path ? `<span class="badge b-ghost mono" style="font-size:10px;" title="${esc(c.path)}">${esc(c.path)}</span>` : ''}</div>
+            <div class="sub mono" style="font-size:10px;opacity:0.8;margin-top:2px;">${enUI ? 'Install at' : '安装位置'} <code class="mono" style="font-size:10px;">${esc(mgrInstallPath(c))}</code></div>
             <div class="sub mono" style="overflow:hidden;text-overflow:ellipsis;">${esc(c.filename)} · ${c.size_gb} GB</div>
             <div class="sub" style="font-size:11px;line-height:1.45;">${esc(c.desc || '')}</div>
           </div>
@@ -12495,8 +12516,15 @@ function stRefreshDwdHint() {
     if (btn) btn.classList.remove('hidden');
   }
 }
-// DWD hint is JS-managed ([data-i18n-skip]); redraw it whenever language changes.
-document.addEventListener('i18n:change', () => { if (typeof stRefreshDwdHint === 'function') stRefreshDwdHint(); });
+// DWD hint + first placeholder option are JS-managed; redraw both on language switch.
+// The placeholder mirrors ControlNet's opt.none approach: keep a stable i18n key and
+// re-apply it here so a dynamic fillKeep rebuild can never leave a stale label behind.
+document.addEventListener('i18n:change', () => {
+  if (typeof stRefreshDwdHint === 'function') stRefreshDwdHint();
+  const dwd = document.getElementById('stDwd');
+  const first = dwd?.options?.[0];
+  if (first && first.value === '' && window.I18n) first.textContent = I18n.t('opt.noDwd');
+});
 
 function stOnDwdChange() {
   const dwdVal = document.getElementById('stDwd')?.value || '';
@@ -13375,11 +13403,40 @@ const ST_AUDIO_WAVE = '<svg viewBox="0 0 120 36" width="100%" height="100%" pres
   [3,7,11,6,15,9,20,13,26,17,30,12,24,8,18,11,22,14,28,9,16,6,12,19,25,10,14,7,11,5].map((h,i) =>
     `<rect x="${i*4}" y="${(36-h)/2}" width="2.4" height="${h}" rx="1.2" />`).join('') + '</g></svg>';
 const ST_MEDIA_CELL = 58;
+/* 媒体库拖拽排序：主媒体条与「全部媒体」浮层共用同一 stMedia 数组，拖后一起重绘即联动。
+   注意：图片/视频元素要 pointer-events:none，否则浏览器原生拖拽图片会抢走 div 的 dragstart。 */
+let _stMediaDragFrom = -1, _stMediaDragging = false;
+function stMediaDragStart(e, i, el) {
+  _stMediaDragFrom = i; _stMediaDragging = true;
+  stCloseFloatPreview?.();
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', String(i)); } catch (_) {}
+  el?.classList.add('dragging');
+}
+function stMediaDragOver(e, el) {
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('#stMediaStrip .st-media-item, #stMediaFloatGrid .st-media-item').forEach(c => c.classList.remove('dragover'));
+  el?.classList.add('dragover');
+}
+function stMediaDrop(e, i) {
+  e.preventDefault();
+  const from = _stMediaDragFrom; _stMediaDragFrom = -1;
+  if (from < 0 || from === i || from >= stMedia.length || i >= stMedia.length) { stMediaDragEnd(); return; }
+  const item = stMedia.splice(from, 1)[0];
+  stMedia.splice(i, 0, item);
+  stMediaDragEnd();
+  stRenderMedia();
+  stRenderMediaFloat?.();       // 浮层开着就一起重绘，两处顺序始终一致
+}
+function stMediaDragEnd() {
+  _stMediaDragFrom = -1; _stMediaDragging = false;
+  document.querySelectorAll('#stMediaStrip .st-media-item, #stMediaFloatGrid .st-media-item').forEach(c => c.classList.remove('dragover', 'dragging'));
+}
 function stMediaCellHtml(m, i) {
   const thumb = m.media_type === 'audio'
     ? `<div class="st-audio-art">${ST_AUDIO_WAVE}</div>`
     : `<img src="${esc(stThumbUrl(m))}" alt="" />`;
-  return `<div class="st-media-item" data-mi="${i}" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="点击加入素材库">${thumb}<span class="st-media-typ">${esc(m.name || '')}</span><button type="button" class="st-media-x" data-tip="从媒体库移除并删除缓存文件" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
+  return `<div class="st-media-item" data-mi="${i}" draggable="true" ondragstart="stMediaDragStart(event,${i},this)" ondragover="stMediaDragOver(event,this)" ondrop="stMediaDrop(event,${i})" ondragend="stMediaDragEnd()" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="点击加入素材库 · 拖动排序">${thumb}<span class="st-media-typ">${esc(m.name || '')}</span><button type="button" class="st-media-x" data-tip="从媒体库移除并删除缓存文件" draggable="false" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
 }
 function stRenderMedia() {
   const box = document.getElementById('stMediaStrip');
@@ -13467,7 +13524,7 @@ function stRenderMediaFloat() {
   const grid = document.getElementById(gridId);
   grid.innerHTML = stMedia.length ? stMedia.map((m, i) => {
     const thumb = m.media_type === 'audio' ? `<div class="st-audio-art">${ST_AUDIO_WAVE}</div>` : `<img src="${esc(stThumbUrl(m))}" alt="" />`;
-    return `<div class="st-media-item${used.has(m.path) ? ' used' : ''}" data-mi="${i}" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="加入素材库">${thumb}<span class="st-media-typ">${esc(m.name || '')}</span><button type="button" class="st-media-x" data-tip="移除" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
+    return `<div class="st-media-item${used.has(m.path) ? ' used' : ''}" data-mi="${i}" draggable="true" ondragstart="stMediaDragStart(event,${i},this)" ondragover="stMediaDragOver(event,this)" ondrop="stMediaDrop(event,${i})" ondragend="stMediaDragEnd()" onmouseenter="stPreviewMedia(this,${i},true)" onmouseleave="stPreviewMedia(this,${i},false)" onclick="stAddMediaToSlot(${i})" data-tip="点击加入素材库 · 拖动调整顺序" title="${esc(m.name || '')} · 拖动调整顺序">${thumb}<span class="st-media-typ">${esc(m.name || '')}</span><button type="button" class="st-media-x" data-tip="移除" onclick="event.stopPropagation();stRemoveMedia(${i})">×</button></div>`;
   }).join('') : '<div class="st-hint" style="grid-column:1/-1;">还没有媒体，先导入图片/视频/音频</div>';
 }
 async function stRemoveMedia(i) {
@@ -13506,6 +13563,7 @@ function stCloseFloatPreview() {
   if (p) { p.querySelectorAll('audio,video').forEach(el => { try { el.pause(); } catch {} }); p.remove(); }
 }
 function stPreviewMedia(el, i, show) {
+  if (_stMediaDragging) return;  // 拖拽排序期间不弹悬停预览，避免浮窗挡住落点
   if (!show) {
     // 延迟移除：让鼠标有机会从格子移到浮窗上操作播放器。
     clearTimeout(_stAudioPlayTimer); _stAudioPlayTimer = null;
@@ -14835,6 +14893,10 @@ function stApplyLocalLlm(kind) {
     if (key) key.value = 'local';
     stSyncAiModelSelect('local-model');
   }
+  // 本地接口走 OpenAI-compatible，提供商下拉同步切到「自定义」。
+  // 不能直接调 stApplyAiProvider('custom')——它的 baseUrl 为空，会覆盖刚填好的本地地址。
+  const sel = document.getElementById('stAiProvider');
+  if (sel && [...sel.options].some(o => o.value === 'custom')) sel.value = 'custom';
 }
 
 async function stSaveAiSettings() {

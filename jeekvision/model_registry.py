@@ -1517,6 +1517,17 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
             result["catalog"].append(entry)
         return result
 
+    # Build a name->path index of every safetensors under models_dir. Users may
+    # drop a downloaded model into any subfolder (e.g. ControlNet into
+    # diffusion_models/); an unrenamed file must still light up its catalog row.
+    # Category folders are still preferred when the same name exists twice.
+    files_by_name: dict[str, list[Path]] = {}
+    try:
+        for p in models_dir.rglob("*.safetensors"):
+            files_by_name.setdefault(p.name, []).append(p)
+    except OSError:
+        pass
+
     # 1. Inspect catalog entries with header verification (rejects truncated/corrupt files!)
     for item in MODEL_CATALOG:
         is_up_dit = item.get("role") == "upscaler"
@@ -1529,8 +1540,11 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         matched = ""
         matched_dir = cat_dirs[0]
         for cand in candidates:
-            for cd in cat_dirs:
-                p = cd / cand
+            # Preferred category folders first, then any same-named file found
+            # anywhere under models_dir (still header-verified below).
+            search = [(cd / cand) for cd in cat_dirs]
+            search += [p for p in files_by_name.get(cand, []) if p not in search]
+            for p in search:
                 if not p.is_file():
                     continue
                 if is_up_dit:
@@ -1554,7 +1568,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                     if hdr is None:
                         continue
                 matched = cand
-                matched_dir = cd
+                matched_dir = p.parent
                 break
             if matched:
                 break

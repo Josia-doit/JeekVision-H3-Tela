@@ -7502,6 +7502,25 @@ def api_model_dirs_scan() -> dict[str, Any]:
     return _merge_model_scans(dirs, gpu_cc=doc.get("gpu_cc", 0))
 
 
+@app.post("/api/mgr/open-model-dir")
+def api_mgr_open_model_dir(req: dict[str, Any] | None = None) -> dict[str, Any]:
+    """打开主模型目录下的指定分类子目录；分类走白名单，避免任意路径穿越。"""
+    cfg = load_config()
+    root = Path(str(cfg.get("models_dir") or DEFAULT_MODEL_DIR))
+    cat = str((req or {}).get("category") or "")
+    allowed = {"diffusion_models", "text_encoders", "vae", "loras", "model_patches", "upscale_models"}
+    if cat not in allowed:
+        raise HTTPException(status_code=400, detail="非法模型分类")
+    target = root / cat
+    target.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        try:
+            subprocess.Popen(["explorer", str(target)])
+        except OSError:
+            pass
+    return {"ok": True, "path": str(target)}
+
+
 @app.post("/api/env/apply")
 def api_env_apply(req: ApplyEnvReq) -> dict[str, Any]:
     """Apply a first-run wizard choice. Config is merged, never replaced."""
