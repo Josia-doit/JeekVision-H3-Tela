@@ -448,10 +448,11 @@ def load_config() -> dict[str, Any]:
         "model_dirs": [str(default_models)],
         "gpu_device": 0,
         "vram_policy": "auto",  # auto | quality | speed | low_vram
-        "vram_budget_mode": "recommended",  # recommended | low | high | custom
+        "vram_budget_mode": "off",     # off | recommended | low | high | custom — 默认交给引擎判断
         "vram_budget_custom_gb": 0.0,
-        "ram_budget_auto": True,       # 主机内存上限：自动交给引擎决定
-        "ram_budget_custom_gb": 0.0,   # 手动上限（GB），auto 关闭时生效
+        "ram_budget_mode": "off",      # off | auto | custom — 默认不注入主机内存预算
+        "ram_budget_auto": False,      # 兼容旧配置：true 等同 auto
+        "ram_budget_custom_gb": 0.0,   # 手动上限（GB），custom 档生效
         "spill_dir": "",               # 内存溢出磁盘目录（--spill-dir）：留空交给引擎默认
         "text_int4": False,
         "llm_api_base": "",
@@ -1096,10 +1097,14 @@ def compute_vram_budget_flags(
     vram_total_gb: float,
     vram_policy: str,
     explicit_budget: str = "",
+    disabled: bool = False,
 ) -> list[str]:
     """Computes exact --vram-budget, --qkv-chunk and small-VRAM --preload-codecs flags for 6GB~32GB+ GPUs."""
     small_gpu = vram_policy == "low_vram" or (0 < vram_total_gb <= 13.5)
     tail = ["--qkv-chunk", "auto"] + (["--preload-codecs", "off"] if small_gpu else [])
+    # "Not set" mode: never inject a VRAM budget; let the engine decide by itself.
+    if disabled:
+        return tail
     if explicit_budget:
         return ["--vram-budget", explicit_budget, *tail]
     if vram_policy == "low_vram":
@@ -2006,6 +2011,20 @@ _HUD_MILESTONE_RE = re.compile(
     r"\b(step\s+\d+/\d+|done\s+\d+/\d+|encode|decode|calibrate|loading)\b",
     re.IGNORECASE,
 )
+# tela 的 HUD 里程碑行形如 `step 3/6 █████████▓▒░············ 288.0 s / ~632 s`。
+# 后端把它解析成数值百分比，前端进度条据此平滑推进，不再伪造「8% → 100%」。
+_HUD_STEP_RE = re.compile(r"\b(step|done)\s+(\d+)\s*/\s*(\d+)\b", re.IGNORECASE)
+_HUD_PHASE_RE = re.compile(r"\b(encode|decode)\b", re.IGNORECASE)
+_HUD_BAR_CHARS = {"█": 1.0, "▓": 0.75, "▒": 0.5, "░": 0.25, "·": 0.0, ".": 0.0}
+
+
+def _hud_bar_ratio(plain: str) -> float:
+    """把 tela 行内 `███▓▒░···` 进度条换算成 0~1 填充率。"""
+    m = re.search(r"[█▓▒░·.]{6,}", plain or "")
+    if not m:
+        return 0.0
+    bar = m.group(0)
+    return max(0.0, min(1.0, sum(_HUD_BAR_CHARS.get(ch, 0.0) for ch in bar) / max(1, len(bar))))
 
 
 class TaskManager:
@@ -2015,6 +2034,14 @@ class TaskManager:
         self.task_type = ""
         self.title = ""
         self.progress_text = ""
+        # 由 tela HUD 里程碑解析出的真实进度百分比（0~100）；-1 表示引擎尚未回报。
+        self.progress_pct: float = -1.0
+        # 视频超分时 tela 把整个视频当成 step 1/1，行内进度条恒为空，拿不到真实百分比。
+        # 这里用「预期总耗时 + 已运行时间」做平滑估算作为下限，真实 HUD 百分比到达更高值时优先。
+        # progress_assist_total <= 0 表示未启用。
+        self.progress_assist_total: float = 0.0
+        self.progress_assist_started: float = 0.0
+        self.progress_assist_cap: float = 98.0
         self.last_result: dict[str, Any] | None = None
         self.last_error: str = ""
         self.started_at: float = 0.0
@@ -2025,18 +2052,25 @@ class TaskManager:
         self.hud_lines: list[str] = []
         self.hud_status: str = ""
         self.run_meta: dict[str, Any] = {}
+        # 引擎当前阶段只由 HUD 里程碑写入。心跳日志不能再读 progress_text，
+        # 否则 self.log() 会把心跳本身写成阶段，导致每条日志越滚越长。
+        self.engine_stage: str = ""
         self._last_hud_milestone: str = ""
         self.current_run_log: Path | None = None
         self.subscribers: list[queue.Queue[dict[str, Any]]] = []
 
     def _record_hud_milestone(self, plain: str) -> None:
+        # tela 的 HUD 是终端即时重绘界面，不是系统日志；开头的 ░▒▓█ 只是装饰条。
+        # 记录时去掉装饰，只留引擎真正给出的阶段文本。
         cleaned = " ".join((plain or "").split())
+        cleaned = re.sub(r"^[\s▀░▒▓█→·.]+", "", cleaned)
         if not cleaned:
             return
         m = _HUD_MILESTONE_RE.search(cleaned)
         if not m:
             return
         key = m.group(1).lower()
+        self.engine_stage = cleaned[:70]
         if key != self._last_hud_milestone:
             self._last_hud_milestone = key
             self.log(f"[Tela] {cleaned[:160]}")
@@ -2052,6 +2086,61 @@ class TaskManager:
                 except Exception:
                     pass
 
+    def _record_progress(self, plain: str) -> None:
+        """解析 tela HUD 行里的 step/done/encode/decode，写入数值进度百分比。
+
+        tela HUD 没有直接的百分比字段，但每条里程碑都带 step k/n 与行内进度条，
+        encode/decode 各占首尾一小段。按 step 行 + 行内 bar 插值得到平滑进度。
+        """
+        if not plain:
+            return
+        m = _HUD_STEP_RE.search(plain)
+        if m:
+            step, total = int(m.group(2)), max(1, int(m.group(3)))
+            ratio = _hud_bar_ratio(plain)
+            if m.group(1).lower() == "done":
+                self.progress_pct = 100.0
+            else:
+                # encode ≈ 5%、decode ≈ 5%、steps 平分中间 90%；行内 bar 做 step 内插值。
+                self.progress_pct = round(min(99.0, 5.0 + ((step - 1) + ratio) / total * 90.0), 1)
+            return
+        pm = _HUD_PHASE_RE.search(plain)
+        if pm:
+            ratio = _hud_bar_ratio(plain)
+            if pm.group(1).lower() == "decode":
+                self.progress_pct = round(95.0 + ratio * 4.0, 1)
+            else:  # encode
+                self.progress_pct = round(ratio * 5.0, 1)
+
+    def begin_progress_assist(self, total_sec: float, cap: float = 98.0) -> None:
+        """为「tela 不报逐步百分比」的任务（视频超分）启动基于时间的进度估算。
+
+        total_sec 是预期总耗时；进度按 elapsed/total 平滑逼近 cap，但不会超过真实
+        HUD 百分比（effective_progress_pct 取两者较大值）。任务完成时会置 100%。
+        """
+        self.progress_assist_total = max(0.0, float(total_sec))
+        self.progress_assist_started = time.monotonic()
+        self.progress_assist_cap = max(1.0, min(99.0, float(cap)))
+
+    def end_progress_assist(self) -> None:
+        self.progress_assist_total = 0.0
+        self.progress_assist_started = 0.0
+
+    def effective_progress_pct(self) -> float:
+        """对外进度：真实 HUD 百分比优先，时间估算作为下限兜底。"""
+        real = self.progress_pct
+        est = -1.0
+        if self.running and self.progress_assist_total > 0:
+            elapsed = time.monotonic() - self.progress_assist_started
+            ratio = elapsed / self.progress_assist_total
+            # 平滑逼近 cap，越接近预期耗时增长越慢，避免提前顶到上限后停住。
+            est = round(self.progress_assist_cap * (1.0 - math.exp(-2.6 * ratio)), 1)
+        if real < 0:
+            return est
+        if est < 0:
+            return real
+        return max(real, est)
+
     def update_hud(self, lines: list[str]) -> None:
         self.hud_lines = list(lines)
         for raw_ln in lines:
@@ -2059,6 +2148,7 @@ class TaskManager:
             if plain and _HUD_MILESTONE_RE.search(plain):
                 self.progress_text = plain[:140]
                 self._record_hud_milestone(plain)
+                self._record_progress(plain)
                 break
         self._broadcast({"hud_lines": self.hud_lines})
 
@@ -2068,6 +2158,7 @@ class TaskManager:
         if plain:
             self.progress_text = plain[:140]
             self._record_hud_milestone(plain)
+            self._record_progress(plain)
         self._broadcast({"hud_status": self.hud_status})
 
     def set_run_meta(self, meta: dict[str, Any]) -> None:
@@ -2113,6 +2204,11 @@ class TaskManager:
             self.task_type = task_type
             self.title = title
             self.progress_text = "正在启动..."
+            self.progress_pct = -1.0
+            self.engine_stage = ""
+            self.progress_assist_total = 0.0
+            self.progress_assist_started = 0.0
+            self.progress_assist_cap = 98.0
             self.last_error = ""
             self.last_result = None
             self.started_at = time.monotonic()
@@ -2219,6 +2315,7 @@ class TaskManager:
         cwd: Path | None = None,
         env: dict[str, str] | None = None,
         capture_tela_hud: bool = False,
+        heartbeat: bool = False,
     ) -> int:
         if self.cancel_flag:
             raise RuntimeError("任务已取消")
@@ -2293,6 +2390,25 @@ class TaskManager:
             stream = proc.stdout
         with self.lock:
             self.proc = proc
+        self.log(f"[PROC] 子进程已启动 PID={proc.pid}")
+
+        # 长任务（尤其视频超分）可能连续十几分钟没有可识别的 HUD 里程碑，
+        # 用户会误以为第二个进程没拉起。这里给超分链路加低频心跳，明确证明进程仍在执行。
+        t0 = time.monotonic()
+        heartbeat_stop = threading.Event()
+        if heartbeat:
+            def _heartbeat() -> None:
+                while not heartbeat_stop.wait(15):
+                    if proc.poll() is not None or self.cancel_flag:
+                        break
+                    elapsed = time.monotonic() - t0
+                    # 只报运行时长和真实 HUD 阶段；不再展示不可靠的推算百分比。
+                    # 视频超分时 tela 恒为 step 1/1，推算值会长期停在 96%，反而误导用户。
+                    stage = (self.engine_stage or "").strip()
+                    detail = f" · {stage}" if stage else ""
+                    self.log(f"引擎运行中 · 已用 {fmt_elapsed(elapsed)}{detail}")
+
+            threading.Thread(target=_heartbeat, name="jv-engine-heartbeat", daemon=True).start()
 
         buf = ""
         last_cr_emit = 0.0
@@ -2334,6 +2450,7 @@ class TaskManager:
                 proc.terminate()
                 break
 
+        heartbeat_stop.set()
         if capture_tela_hud and self.hud_lines:
             summary_parts = [ANSI_RE.sub("", ln).replace("▀", "").strip() for ln in self.hud_lines]
             summary_parts = [s for s in summary_parts if s]
@@ -3119,6 +3236,7 @@ def select_quant_and_lora_flags(
     text_encoder: str = "",
     is_video: bool = True,
     explicit_vram_budget: str = "",
+    vram_budget_off: bool = False,
 ) -> list[str]:
     """Compiles verified Tela v0.4.x CLI flags (never emits deprecated v0.3 flags)."""
     flags: list[str] = []
@@ -3193,7 +3311,9 @@ def select_quant_and_lora_flags(
     if text_encoder and text_encoder.strip() not in ("", "auto"):
         flags += ["--text-encoder", text_encoder.strip()]
 
-    flags += compute_vram_budget_flags(vram_total_gb, vram_policy, explicit_budget=explicit_vram_budget)
+    flags += compute_vram_budget_flags(
+        vram_total_gb, vram_policy, explicit_budget=explicit_vram_budget, disabled=vram_budget_off
+    )
 
     # 4. Spark sparse attention (must be explicit because --checkpoint skips presets/default.txt!)
     sm = (spark_mode or "auto").strip().lower()
@@ -3410,8 +3530,12 @@ def _compute_streaming_budget(
     Returns (budget_flag_str, budget_gb, anti_wddm_triggered, resolved_mode)."""
     presets = compute_vram_budget_presets(vram_total_gb, vram_free_gb)
     bmode = (vram_budget_mode or "recommended").strip().lower()
-    if bmode not in ("recommended", "low", "high", "custom"):
+    if bmode not in ("off", "recommended", "low", "high", "custom"):
         bmode = "recommended"
+
+    # "Not set": skip the safety line entirely and let the engine choose.
+    if bmode == "off":
+        return "", 0.0, False, "off"
 
     # Explicit user custom GB safety line (always enforced!)
     if bmode == "custom" and float(vram_budget_custom_gb or 0.0) >= 4.0:
@@ -3596,7 +3720,7 @@ def evaluate_vram_and_window(
     need_commit_gb = (16 if text_int4 else 28) + (22 if is_int8_like else 13)
     commit_tight = bool(commit_avail_gb > 0 and commit_avail_gb < need_commit_gb)
 
-    mode_cn = {"low": "最低保守", "recommended": "推荐安全", "high": "最高激进", "custom": "手动自定义"}.get(resolved_bmode, "推荐安全")
+    mode_cn = {"off": "不设置", "low": "最低保守", "recommended": "推荐安全", "high": "最高激进", "custom": "手动自定义"}.get(resolved_bmode, "推荐安全")
 
     if commit_tight:
         level = "err"
@@ -4761,6 +4885,7 @@ def compile_video_plan(
         text_encoder=text_enc_arg,
         is_video=True,
         explicit_vram_budget=vplan["vram_budget"],
+        vram_budget_off=str(vplan.get("vram_budget_mode") or "") == "off",
     )
 
     cmd = [
@@ -5247,6 +5372,7 @@ def compile_swap_plan(
         text_encoder=text_enc_arg,
         is_video=True,
         explicit_vram_budget=vplan["vram_budget"],
+        vram_budget_off=str(vplan.get("vram_budget_mode") or "") == "off",
     )
 
     cmd = [
@@ -5499,6 +5625,7 @@ def compile_image_plan(
         text_encoder=text_enc_arg,
         is_video=False,
         explicit_vram_budget=vplan["vram_budget"],
+        vram_budget_off=str(vplan.get("vram_budget_mode") or "") == "off",
     )
 
     cmd = [
@@ -5751,7 +5878,8 @@ def compile_upscale_plan(
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, int(doc.get("gpu_cc") or 0), tela_version=str(doc.get("tela_version") or "")))
 
-    cmd: list[str] = ["render"]
+    # 与其他 compile_*_plan 一致：cmd[0] 必须是可执行文件，否则 run_cmd 的 Popen 会 WinError 2。
+    cmd: list[str] = [str(TELA_EXE), "render"]
     if src:
         cmd += ["-i", src]
     if spec:
@@ -5760,6 +5888,10 @@ def compile_upscale_plan(
     if int(req.seed) >= 0:
         cmd += ["--seed", str(int(req.seed))]
     cmd += extra_tokens
+    # 显式打开 tela 预览 HUD。--preview 默认 auto（只在 TTY 下输出），而我们用管道
+    # 捕获子进程输出，auto 会让视频超分全程零输出（日志空白、进度无法解析）。
+    if "--preview" not in cmd:
+        cmd += ["--preview", "on"]
     cmd += ["-o", out_path_str]
 
     has_errors = any(c["severity"] == "error" for c in conflicts)
@@ -6104,6 +6236,10 @@ class OpenFolderReq(BaseModel):
     select: bool = False
 
 
+class OpenImageReq(BaseModel):
+    path: str = ""
+
+
 class MediaRemoveReq(BaseModel):
     path: str = ""
 
@@ -6129,8 +6265,9 @@ class SettingsReq(BaseModel):
     models_dir: str | None = None
     gpu_device: int | None = None
     vram_policy: str | None = None
-    vram_budget_mode: str | None = None  # recommended | low | high | custom
+    vram_budget_mode: str | None = None  # off | recommended | low | high | custom
     vram_budget_custom_gb: float | None = None
+    ram_budget_mode: str | None = None  # off | auto | custom
     ram_budget_auto: bool | None = None
     ram_budget_custom_gb: float | None = None
     spill_dir: str | None = None
@@ -6472,6 +6609,26 @@ class UpscaleReq(BaseModel):
     extra_args: str = ""
 
 
+class UpscaleBatchReq(BaseModel):
+    """批量超分放大：inputs 为待放大的文件绝对路径列表，其余参数对所有项共享。"""
+    inputs: list[str] = []
+    upscaler: str = "relayvsr"
+    scale: float = 2.0
+    quant: str = "auto"
+    detail: float = 1.0
+    interval: int = 15
+    color_fix: str = "lab"
+    batch_size: int = 0
+    overlap: int = 2
+    tile: int = 0
+    tile_overlap: int = 64
+    noise: float = 1.0
+    seed: int = -1
+    crf: int = 16
+    pix_fmt: str = "yuv420p"
+    extra_args: str = ""
+
+
 class PreviewCmdReq(BaseModel):
     task: str = "video"  # video | swap | image | upscale
     mode: str = "pro"  # beginner | pro
@@ -6549,6 +6706,7 @@ def api_status() -> dict[str, Any]:
             "task_type": TASKS.task_type,
             "title": TASKS.title,
             "progress_text": TASKS.progress_text,
+            "progress_pct": TASKS.effective_progress_pct(),
             "elapsed_sec": TASKS.live_elapsed()[0],
             "elapsed_text": TASKS.live_elapsed()[1],
             "last_error": TASKS.last_error,
@@ -6595,6 +6753,7 @@ def api_task_state() -> dict[str, Any]:
         "task_type": TASKS.task_type,
         "title": TASKS.title,
         "progress_text": TASKS.progress_text,
+        "progress_pct": TASKS.effective_progress_pct(),
         "elapsed_sec": elapsed_sec,
         "elapsed_text": elapsed_text,
         "last_error": TASKS.last_error,
@@ -7649,11 +7808,16 @@ def api_save_settings(req: SettingsReq) -> dict[str, Any]:
         _invalidate_gpu_caches()
     if req.vram_policy is not None:
         cfg["vram_policy"] = req.vram_policy
-    if req.vram_budget_mode in ("recommended", "low", "high", "custom"):
+    if req.vram_budget_mode in ("off", "recommended", "low", "high", "custom"):
         cfg["vram_budget_mode"] = req.vram_budget_mode
     if req.vram_budget_custom_gb is not None:
         cfg["vram_budget_custom_gb"] = max(0.0, round(float(req.vram_budget_custom_gb), 1))
-    if req.ram_budget_auto is not None:
+    if req.ram_budget_mode in ("off", "auto", "custom"):
+        cfg["ram_budget_mode"] = req.ram_budget_mode
+        cfg["ram_budget_auto"] = req.ram_budget_mode == "auto"
+    elif req.ram_budget_auto is not None:
+        # 旧客户端只有布尔开关：false 视为自定义，true 视为自动。
+        cfg["ram_budget_mode"] = "auto" if req.ram_budget_auto else "custom"
         cfg["ram_budget_auto"] = bool(req.ram_budget_auto)
     if req.ram_budget_custom_gb is not None:
         cfg["ram_budget_custom_gb"] = max(0.0, round(float(req.ram_budget_custom_gb), 1))
@@ -9248,6 +9412,24 @@ def api_open_folder(req: OpenFolderReq | None = None) -> dict[str, Any]:
     if os.name == "nt":
         subprocess.Popen(["explorer", f"/select,{target}"] if select_file else ["explorer", str(target)])
     return {"ok": True, "path": str(target), "selected": select_file}
+
+
+@app.post("/api/open-image")
+def api_open_image(req: OpenImageReq) -> dict[str, Any]:
+    """用系统默认看图程序打开一张成品图片（仅允许输出目录内的图片文件）。"""
+    raw = (req.path or "").strip()
+    if not raw:
+        raise HTTPException(status_code=400, detail="缺少图片路径")
+    candidate = Path(raw).expanduser().resolve()
+    try:
+        candidate.relative_to(OUTPUT_DIR.resolve())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="只允许打开输出目录内的图片")
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="图片不存在")
+    if os.name == "nt":
+        os.startfile(str(candidate))
+    return {"ok": True, "path": str(candidate)}
 
 
 def _llm_is_local(base_url: str) -> bool:
@@ -11013,13 +11195,45 @@ def _worker_gen_upscale(req: UpscaleReq, cfg: dict[str, Any], doc: dict[str, Any
     _raise_if_plan_blocked(plan)
 
     eff = plan["effective"]
-    TASKS.log(f"执行原生高清超分 ({eff.get('family') or 'upscaler'} ×{eff.get('scale'):g})：{src_p.name} ...")
+    TASKS.log(f"执行超分放大 ({eff.get('family') or 'upscaler'} ×{eff.get('scale'):g})：{src_p.name} ...")
+
+    # tela 视频超分把整段视频当作 step 1/1，行内进度条恒为空，无法解析真实百分比。
+    # 用帧数/像素数估算一个预期耗时，给进度条一个平滑推进的下限，避免长时间停在 0~5%
+    # 后又瞬间到头。真实 HUD 若有更高百分比会优先显示。
+    if is_video:
+        probe = probe_media_file(src_p)
+        frames = int((float(probe.get("duration") or 0.0) * float(probe.get("fps") or 24.0)) or 0)
+        px = int(probe.get("width") or 0) * int(probe.get("height") or 0)
+        scale = float(eff.get("scale") or 2.0)
+        # 经验基线：RelayVSR ×2 在消费级卡约 0.18~0.30 秒/帧(720p)，高分辨率/高倍率线性放大。
+        # 720p≈0.92MP 作为基准像素，×2 为基准倍率。
+        per_frame = 0.22 * max(0.6, px / 921600.0) * max(0.7, scale / 2.0)
+        est_total = max(20.0, min(1200.0, frames * per_frame)) if frames else 120.0
+        TASKS.begin_progress_assist(est_total, cap=96.0)
+        TASKS.log(f"[进度] 视频超分预计约 {est_total:.0f} 秒（{frames} 帧）；tela 不回报帧级进度，改用任务状态指示。")
+
     render_started = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.monotonic()
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
+    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True, heartbeat=True)
+    TASKS.end_progress_assist()
+    if rc == 0 and out_path.is_file():
+        TASKS.progress_pct = 100.0
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"超分失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
     elapsed_sec = round(time.monotonic() - t0, 1)
+
+    # 放大成品写清输出分辨率：图片走文件头解析（png/jpeg/webp），视频走 ffprobe。
+    # tela 的输出容器/编码由 -o 的扩展名决定（CLI: -o out.mp4|out.png|folder/），
+    # 这里沿用输入扩展名（webp→webp / png→png / mp4→mp4），即「原格式输出」。
+    out_size = ""
+    if not is_video:
+        _w, _h = _image_size_from_header(out_path)
+        if _w and _h:
+            out_size = f"{_w}x{_h}"
+    if not out_size:
+        _probe = probe_media_file(out_path)
+        if int(_probe.get("width") or 0) and int(_probe.get("height") or 0):
+            out_size = f"{int(_probe['width'])}x{int(_probe['height'])}"
 
     _write_output_meta(out_path, {
         "kind": "upscale",
@@ -11029,6 +11243,8 @@ def _worker_gen_upscale(req: UpscaleReq, cfg: dict[str, Any], doc: dict[str, Any
         "upscaler": eff.get("upscaler"),
         "family": eff.get("family"),
         "scale": eff.get("scale"),
+        "size": out_size,
+        "out_ext": ext,
         "input": src,
         "params": req.model_dump(),
     })
@@ -11082,8 +11298,91 @@ def api_gen_swap(req: SwapGenReq) -> dict[str, Any]:
 def api_gen_upscale(req: UpscaleReq) -> dict[str, Any]:
     cfg = load_config()
     doc = run_tela_doctor(cfg.get("models_dir", ""))
-    label = f"原生高清超分 ({(req.upscaler or 'relayvsr').strip()})"
+    label = f"超分放大 ({(req.upscaler or 'relayvsr').strip()})"
     TASKS.start_task("generate", label, _worker_gen_upscale, req, cfg, doc)
+    return {"ok": True}
+
+
+def _worker_gen_upscale_batch(req: UpscaleBatchReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    """顺序批量超分：tela 单次只吃一个 -i，这里逐项跑，逐项更新任务信息并支持取消。"""
+    inputs = [str(p).strip() for p in req.inputs if str(p).strip()]
+    total = len(inputs)
+    if not total:
+        raise RuntimeError("批量放大没有可处理的媒体。")
+    results: list[dict[str, Any]] = []
+    failed: list[dict[str, str]] = []
+    batch_results: list[dict[str, Any]] = []  # 逐项状态（含输入/输出映射），供前端任务列表精确标记
+    shared = req.model_dump(exclude={"inputs"})
+    for idx, src in enumerate(inputs, 1):
+        if TASKS.cancel_flag:
+            TASKS.log("⏹ 批量放大已取消。")
+            break
+        name = Path(src).name
+        TASKS.progress_pct = 0.0  # 每项独立重启进度：从 0 开始，避免上一项的 100% 污染本项
+        TASKS.set_run_meta({
+            "kind": "upscale_batch",
+            "batch_index": idx,
+            "batch_total": total,
+            "batch_current": name,
+            "batch_results": list(batch_results),
+            "upscaler": req.upscaler,
+        })
+        TASKS.log(f"▶ 批量放大 {idx}/{total}：{name}")
+        TASKS.log(f"▶ 正在启动第 {idx}/{total} 项超分子进程...")
+        TASKS.progress_text = f"批量放大 {idx}/{total}：{name}"
+        sub = UpscaleReq(input_path=src, **shared)
+        try:
+            one = _worker_gen_upscale(sub, cfg, doc)
+            results.append(one)
+            batch_results.append({
+                "index": idx, "src": name, "ok": True,
+                "name": one.get("name") or "", "url": one.get("url") or "",
+                "out": one.get("path") or "",
+            })
+            TASKS.log(f"✅ 批量 {idx}/{total} 完成：{one.get('name') or name}")
+        except Exception as exc:
+            failed.append({"name": name, "error": str(exc)})
+            batch_results.append({"index": idx, "src": name, "ok": False, "err": str(exc)})
+            TASKS.log(f"❌ 批量 {idx}/{total} 失败：{name} — {exc}")
+        # 每条一结束就广播最新逐项状态（成功或失败），前端据此给对应任务打标签。
+        TASKS.set_run_meta({
+            "kind": "upscale_batch",
+            "batch_index": idx,
+            "batch_total": total,
+            "batch_current": "",
+            "batch_results": list(batch_results),
+            "upscaler": req.upscaler,
+        })
+    if not results and failed:
+        raise RuntimeError(f"批量放大全部失败：{failed[0]['error']}")
+    TASKS.set_run_meta({
+        "kind": "upscale_batch",
+        "batch_index": len(batch_results),
+        "batch_total": total,
+        "batch_current": "",
+        "batch_results": list(batch_results),
+        "succeeded": len(results),
+        "failed": len(failed),
+        "upscaler": req.upscaler,
+    })
+    return {
+        "kind": "upscale_batch",
+        "results": results,
+        "failed": failed,
+        "batch_results": batch_results,
+        "succeeded": len(results),
+        "total": total,
+        "name": results[-1].get("name") if results else "",
+        "path": results[-1].get("path") if results else "",
+    }
+
+
+@app.post("/api/generate/upscale/batch")
+def api_gen_upscale_batch(req: UpscaleBatchReq) -> dict[str, Any]:
+    cfg = load_config()
+    doc = run_tela_doctor(cfg.get("models_dir", ""))
+    label = f"批量超分放大 ({(req.upscaler or 'relayvsr').strip()}) ×{len(req.inputs)}"
+    TASKS.start_task("generate", label, _worker_gen_upscale_batch, req, cfg, doc)
     return {"ok": True}
 
 

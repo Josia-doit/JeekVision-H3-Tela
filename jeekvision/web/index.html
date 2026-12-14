@@ -141,7 +141,6 @@
   html[data-theme="dark"] .st-tl { background: repeating-linear-gradient(90deg, var(--surface) 0, var(--surface) calc(100% / 24), var(--soft) calc(100% / 24), var(--soft) calc(100% / 24 + 1px)); }
   html[data-theme="dark"] .st-tl-total { background: var(--soft); }
   html[data-theme="dark"] .st-slot .st-slot-n { background: rgba(30,24,51,.85); color: var(--ink); }
-  html[data-theme="dark"] .st-ref-tag.type-image { background: var(--blue-s); color: var(--blue); }
   html[data-theme="dark"] .st-ref-tag.bad { background: var(--red-s); color: var(--red); }
   html[data-theme="dark"] .st-ref-tag.bad .at-bad { background: var(--red-l); color: var(--red); }
   html[data-theme="dark"] .st-at-item:hover { background: var(--soft); }
@@ -416,10 +415,13 @@
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     background: #000; border-radius: 10px; overflow: hidden;
   }
+  /* 预览画面专属比例容器：JS 按位图宽高比给它设尺寸，flex 让容器整体居中，
+     canvas 填满容器。容器与预览窗共用同一套 flex 居中，避免画面自身尺寸参与居中计算。 */
+  .gw-hud-frame { flex: 0 0 auto; display: flex; align-items: stretch; justify-content: center; }
   /* Bitmap HUD: one canvas element instead of thousands of ANSI <span> nodes. */
   .gw-hud-bitmap {
-    flex: 0 0 auto; image-rendering: pixelated; transform-origin: center center;
-    user-select: none;
+    display: block; width: 100%; height: 100%; image-rendering: pixelated;
+    transform-origin: center center; user-select: none;
   }
   .gw-result {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -501,7 +503,9 @@
   .sub { font-size: 11.5px; font-weight: 400; color: var(--ink-3); }
   .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
   .g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9px; }
-  .g2 > *, .g3 > *, select { min-width: 0; }
+  .g4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+  .g6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; }
+  .g2 > *, .g3 > *, .g4 > *, .g6 > *, select { min-width: 0; }
 
   .seg { display: flex; gap: 4px; padding: 3px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); }
   .seg-item {
@@ -691,6 +695,11 @@
   .cfg-vram-manual input[type=range] { flex: 1 1 auto; min-width: 120px; accent-color: var(--purple); cursor: pointer; }
   .cfg-vram-manual input[type=number] { width:64px; flex:0 0 auto; }
   .cfg-vram-manual.disabled { opacity: .45; pointer-events: none; }
+  /* 预算三档滑块：不设置 / 自动 / 自定义 */
+  .cfg-budget-mode { width: 238px; flex: 0 0 238px; display: flex; flex-direction: column; gap: 2px; }
+  .cfg-budget-mode input[type=range] { width: 100%; accent-color: var(--purple); cursor: pointer; }
+  .cfg-budget-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); }
+  .cfg-budget-scale span[data-active="1"] { color: var(--purple); font-weight: 700; }
 
   /* ================= LAYOUTS ================= */
   .b-layout {
@@ -1209,15 +1218,21 @@
   body.jv-layout .dev-strip { flex: 1 1 auto; justify-content: flex-start; min-width: 0; }
   .jv-shell { display: flex; height: calc(100vh - 56px); overflow: hidden; }
   /* 独立超分页：在统一布局下占据主内容区，左侧导航常驻（左侧 96px = st-nav 宽度）。 */
-  body.jv-layout #upscaleView:not(.hidden) { position: fixed; top: 56px; left: 96px; right: 0; bottom: 0; z-index: 6; overflow-y: auto; background: var(--bg); padding: 16px 20px 60px; }
+  /* 对齐视频页 jv-shell：容器自身无 padding/gap，侧栏贴窗口右上角，滚动条留白交给 .up-main。 */
+  body.jv-layout #upscaleView:not(.hidden) { position: fixed; top: 56px; left: 96px; right: 0; bottom: 0; z-index: 6; overflow: hidden; background: var(--bg); padding: 0; display: flex; flex-direction: column; }
   body.preview-mode.jv-layout #upscaleView:not(.hidden) { left: 0; }
-  /* 超分页两栏：左侧设置区填满空白，右侧复用侧栏卡片展示最近生成历史。 */
-  .up-layout { display: flex; gap: 16px; align-items: flex-start; }
-  .up-main { flex: 1 1 auto; min-width: 0; }
+  /* 超分页两栏：左右各自独立滚动（对齐视频页 stMain/stSide 风格），设置区翻页时历史栏不跟随。 */
+  .up-layout { display: flex; gap: 0; align-items: stretch; flex: 1 1 auto; min-height: 0; }
+  .up-main { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 14px 16px 48px; }
   .up-main .stack { max-width: none; }
-  .up-side { width: 280px; flex: 0 0 280px; display: flex; flex-direction: column; gap: 10px; }
+  .up-side { width: 238px; flex: 0 0 238px; background: var(--surface); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; padding: 12px; overflow-y: auto; }
   .up-side .st-side-sec { width: 100%; }
-  @media (max-width: 1180px) { .up-layout { flex-direction: column; } .up-side { width: 100%; flex: 1 1 auto; } }
+  @media (max-width: 1180px) {
+    body.jv-layout #upscaleView:not(.hidden) { overflow-y: auto; display: block; }
+    .up-layout { display: flex; flex-direction: column; align-items: stretch; }
+    .up-main { overflow-y: visible; padding: 14px 16px 48px; }
+    .up-side { width: 100%; flex: 0 0 auto; overflow-y: visible; }
+  }
   .st-nav { width: 96px; flex: 0 0 96px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; padding: 12px 8px; gap: 10px; overflow-y: auto; }
   .st-nav-group { display: flex; flex-direction: column; gap: 5px; }
   .st-nav-cap { display: none; }
@@ -1341,7 +1356,7 @@
   .jv-scroll-dock .jv-dock-gen:disabled { opacity: .55; cursor: not-allowed; }
   .jv-scroll-dock .jv-dock-gen svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .jv-scroll-dock.dragging { transition: none; opacity: .9; }
-  .st-media-item.used::after { content: '✅'; position: absolute; right: 2px; bottom: 2px; z-index: 3; font-size: 13px; line-height: 1; text-shadow: 0 1px 3px rgba(0,0,0,.4); pointer-events: none; }
+  .st-media-item.used::after { content: '✅'; position: absolute; left: 2px; top: 2px; z-index: 3; font-size: 13px; line-height: 1; text-shadow: 0 1px 3px rgba(0,0,0,.4); pointer-events: none; }
   /* 素材库+提示词左右结构大卡片 */
   .st-hub-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
   .st-hub-tabs { display: flex; align-items: flex-end; gap: 6px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -1492,6 +1507,120 @@
   #stImgMediaStrip.st-media-strip { flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; gap: 7px; max-height: 190px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
   #stImgMediaStrip .st-media-item { width: 52px; height: 52px; }
   #stImgMediaStrip .st-media-empty { width: 52px; flex: 0 0 52px; height: 52px; }
+  /* 超分页：本地地址清空按钮 + 资产库快速选择区（默认1行/展开3行滚动，左上✅，桌面灰化） */
+  .up-input-clear { flex:0 0 auto; width:32px; height:32px; padding:0; border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--ink-2); font-size:18px; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:.15s; }
+  .up-input-clear:hover { border-color:var(--purple); color:var(--red); background:var(--red-s); }
+  /* 放大器 / VAE 选择：两个下拉按比例弹性填满整行，随窗口自适应 */
+  .up-model-field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .up-field-amp { flex:1.5 1 0; }
+  .up-field-vae { flex:1.2 1 0; }
+  .up-field-narrow { flex:0 0 118px; }
+  .up-model-sel { width:100%; min-width:0; max-width:100%; }
+  .up-model-lbl { font-size:11px; font-weight:700; color:var(--ink-2); white-space:nowrap; }
+  .up-sel-narrow { height:32px; padding:0 6px; font-size:11.5px; }
+  .up-vae-line { display:flex; align-items:center; gap:6px; min-width:0; }
+  .up-vae-line .up-model-sel { flex:1; min-width:0; }
+  .up-vae-line.short .up-model-sel { flex:1; min-width:0; }
+  .up-get-model { height:32px; padding:0 9px; font-size:11.5px; white-space:nowrap; flex:0 0 auto; margin-left:auto; align-self:flex-end; }
+  .up-model-row { align-items:flex-end !important; flex-wrap:wrap; }
+  /* 放大器卡片置顶：只改视觉顺序，不改 DOM，原有 id/逻辑保持不变。 */
+  .up-main .stack > #up-2 { order:-1; }
+  .up-model-sel:disabled { opacity:.5; cursor:not-allowed; background:var(--soft); }
+  /* 超分页：选择区左右两栏（左上传+资产库 / 右任务列表），任务列表逐条进度与总进度。 */
+  .up-pick-layout { display:flex; gap:14px; align-items:stretch; }
+  .up-pick-left, .up-pick-right { flex:1 1 0; min-width:0; display:flex; flex-direction:column; }
+  .up-upload-btn { width:100%; white-space:normal; }
+  .up-lib-pick { margin-top:12px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--surface); }
+  .up-lib-hd { display:flex; align-items:center; justify-content:space-between; padding:7px 10px; font-size:12px; font-weight:700; color:var(--ink); border-bottom:1px solid var(--line); background:var(--soft); }
+  .up-lib-toggle { border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--purple); font-size:11.5px; font-weight:700; padding:3px 9px; cursor:pointer; transition:.15s; white-space:nowrap; }
+  .up-lib-toggle:hover { border-color:var(--purple); background:var(--blue-s); }
+  /* 资产库快选：默认两行（每行约 64px + gap），超过两行才显示「展开」。 */
+  .up-lib-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(60px,1fr)); gap:6px; padding:8px; max-height:136px; overflow:hidden; }
+  .up-lib-grid.expanded { max-height:280px; overflow-y:auto; overflow-x:hidden; }
+  .up-lib-item { position:relative; height:64px; border:1px solid var(--line); border-radius:7px; overflow:hidden; cursor:pointer; background:var(--soft); transition:.12s; }
+  .up-lib-item:hover { border-color:var(--purple); box-shadow:0 0 0 2px var(--blue-s); }
+  .up-lib-item img, .up-lib-item video { width:100%; height:100%; object-fit:cover; pointer-events:none; }
+  .up-lib-item .up-lib-play { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2; width:24px; height:24px; border-radius:50%; background:rgba(30,24,51,.62); display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .up-lib-item .up-lib-play i { color:#fff; font-size:11px; font-style:normal; line-height:1; margin-left:2px; }
+  .up-lib-item .up-lib-typ { position:absolute; left:2px; bottom:2px; max-width:calc(100% - 4px); font-size:9px; background:rgba(30,24,51,.78); color:#fff; padding:0 3px; border-radius:3px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; z-index:2; }
+  .up-lib-item.in-list { border-color:var(--green-l); box-shadow:inset 0 0 0 2px var(--green-l); }
+  .up-lib-added { position:absolute; right:2px; top:2px; z-index:4; min-width:16px; height:16px; padding:0 3px; border-radius:8px; background:var(--green); color:#fff; font-size:10px; font-weight:700; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .up-lib-empty { grid-column:1/-1; font-size:11.5px; color:var(--ink-3); padding:14px 4px; text-align:center; }
+  /* 任务列表 */
+  .up-queue-hd { display:flex; align-items:center; justify-content:space-between; padding:7px 10px; font-size:12px; font-weight:700; color:var(--ink); border:1px solid var(--line); border-bottom:none; border-radius:10px 10px 0 0; background:var(--soft); }
+  .up-queue-list { flex:1 1 auto; min-height:132px; max-height:280px; overflow-y:auto; border:1px solid var(--line); background:var(--surface); padding:6px; }
+  .up-queue-empty { font-size:11.5px; color:var(--ink-3); padding:18px 6px; text-align:center; }
+  .up-queue-item { position:relative; padding:7px 30px 7px 8px; margin-bottom:5px; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+  .up-queue-item:last-child { margin-bottom:0; }
+  .up-queue-item.running { border-color:var(--purple); background:var(--blue-s); }
+  .up-queue-item.done { border-color:var(--green-l); }
+  .up-queue-item.error { border-color:var(--red); }
+  .up-queue-no { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 4px; margin-right:6px; border-radius:5px; background:var(--soft); color:var(--ink-2); font-size:10.5px; font-weight:700; }
+  .up-queue-name { font-size:11.5px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; max-width:calc(100% - 30px); display:inline-block; }
+  .up-queue-del { position:absolute; right:5px; top:5px; width:22px; height:22px; padding:0; border:none; border-radius:50%; background:transparent; color:var(--ink-3); font-size:16px; line-height:1; cursor:pointer; }
+  .up-queue-del:hover { background:var(--red-s); color:var(--red); }
+  .up-queue-tag { margin-left:6px; font-size:10.5px; font-weight:700; white-space:nowrap; }
+  .up-queue-item.done .up-queue-tag { color:var(--green); }
+  .up-queue-item.error .up-queue-tag { color:var(--red); }
+  /* 运行中任务：旋转指示环，不再使用会随数值重建而跳动的百分比子进度条。 */
+  .up-run-spin { flex:0 0 auto; width:14px; height:14px; border-radius:50%; border:2px solid rgba(124,58,237,.22); border-top-color:var(--purple); animation:upSpin .9s linear infinite; }
+  @keyframes upSpin { to { transform:rotate(360deg); } }
+  .up-queue-total { display:flex; align-items:center; gap:8px; margin-top:8px; }
+  /* 总进度按任务数等分；已完成格填实，当前格用与视频生成一致的彩虹缓慢流动。 */
+  .up-total-bar { display:flex; flex:1 1 auto; gap:4px; height:12px; border-radius:7px; background:transparent; overflow:hidden; }
+  .up-total-segs { display:flex; flex:1 1 auto; gap:4px; min-width:0; height:100%; }
+  .up-total-seg { position:relative; flex:1 1 0; min-width:6px; height:100%; border-radius:6px; background:var(--soft); overflow:hidden; transition:background .25s ease; }
+  .up-total-seg > i { display:block; width:0; height:100%; border-radius:6px; }
+  .up-total-seg.done > i { width:100%; background:linear-gradient(90deg,#6D28D9,var(--purple)); }
+  .up-total-seg.running > i {
+    width:100%;
+    background:linear-gradient(90deg,#7C3AED,#2563EB,#0891B2,#059669,#65A30D,#CA8A04,#EA580C,#DC2626,#DB2777,#9333EA,#7C3AED);
+    background-size:200% 100%;
+    animation:st-rainbow 4.2s linear infinite;
+  }
+  .up-total-txt { font-size:12px; color:var(--ink-2); font-weight:700; min-width:34px; text-align:right; font-variant-numeric:tabular-nums; }
+  .up-finish-btn { white-space:nowrap; }
+  .up-cta-row { display:flex; align-items:center; gap:8px; margin-top:12px; }
+  /* 生成浮层面板：左任务列表 + 右运行日志，底部总进度横跨两栏。 */
+  /* 无遮罩：面板周围保持透明，方便同时观察系统监控；只有面板本身接收点击。 */
+  .up-run-mask { position:fixed; inset:0; z-index:270; background:transparent; backdrop-filter:none; pointer-events:none; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .up-run-mask.hidden { display:none; }
+  .up-run-box { width:min(1200px,96vw); height:min(680px,92vh); display:flex; flex-direction:column; pointer-events:auto; background:var(--surface); border-radius:16px; overflow:hidden; box-shadow:0 24px 80px rgba(0,0,0,.45); }
+  .up-run-hd { display:flex; align-items:center; gap:12px; padding:12px 18px; border-bottom:1px solid var(--line); }
+  .up-run-hd h3 { font-size:14px; font-weight:700; color:var(--ink); }
+  .up-run-hd .up-run-stage { font-size:12px; color:var(--ink-2); flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .up-run-body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); }
+  .up-run-col { display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .up-run-col + .up-run-col { border-left:1px solid var(--line); }
+  .up-run-col-hd { padding:9px 14px; font-size:12px; font-weight:700; color:var(--ink); background:var(--soft); border-bottom:1px solid var(--line); }
+  .up-run-tasks { flex:1; min-height:0; overflow-y:auto; padding:10px; }
+  .up-run-task { padding:9px 11px; margin-bottom:7px; border:1px solid var(--line); border-radius:9px; background:var(--surface); }
+  .up-run-task.running { border-color:var(--purple); background:var(--blue-s); }
+  .up-run-task.done { border-color:var(--green-l); }
+  .up-run-task.error { border-color:var(--red); }
+  .up-run-task .rt-top { display:flex; align-items:center; gap:7px; }
+  .up-run-task .rt-no { flex:0 0 auto; min-width:19px; height:19px; padding:0 4px; border-radius:5px; background:var(--soft); color:var(--ink-2); font-size:10.5px; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .up-run-task .rt-name { flex:1; min-width:0; font-size:12px; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .up-run-task .rt-tag { flex:0 0 auto; font-size:11px; font-weight:700; }
+  .up-run-task.done .rt-tag { color:var(--green); }
+  .up-run-task.error .rt-tag { color:var(--red); }
+  .up-run-task.running .rt-tag { color:var(--purple); }
+  .up-run-task.running .rt-top { color:var(--purple); }
+  .up-run-log { flex:1; min-height:0; overflow-y:auto; padding:10px 12px; margin:0; border-radius:0; max-height:none; }
+  .up-run-ft { display:flex; align-items:center; gap:12px; padding:11px 18px; border-top:1px solid var(--line); background:var(--soft); }
+  .up-run-ft .up-run-ft-lbl { font-size:12px; font-weight:700; color:var(--ink-2); flex:0 0 auto; }
+  .up-run-ft .up-total-bar { height:13px; }
+  /* 图片预览工具栏：缩小 / 百分比 / 放大 / 自适应 / 原始大小 / 本地查看器 */
+  .st-detail-view, .st-mv-bd { position:relative; }
+  .st-img-stage { position:absolute; inset:0; display:block; overflow:hidden; touch-action:none; cursor:grab; }
+  .st-img-stage.dragging { cursor:grabbing; }
+  .st-img-stage img { position:absolute; left:0; top:0; display:block; transform-origin:0 0; max-width:none; max-height:none; user-select:none; -webkit-user-drag:none; box-shadow:0 10px 40px rgba(0,0,0,.35); }
+  .st-img-tools { position:absolute; left:50%; bottom:12px; transform:translateX(-50%); z-index:5; display:flex; align-items:center; gap:2px; padding:4px 6px; border-radius:10px; background:rgba(17,16,30,.9); border:1px solid rgba(255,255,255,.14); box-shadow:0 6px 22px rgba(0,0,0,.4); backdrop-filter:blur(6px); }
+  .st-img-tools button { width:30px; height:28px; padding:0; border:none; border-radius:6px; background:transparent; color:#E2E8F0; cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:16px; line-height:1; transition:.15s; }
+  .st-img-tools button:hover { background:rgba(167,139,250,.25); color:#fff; }
+  .st-img-tools button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .st-img-tools .st-img-pct { min-width:52px; text-align:center; font-size:11.5px; font-weight:700; color:#DDD6FE; font-variant-numeric:tabular-nums; cursor:pointer; user-select:none; }
+  .st-img-tools .st-img-sep { width:1px; height:18px; background:rgba(255,255,255,.18); margin:0 3px; }
   .st-slots-row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin-top: 2px; }
   .st-slot-group { display: flex; flex-direction: column; min-width: 0; width: 100%; }
   .st-slot-group-cap { position: relative; font-size: 11px; color: var(--ink); font-weight: 700; padding: 3px 0 9px; text-align: center; white-space: nowrap; }
@@ -1578,9 +1707,14 @@
   .st-shot-frames { display:flex; gap:7px; margin-top:7px; }
   .st-shot-frame { display:flex; align-items:center; gap:5px; font-size:11.5px; color:var(--ink-2); }
   .st-shot-frame img { width:34px; height:34px; object-fit:cover; border-radius:5px; border:1px solid var(--line); }
-  .st-ref-tag { display:inline-flex; align-items:center; gap:3px; vertical-align:middle; margin:0 1px; padding:1px 5px 1px 2px; border-radius:5px; font-size:11.5px; font-weight:700; line-height:1.5; user-select:none; white-space:nowrap; }
+  .st-ref-tag { display:inline-flex; align-items:center; gap:3px; vertical-align:middle; margin:0 1px; padding:1px 5px 1px 2px; border-radius:5px; font-size:11.5px; font-weight:700; line-height:1.5; user-select:text; white-space:nowrap; cursor:pointer; }
+  /* 卡片像浏览器图片一样整块高亮；单击整块选中由 stOnPromptRichClick 的 selectNode 保证。
+     user-select 用 text 而非 all：all 会在拖过卡片时与逐字符选择反复抢占，产生闪烁；
+     contenteditable=false 本身是原子单元，拖过它会整块进选区，配合 ::selection 整块变蓝。 */
+  .st-ref-tag::selection { background:#3b82f6; color:#fff; }
+  .st-ref-tag *::selection { background:#3b82f6; color:#fff; }
   .st-ref-tag img { width:18px; height:18px; object-fit:cover; border-radius:3px; }
-  .st-ref-tag.type-image { background:#EDE9FE; color:#5B21B6; }
+  .st-ref-tag.type-image { background:#FEF3C7; color:#B45309; }
   .st-ref-tag.type-video { background:#DBEAFE; color:#1D4ED8; }
   .st-ref-tag.type-audio { background:#DCFCE7; color:#15803D; }
   .st-ref-tag .tag-key { opacity:.7; font-weight:600; font-size:10px; }
@@ -1589,9 +1723,14 @@
   .st-ref-tag.bad .at-bad { width:18px; height:18px; border-radius:3px; background:var(--red-l); color:var(--red); display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; }
   .st-ref-tag.bad .at-bad svg { width:13px; height:13px; }
   .st-ref-tag.bad .tag-key { color:var(--red); opacity:.85; }
-  .st-at-menu { position:absolute; z-index:50; left:8px; top:8px; max-width:min(560px,94%); background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 12px 34px rgba(30,24,51,.18); padding:8px; display:flex; gap:7px; flex-wrap:wrap; }
+  .st-at-menu { position:absolute; z-index:50; left:8px; top:8px; max-width:min(560px,94%); background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 12px 34px rgba(30,24,51,.18); padding:8px; display:flex; gap:10px; }
   .st-at-menu.hidden { display:none; }
+  /* @ 列表两列竖排：左列图像(最多9项)，右列视频(3)+音频(3)。列内竖排，超出各自滚动。 */
+  .st-at-col { display:flex; flex-direction:column; gap:5px; min-width:0; }
+  .st-at-col.pic { flex:0 0 auto; }
+  .st-at-col.av { flex:0 0 auto; border-left:1px solid var(--line); padding-left:10px; }
   .st-at-item { display:flex; align-items:center; gap:6px; border:1px solid var(--line); border-radius:8px; padding:4px 7px; cursor:pointer; background:var(--soft); font-size:11.5px; }
+  .st-at-item.active, .st-at-item.at-active { border-color:var(--purple); background:#f6f2ff; }
   .st-at-item:hover { border-color:var(--purple); background:#f6f2ff; }
   .st-at-item img, .st-at-item .at-ph { width:30px; height:30px; object-fit:cover; border-radius:5px; background:#ece9f5; display:flex; align-items:center; justify-content:center; color:var(--ink-3); font-size:14px; }
   .st-at-item .at-key { font-weight:700; color:var(--purple); }
@@ -1684,7 +1823,8 @@
   .st-detail-modal { position:fixed; inset:0; background:rgba(30,24,51,.55); z-index:250; display:flex; align-items:center; justify-content:center; }
   .st-detail-box { width:min(1500px,94vw); height:min(1100px,94vh); display:grid; grid-template-columns:minmax(0,1fr) 390px; background:var(--surface); border-radius:15px; overflow:hidden; box-shadow:0 20px 70px rgba(30,24,51,.3); }
   .st-detail-view { background:#120F1E; display:flex; align-items:center; justify-content:center; min-width:0; min-height:0; padding:14px; overflow:hidden; }
-  .st-detail-view video, .st-detail-view img { max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; border-radius:8px; }
+  /* 只约束直接放入预览区的图片/视频；缩放舞台内的图片由 transform 控制，不能再被 max-width 二次缩放。 */
+  .st-detail-view > video, .st-detail-view > img { max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; border-radius:8px; }
   .st-detail-side { display:flex; flex-direction:column; min-height:0; overflow:hidden; border-left:1px solid var(--line); }
   .st-detail-hd { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; padding:14px 16px; border-bottom:1px solid var(--line); }
   .st-detail-hd h2 { font-size:14px; font-weight:700; color:var(--ink); word-break:break-all; }
@@ -1834,49 +1974,74 @@
     <div class="stack">
     <section class="card" id="up-1">
       <h3 data-i18n-key="up.h1">选择要放大的媒体</h3>
-      <div class="sub" style="font-size:12px;margin-bottom:8px;" data-i18n-key="up.h1sub">支持图片（png/jpg/webp）与视频（mp4/mov/mkv）。原生 2D/3D 超分，默认放大 2 倍。</div>
-      <div class="row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-        <button class="btn" onclick="pickFile('upscaleInput')" data-i18n-key="up.upload">上传图片 / 视频</button>
-        <input type="text" id="upInputPath" class="st-input" data-i18n-key="up.pathPh" placeholder="或粘贴已有素材路径" style="flex:1;min-width:260px;" oninput="stOnUpscaleInput()" />
+      <div class="sub" style="font-size:12px;margin-bottom:10px;" data-i18n-key="up.h1sub">支持图片（png/jpg/webp）与视频（mp4/mov/mkv）。原生 2D/3D 超分，默认放大 2 倍。可一次选多个文件，或点右侧资产库加入。</div>
+      <div class="up-pick-layout">
+        <!-- 左栏：上传 + 资产库选择 -->
+        <div class="up-pick-left">
+          <button class="btn up-upload-btn" onclick="pickFile('upscaleMulti')" data-i18n-key="up.upload">上传图片 / 视频（可多选）</button>
+          <div class="up-lib-pick" id="upLibPick">
+            <div class="up-lib-hd"><span data-i18n-key="up.libTitle">从资产库选择</span><button type="button" class="up-lib-toggle hidden" id="upLibToggle" onclick="stToggleUpLib()">展开 ▾</button></div>
+            <div class="up-lib-grid" id="upLibGrid"></div>
+          </div>
+        </div>
+        <!-- 右栏：任务列表 -->
+        <div class="up-pick-right">
+          <div class="up-queue-hd"><span data-i18n-key="up.queueTitle">放大任务列表</span><span style="display:flex;gap:6px;"><button type="button" class="up-lib-toggle" id="upQueueRemoveDone" onclick="stRemoveDoneUpTasks()" data-i18n-key="up.queueRemoveDone">移除完成</button><button type="button" class="up-lib-toggle" id="upQueueClear" onclick="stClearUpTasks()" data-i18n-key="up.queueClear">清空</button></span></div>
+          <div class="up-queue-list" id="upQueueList"></div>
+        </div>
       </div>
-      <div id="upInputPreview" class="sub" style="font-size:12px;margin-top:6px;">尚未选择文件</div>
     </section>
 
     <section class="card" id="up-2">
       <h3 data-i18n-key="up.h2">选择放大器</h3>
-      <div class="row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-        <select id="upUpscaler" class="st-select" onchange="stOnUpscaleChange()" data-tip="relayvsr=2倍极速（几秒出片，最低3GB显存）；relayvsr-x4=原生4倍（tela 0.5.20+，需×4底座+×4 VAE）；seedvr2=3B质感时序（皮肤纹理自然）；seedvr2-7b=7B Sharp旗舰锐度（最吃显存）。均支持图片与视频，保留原始帧率与音轨。">
-          <option value="relayvsr" data-i18n-key="up.optRelay2">RelayVSR ×2（极速 · 推荐）</option>
-          <option value="relayvsr-x4" data-i18n-key="up.optRelay4">RelayVSR ×4（原生 4 倍 · tela 0.5.20）</option>
-          <option value="seedvr2" data-i18n-key="up.optSeed3">SeedVR2 3B（质感时序）</option>
-          <option value="seedvr2-7b" data-i18n-key="up.optSeed7">SeedVR2 7B Sharp（旗舰锐度）</option>
-        </select>
-        <span id="upModelStatus" class="badge b-ghost">检测模型中…</span>
+      <div class="row up-model-row" style="display:flex;gap:10px;">
+        <div class="up-model-field up-field-amp">
+          <span class="up-model-lbl" data-i18n-key="up.ampLabel">选择超分放大主模型</span>
+          <select id="upUpscaler" class="st-select up-model-sel" onchange="stOnUpscaleChange()" data-tip="relayvsr=2倍极速（几秒出片，最低3GB显存）；relayvsr-x4=原生4倍（tela 0.5.20+，需×4底座+×4 VAE）；seedvr2=3B质感时序（皮肤纹理自然）；seedvr2-7b=7B Sharp旗舰锐度（最吃显存）。均支持图片与视频，保留原始帧率与音轨。⭐=已下载，⬇=未下载。"></select>
+        </div>
+        <div class="up-model-field up-field-vae">
+          <span class="up-model-lbl" data-i18n-key="up.vaeLabel">VAE 模型（自动匹配）</span>
+          <div class="up-vae-line" id="upVaeLine">
+            <select id="upVae" class="st-select up-model-sel" onchange="stOnUpscaleChange()" data-tip="tela 按放大器底座自动加载配套 VAE，这里显示当前底座对应的解码器及其下载状态，无需手动选择。RelayVSR ×2/×4 各用专属 Flash VAE，SeedVR2 3B/7B 共用 EMA VAE。"></select>
+          </div>
+        </div>
+        <div class="up-model-field up-field-narrow">
+          <span class="up-model-lbl" data-i18n-key="up.quant">量化</span>
+          <select id="upQuant" class="st-select up-sel-narrow" data-tip="模型用多大的数字精度来算。自动=INT8（省显存、推荐，8GB 卡必选）；BF16=不压缩、画质稍好但显存翻倍；INT8=强制压缩。" onchange="stOnUpscaleChange()"><option value="auto">自动</option><option value="int8">INT8</option><option value="bf16">BF16</option></select>
+        </div>
+        <div class="up-model-field up-field-narrow">
+          <span class="up-model-lbl" data-i18n-key="up.scaleLabel">放大倍率</span>
+          <select id="upScale" class="st-select up-sel-narrow" data-tip="最终放大几倍。选 RelayVSR 时自动锁定为底座匹配的倍数（×2 或 ×4），不可修改；选 SeedVR2 时可在这里自由选择。" onchange="stOnUpscaleChange()"><option value="2">×2</option><option value="1">×1</option><option value="4">×4</option></select>
+        </div>
+        <button type="button" id="upGetModel" class="btn btn-sm up-get-model hidden" onclick="stUpscaleGotoModel()" data-i18n-key="up.getModel">获取模型</button>
       </div>
-      <div class="sub" style="font-size:12px;margin-top:8px;" data-i18n-key="up.h2sub">放大模型需在「模型管理 → 高清超分」下载。RelayVSR 几秒出片；SeedVR2 更重、更吃显存。</div>
+      <div class="sub up-model-guide" style="font-size:12px;margin-top:10px;line-height:1.75;" data-i18n-key="up.h2sub">放大模型需在「模型管理 → 高清超分」下载。RelayVSR ×2 极速（几秒出片、约 3GB 显存，推荐日常）；RelayVSR ×4 原生 4 倍（画质更细、更吃显存）；SeedVR2 3B 质感时序（皮肤纹理自然、速度中等）；SeedVR2 7B Sharp 旗舰锐度（最吃显存、单张精修）。均保留原帧率与音轨。</div>
     </section>
 
     <section class="card" id="up-3">
       <h3 data-i18n-key="up.h3">输出设置</h3>
-      <div class="grid g3" style="margin-top:10px;">
-        <label><span data-i18n-key="up.scale" data-tip="输出放大倍率。relayvsr 会自动匹配所选底座的倍率（×2 或 ×4）；seedvr2 默认 ×2。">倍率</span> <select id="upScale" class="st-select" onchange="stOnUpscaleChange()"><option value="2">×2</option><option value="1">×1</option><option value="4">×4</option></select></label>
-        <label><span data-i18n-key="up.quant" data-tip="量化精度。自动=INT8-ConvRot（预量化模型直接用，FP16/BF16 底座在 256 对齐时实时转 INT8-ConvRot）；bf16 退出量化，画质更接近原版但显存翻倍。">量化</span> <select id="upQuant" class="st-select" onchange="stOnUpscaleChange()"><option value="auto">自动</option><option value="int8">INT8</option><option value="bf16">BF16</option></select></label>
-        <label><span data-i18n-key="up.colorFix" data-tip="色彩校正方式（仅 SeedVR2 生效）。lab=CIELAB 匹配（默认）；wavelet=小波匹配；adain=自适应实例归一化；off=关闭。">色彩校正</span> <select id="upColorFix" class="st-select" onchange="stOnUpscaleChange()"><option value="lab">LAB</option><option value="wavelet">Wavelet</option><option value="adain">AdaIN</option><option value="off">关闭</option></select></label>
-        <label><span data-tip="Flash 解码器相对双三次插值的残差细节强度（仅 RelayVSR 生效）。范围 0~1，默认 1.0；调低更柔和、减少过锐和噪点。">细节 detail</span> <input type="number" id="upDetail" class="st-input" value="1" min="0" max="1" step="0.1" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="视频 DiT 条件的关键帧步长（仅 RelayVSR 生效）。默认 15；数值越小关键帧越密、时序更稳但更慢。">间隔 interval</span> <input type="number" id="upInterval" class="st-input" value="15" min="0" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="时序分块帧数（仅 SeedVR2 生效）。官方要求 4n+1（如 5/9/13）；0=自动。显存不足时可减小分块。">批大小 batch</span> <input type="number" id="upBatch" class="st-input" value="0" min="0" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="时序潜在空间重叠帧数（仅 SeedVR2 生效）。默认 2；增大让相邻分块衔接更平滑但更慢。">重叠 overlap</span> <input type="number" id="upOverlap" class="st-input" value="2" min="0" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="VAE 空间分块尺寸（像素，仅 SeedVR2 生效）。0=自动；显存不足时调小可避免 OOM。">分块 tile</span> <input type="number" id="upTile" class="st-input" value="0" min="0" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="VAE 空间分块重叠像素（仅 SeedVR2 生效）。默认 64；增大可减轻分块拼接痕迹。">分块重叠 tile-overlap</span> <input type="number" id="upTileOverlap" class="st-input" value="64" min="0" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="初始噪声强度（仅 SeedVR2 生效）。默认 1.0；调低画面更平滑、细节更少。">噪声 noise</span> <input type="number" id="upNoise" class="st-input" value="1" min="0" step="0.1" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="覆盖放大器随机种子。-1=由引擎决定（每次可能不同）；固定数值可复现同一放大结果。">随机种子</span> <input type="number" id="upSeed" class="st-input" value="-1" onchange="stOnUpscaleChange()" /></label>
-        <label><span data-tip="输出视频质量（CRF 0~51，越小越清晰、文件越大）。默认 16；图片输入时忽略。">CRF</span> <input type="number" id="upCrf" class="st-input" value="16" min="0" max="51" onchange="stOnUpscaleChange()" /></label>
+      <!-- 第一行：通用选项（种子/CRF）+ RelayVSR 专用（detail/interval） -->
+      <div class="grid g4" style="margin-top:10px;">
+        <label><span>随机种子</span> <input type="number" id="upSeed" class="st-input" value="-1" data-tip="固定放大结果用的种子。-1=每次由引擎随机（默认）；填一个固定数字可让同一张图每次放大结果完全一样，方便对比参数。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>CRF</span> <input type="number" id="upCrf" class="st-input" value="16" min="0" max="51" data-tip="输出视频的画质档位，0~51。数字越小越清晰、文件越大；默认 16 已经很清晰。只管视频，放大图片时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>细节 detail</span> <input type="number" id="upDetail" class="st-input" value="1" min="0" max="1" step="0.1" data-tip="只管 RelayVSR：锐利细节的强度，0~1。1=最锐（默认）；调低到 0.6~0.8 会更柔和、减少过锐和噪点。觉得画面太刻就往下调。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>间隔 interval</span> <input type="number" id="upInterval" class="st-input" value="15" min="0" data-tip="只管 RelayVSR：视频里每隔多少帧取一帧当关键参考。默认 15；调小（如 5）时序更连贯、不容易抖动，但更慢。画面闪烁时才调小。" onchange="stOnUpscaleChange()" /></label>
       </div>
-      <div class="sub" style="font-size:11px;margin-top:8px;" data-i18n-key="up.hint">数值为 tela 0.5.20 官方默认值，留默认即交给引擎自动处理。detail / interval 仅 RelayVSR 生效；色彩 / 分块类仅 SeedVR2 生效。</div>
+      <!-- 第二行：SeedVR2 专用（色彩/分块类） -->
+      <div class="grid g6" style="margin-top:9px;">
+        <label><span data-i18n-key="up.colorFix">色彩校正</span> <select id="upColorFix" class="st-select" data-tip="只管 SeedVR2：放大后把颜色对齐到原图的方式。LAB=按亮度色彩匹配（默认，最稳）；Wavelet=小波匹配；AdaIN=风格迁移式匹配；关闭=不校正。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()"><option value="lab">LAB</option><option value="wavelet">Wavelet</option><option value="adain">AdaIN</option><option value="off">关闭</option></select></label>
+        <label><span>批大小 batch</span> <input type="number" id="upBatch" class="st-input" value="0" min="0" data-tip="只管 SeedVR2：一次处理多少帧。0=自动（默认，推荐）；手动值需是 4n+1（如 5/9/13）。显存不够就调小。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>重叠 overlap</span> <input type="number" id="upOverlap" class="st-input" value="2" min="0" data-tip="只管 SeedVR2：相邻两段之间重叠多少帧，用来接顺接缝。默认 2；调大衔接更平滑但更慢。看到分段处跳变才调大。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>分块 tile</span> <input type="number" id="upTile" class="st-input" value="0" min="0" data-tip="只管 SeedVR2：VAE 把画面切成多大的块来处理（像素）。0=自动（默认，推荐）；显存不够报 OOM 时调小。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>分块重叠 tile-overlap</span> <input type="number" id="upTileOverlap" class="st-input" value="64" min="0" data-tip="只管 SeedVR2：切块之间重叠多少像素，减轻拼接痕迹。默认 64；看到网格接缝就调大。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>噪声 noise</span> <input type="number" id="upNoise" class="st-input" value="1" min="0" step="0.1" data-tip="只管 SeedVR2：初始噪声强度，影响补出来的细节多少。默认 1.0；调低画面更干净平滑但细节变少。觉得噪点太多就往下调。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+      </div>
     </section>
 
     <div class="conflict-box hidden" id="upConflictBox"></div>
-    <button class="btn-primary" id="upCta" onclick="submitGeneration()" data-i18n-key="up.cta">开始原生高清超分</button>
+    <div class="up-cta-row">
+      <button class="btn-primary" id="upCta" onclick="stSubmitUpscaleTasks()" data-i18n-key="up.cta">开始生成</button>
+    </div>
     </div>
     <div id="upStageHost"></div>
   </div>
@@ -1896,6 +2061,47 @@
   </aside>
   </div>
 </main>
+
+<!-- 超分生成浮层面板：左任务列表 / 右运行日志 / 底部总进度（双语） -->
+<div class="up-run-mask hidden" id="upRunMask" onclick="if(event.target===this)stTaskPanelOpen(false)">
+  <div class="up-run-box">
+    <div class="up-run-hd">
+      <h3 data-i18n-key="up.runTitle">生成进度</h3>
+      <span class="up-run-stage" id="upTaskStatus" data-i18n-key="up.taskRunning">任务执行中</span>
+      <button type="button" class="btn btn-sm btn-red" id="upTaskCancel" onclick="cancelTask()" data-i18n-key="up.taskCancel">停止任务</button>
+      <button type="button" class="btn btn-sm" onclick="stTaskPanelOpen(false)" data-i18n-key="up.taskDismiss">关闭</button>
+    </div>
+    <div class="up-run-body">
+      <div class="up-run-col">
+        <div class="up-run-col-hd" data-i18n-key="up.queueTitle">放大任务列表</div>
+        <div class="up-run-tasks" id="upRunTasks"></div>
+      </div>
+      <div class="up-run-col">
+        <div class="up-run-col-hd" data-i18n-key="up.taskLog">运行日志</div>
+        <pre class="term-box mono up-run-log" id="upTaskLog" data-i18n-skip></pre>
+      </div>
+    </div>
+    <div class="up-run-ft">
+      <span class="up-run-ft-lbl" data-i18n-key="up.totalProgress">总进度</span>
+      <div class="up-total-bar" id="upTotalBarWrap"><div class="up-total-segs" id="upTotalSegs"></div></div>
+      <span class="up-total-txt" id="upTotalTxt">0 / 0</span>
+      <button type="button" class="btn btn-sm up-finish-btn hidden" id="upFinishBtn" onclick="stTaskPanelOpen(false)" data-i18n-key="up.finish">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 超分放大首次启动提示：每次程序启动只弹一次，点确定后本次会话不再显示 -->
+<div class="mask" id="upNoticeModal" style="z-index:300;">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-h"><div style="font-size:16px;font-weight:700;" data-i18n-key="up.noticeTitle">关于超分放大</div></div>
+    <div class="modal-b" style="gap:10px;">
+      <div style="font-size:13px;line-height:1.75;color:var(--ink-2);" data-i18n-key="up.noticeBody">超分放大功能尚处于早期开发阶段，部分特性可能未臻完善，运行稳定性亦有提升空间。如遇异常，建议查阅运行日志以定位问题。</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-primary" onclick="stCloseUpNotice()" data-i18n-key="up.noticeOk">我知道了</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- ========================================================================= -->
 <!-- 统一工作台（主工作区）                                                  -->
@@ -2094,6 +2300,7 @@
           </div>
           <div class="st-field" style="margin-top:9px;"><span class="lbl">显存安全线</span>
             <select class="st-select" id="stVramBudget" onchange="stOnVramManualChange()">
+              <option value="off">不设置（交给引擎判断）</option>
               <option value="low">最低保守（后台多开最稳）</option>
               <option value="recommended">推荐安全（默认）</option>
               <option value="high">最高激进（清后台冲速）</option>
@@ -2590,7 +2797,9 @@
   <!-- 作品详情预览（当前页弹层，不新开窗口） -->
   <div class="st-detail-modal hidden" id="stDetailModal" data-i18n-skip>
     <div class="st-detail-box">
-      <div class="st-detail-view" id="stDetailView"></div>
+      <div class="st-detail-view" id="stDetailView">
+      <div class="st-img-stage" id="stDetailImgStage" style="display:none;"><img id="stDetailImg" alt="" /><div class="st-img-tools" data-i18n-skip></div></div>
+    </div>
       <div class="st-detail-side">
         <div class="st-detail-hd">
           <h2 id="stDetailName">作品详情</h2>
@@ -3059,18 +3268,24 @@
           <select id="cfgGpuSel" onchange="onSettingsGpuChange(this.value)"></select>
         </div>
 
-        <!-- 显存使用上限：控制 tela 渲染时可占用的显存预算 -->
+        <!-- 显存预算设置：不设置 / 自动 / 自定义三档 -->
         <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
-          <div class="lbl" style="margin:0;">显存使用上限</div>
-          <div class="sub" style="line-height:1.55;">渲染时引擎会把模型按层搬进显存。这里决定最多用多少 GB 来缓存模型层：调低更不容易爆显存，但换层更频繁、略慢；调高更快，但更贴近显卡天花板。开启「自动设置」时由程序按显卡容量算，关闭后可手动拖动或输入。</div>
+          <div class="lbl" style="margin:0;">显存预算设置</div>
+          <div class="sub" style="line-height:1.55;">渲染时引擎会把模型按层搬进显存。这里决定最多用多少 GB 来缓存模型层：调低更不容易爆显存，但换层更频繁、略慢；调高更快，但更贴近显卡天花板。「不设置」让引擎自行判断，「自动」按显卡容量算安全线，「自定义」可手动拖动或输入。</div>
           <div class="cfg-vram-info-row">
             <span class="mono" id="cfgVramCardInfo">检测中…</span>
             <span id="cfgVramRecHints"></span>
             <span id="cfgVramCustomRange"></span>
           </div>
           <div class="cfg-vram-ctrl-row">
-            <span class="cfg-vram-auto-lbl">自动设置</span>
-            <label class="sw"><input type="checkbox" id="cfgVramAuto" checked onchange="onCfgVramAutoChange()" /><span class="sw-bg"></span></label>
+            <div class="cfg-budget-mode">
+              <input type="range" id="cfgVramMode" min="0" max="2" step="1" value="1" data-tip="不设置：不注入显存预算，交给引擎判断；自动：按显卡容量算安全线；自定义：手动指定 GB。" oninput="onCfgVramModeChange()" />
+              <div class="cfg-budget-scale" id="cfgVramModeScale">
+                <span data-i18n-key="cfg.budget.off">不设置</span>
+                <span data-i18n-key="cfg.budget.auto">自动</span>
+                <span data-i18n-key="cfg.budget.custom">自定义</span>
+              </div>
+            </div>
             <div class="cfg-vram-manual" id="cfgVramManual">
               <input type="range" id="cfgVramSlider" min="4" max="30.5" step="0.1" value="6" oninput="onCfgVramSliderInput()" />
               <input type="number" id="cfgVramCustomGb" class="mono" min="4" max="30.5" step="0.1" value="6" oninput="onCfgVramNumberInput()" onchange="onCfgVramNumberCommit()" />
@@ -3079,17 +3294,23 @@
           </div>
         </div>
 
-        <!-- 内存使用上限：等效 --ram-budget，控制 tela 可占用的主机内存 -->
+        <!-- 内存预算设置：等效 --ram-budget，控制 tela 可占用的主机内存 -->
         <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
-          <div class="lbl" style="margin:0;">内存使用上限</div>
-          <div class="sub" style="line-height:1.55;">对应引擎的主机内存预算（--ram-budget）。调低可减少模型与编解码缓存占用的系统内存，换层更频繁、略慢；调高更快，但会挤占其他程序内存。开启「自动设置」时交给引擎按物理内存决定，关闭后手动指定。</div>
+          <div class="lbl" style="margin:0;">内存预算设置</div>
+          <div class="sub" style="line-height:1.55;">对应引擎的主机内存预算（--ram-budget）。调低可减少模型与编解码缓存占用的系统内存，换层更频繁、略慢；调高更快，但会挤占其他程序内存。「不设置」不注入预算，「自动」交给引擎按物理内存决定，「自定义」可手动拖动或输入。</div>
           <div class="cfg-vram-info-row">
             <span class="mono" id="cfgRamHostInfo">检测中…</span>
             <span id="cfgRamCustomRange"></span>
           </div>
           <div class="cfg-vram-ctrl-row">
-            <span class="cfg-vram-auto-lbl">自动设置</span>
-            <label class="sw"><input type="checkbox" id="cfgRamAuto" checked onchange="onCfgRamAutoChange()" /><span class="sw-bg"></span></label>
+            <div class="cfg-budget-mode">
+              <input type="range" id="cfgRamMode" min="0" max="2" step="1" value="1" data-tip="不设置：不注入主机内存预算，交给引擎判断；自动：由引擎按物理内存决定；自定义：手动指定 GB。" oninput="onCfgRamModeChange()" />
+              <div class="cfg-budget-scale" id="cfgRamModeScale">
+                <span data-i18n-key="cfg.budget.off">不设置</span>
+                <span data-i18n-key="cfg.budget.auto">自动</span>
+                <span data-i18n-key="cfg.budget.custom">自定义</span>
+              </div>
+            </div>
             <div class="cfg-vram-manual" id="cfgRamManual">
               <input type="range" id="cfgRamSlider" min="4" max="64" step="1" value="16" oninput="onCfgRamSliderInput()" />
               <input type="number" id="cfgRamCustomGb" class="mono" min="4" max="64" step="1" value="16" oninput="onCfgRamNumberInput()" onchange="onCfgRamNumberCommit()" />
@@ -3653,10 +3874,12 @@ const state = {
     }
   },
   upscale: {
-    inputPath: '', inputUrl: '', inputName: '',
+    inputPath: '', inputUrl: '', inputName: '', fromLibrary: false,
     upscaler: 'relayvsr', scale: 2.0, quant: 'auto', detail: 1, interval: 15,
     colorFix: 'lab', batchSize: 0, overlap: 2, tile: 0, tileOverlap: 64, noise: 1,
-    seed: -1, crf: 16, pixFmt: 'yuv420p', extraArgs: ''
+    seed: -1, crf: 16, pixFmt: 'yuv420p', extraArgs: '',
+    // 放大任务列表：{id, name, path, url, status(pending|running|done|error), outName, outUrl, err}
+    tasks: []
   }
 };
 // 工作流「新建」用的初始快照：在任何 localStorage 恢复之前采集。
@@ -3997,7 +4220,7 @@ function wfPersistTemp(immediate) {
   const write = () => {
     wf._collecting = true;
     try {
-      const snap = wfSnapshot();
+      const snap = wfVideoOnlySnapshot(wfSnapshot());
       snap.wfName = wf.name;
       snap.wfDirty = wf.dirty;
       localStorage.setItem(WF_TEMP_KEY, JSON.stringify(snap));
@@ -4015,7 +4238,7 @@ function wfRestoreTemp() {
   try { snap = JSON.parse(localStorage.getItem(WF_TEMP_KEY) || 'null'); } catch (_) { return false; }
   if (!snap || snap.app !== 'jeekvision') return false;
   try {
-    wfApplySnapshot(snap, { keepMeta: true });
+    wfApplySnapshot(snap, { keepMeta: true, videoOnly: true });
     wfSetName(snap.wfName || '');
     wfSetDirty(!!snap.wfDirty);
     return true;
@@ -4123,10 +4346,52 @@ function wfSnapshot() {
   };
 }
 
-function wfRestoreState(src) {
+// 工作流缓存只服务于「视频生成」。图像生成 / 换人 / 超分放大属于一次性工具页：
+// 它们的参数、加载的素材、超分任务列表都不进缓存，下次启动一律全新默认。
+// 这样能避免「任务列表里没文件却像有文件」「换素材后旧任务残留」等幽灵状态。
+const JV_NON_VIDEO_STATE_SECTIONS = ['image', 'swap', 'upscale'];
+// 非视频页的 DOM 容器：位于其内的表单控件不进工作流缓存，恢复时也不回填。
+const JV_NON_VIDEO_PAGE_SEL = '#stPageImage, #stPageSwap, #stPageSpecial, #upscaleView';
+function wfStripNonVideoControls(controls) {
+  if (!controls) return controls;
+  const out = {};
+  Object.entries(controls).forEach(([id, val]) => {
+    const el = document.getElementById(id);
+    // 控件在当前 DOM 里且属于非视频页 → 丢弃，让它回到 HTML 出厂默认。
+    if (el && el.closest(JV_NON_VIDEO_PAGE_SEL)) return;
+    out[id] = val;
+  });
+  return out;
+}
+function wfVideoOnlySnapshot(full) {
+  const snap = full;
+  const defaults = window.__wfDefaultState || {};
+  // 非视频段用出厂默认覆盖，不落盘用户的临时设置；upscale.tasks 随之清空。
+  JV_NON_VIDEO_STATE_SECTIONS.forEach(k => {
+    snap.state[k] = wfClone(defaults[k] || {});
+  });
+  // 快照的当前任务固定成 video：启动永远回视频页，避免恢复到超分/图像页。
+  snap.task = 'video';
+  // 控件同样只保留视频页部分。
+  snap.controls = wfStripNonVideoControls(snap.controls);
+  return snap;
+}
+
+function wfRestoreState(src, opts) {
   if (!src) return;
+  opts = opts || {};
   // state 是 const：逐段覆盖，保持对象引用。
   ['swap', 'video', 'image', 'upscale'].forEach(k => {
+    // 视频工作流恢复时，非视频段强制回默认（双重保险：兼容改造前的旧缓存）。
+    if (opts.videoOnly && JV_NON_VIDEO_STATE_SECTIONS.includes(k)) {
+      const defaults = window.__wfDefaultState || {};
+      if (defaults[k]) {
+        Object.keys(state[k]).forEach(f => {
+          if (Object.hasOwn(defaults[k], f)) state[k][f] = wfClone(defaults[k][f]);
+        });
+      }
+      return;
+    }
     if (!src[k] || typeof src[k] !== 'object') return;
     Object.keys(state[k]).forEach(f => {
       if (Object.hasOwn(src[k], f)) state[k][f] = wfClone(src[k][f]);
@@ -4139,7 +4404,12 @@ function wfApplySnapshot(snap, opts) {
   opts = opts || {};
   wf.restoring = true;
   try {
-    wfRestoreState(snap.state);
+    // 临时缓存恢复 + 旧缓存兼容：非视频 state 段与控件一律按出厂默认处理，
+    // 只有用户显式保存的 .jv 工作流（opts.keepMeta===false 且非临时恢复）才完整还原。
+    const videoOnly = !!opts.videoOnly;
+    wfRestoreState(snap.state, { videoOnly });
+    // 临时缓存恢复时同样裁掉非视频页控件，兼容改造前写入的旧缓存。
+    const restoredControls = videoOnly ? wfStripNonVideoControls(snap.controls) : snap.controls;
     // 重建 LoRA 行数组（独立于 state）：优先用快照里的 stLoras，旧快照则回退到 state 里的 lora/loraStack。
     if (Array.isArray(snap.stLoras) && snap.stLoras.length) {
       stLoras.length = 0;
@@ -4158,7 +4428,7 @@ function wfApplySnapshot(snap, opts) {
     const restoredTask = ['swap', 'video', 'image', 'upscale'].includes(snap.task) ? snap.task : 'video';
     const startTask = opts.keepMeta ? 'video' : (restoredTask === 'upscale' ? 'video' : restoredTask);
     setTask(startTask);
-    wfApplyControls(snap.controls);
+    wfApplyControls(restoredControls);
 
     // 视频工作台：分镜数 / 参考模式会写工作台，必须先做；随后再灌入快照里的工作台，
     // 否则空视图会把恢复好的素材槽覆盖掉。
@@ -4180,7 +4450,7 @@ function wfApplySnapshot(snap, opts) {
       try { populateModelSelectors(); } catch (_) {}
     }
     // stLoadWorkbench 会重写提示词框；这里再灌一次控件，确保快照里的提示词最终生效。
-    wfApplyControls(snap.controls);
+    wfApplyControls(restoredControls);
   } finally {
     setTimeout(() => {
       wf.restoring = false;
@@ -4433,7 +4703,7 @@ async function loadStatus() {
       const vp = document.getElementById('stVramPolicy');
       if (vp) vp.value = cfg0.vram_policy || 'auto';
       const vb = document.getElementById('stVramBudget');
-      if (vb) vb.value = cfg0.vram_budget_mode || 'recommended';
+      if (vb) vb.value = cfg0.vram_budget_mode || 'off';
       const vi = document.getElementById('stTextInt4');
       if (vi) vi.value = cfg0.text_int4 ? 'on' : 'off';
       const dp = document.getElementById('cfgDownloadPrefix');
@@ -4457,6 +4727,8 @@ async function loadStatus() {
       openModal('modelsModal');
     }
     syncUpdateMetaFromStatus();
+    // 模型下载/删除后 loadStatus 拿到最新 catalog，刷新超分页放大器/VAE 状态与下拉。
+    if (typeof renderUpscaleModelStatus === 'function') renderUpscaleModelStatus();
   } catch (e) {
     toast('加载后端状态失败：' + e.message);
   }
@@ -5227,6 +5499,8 @@ function setMode(m, persist = false) {
     document.getElementById('beginnerView')?.classList.add('hidden');
     document.getElementById('proView')?.classList.add('hidden');
     document.getElementById('upscaleView')?.classList.remove('hidden');
+    if (typeof stRenderUpQueue === 'function') stRenderUpQueue();
+    if (typeof loadGallery === 'function') loadGallery().then(() => { if (typeof stRenderUpLib === 'function') stRenderUpLib(); }).catch(() => {});
   }
   if (persist) apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ user_ui_mode: m }) }).catch(() => {});
 }
@@ -5238,14 +5512,6 @@ function getSwapCtaLabel() {
 }
 
 /* ================= UPSCALE TASK (RelayVSR / SeedVR2) ================= */
-function stOnUpscaleInput() {
-  const p = (document.getElementById('upInputPath')?.value || '').trim();
-  state.upscale.inputPath = p;
-  const hint = document.getElementById('upInputPreview');
-  if (hint) hint.textContent = p ? (state.upscale.inputName || p.split(/[\\/]/).pop()) : '尚未选择文件';
-  schedulePreview(true);
-}
-
 function stOnUpscaleChange() {
   const g = id => document.getElementById(id)?.value ?? '';
   const u = state.upscale;
@@ -5262,40 +5528,417 @@ function stOnUpscaleChange() {
   u.noise = Number(g('upNoise'));
   u.seed = Number(g('upSeed')) || -1;
   u.crf = Number(g('upCrf')) || 16;
+  // 放大器变了 → 配套 VAE 联动切换；倍率按底座自动锁定 / 未下载灰化。
+  if (typeof renderUpscaleModelStatus === 'function') renderUpscaleModelStatus();
   schedulePreview(true);
 }
 
 function stSyncUpscaleUI() {
   const u = state.upscale;
   const s = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
-  s('upInputPath', u.inputPath); s('upUpscaler', u.upscaler); s('upScale', u.scale);
+  s('upUpscaler', u.upscaler); s('upScale', u.scale);
   s('upQuant', u.quant); s('upColorFix', u.colorFix); s('upDetail', u.detail);
   s('upInterval', u.interval); s('upBatch', u.batchSize); s('upOverlap', u.overlap);
   s('upTile', u.tile); s('upTileOverlap', u.tileOverlap); s('upNoise', u.noise);
   s('upSeed', u.seed); s('upCrf', u.crf);
-  const hint = document.getElementById('upInputPreview');
-  if (hint) hint.textContent = u.inputPath ? (u.inputName || u.inputPath.split(/[\\/]/).pop()) : '尚未选择文件';
   renderUpscaleModelStatus();
+  if (typeof stRenderUpLib === 'function') stRenderUpLib();
+}
+
+// 放大器底座 → 配套 VAE / catalog id。tela 只接收「底座:modifier」，VAE 按底座自动配对，
+// 因此 VAE 下拉是联动只读展示，不做自由选择（选错底座/VAE 组合会导致引擎加载失败）。
+const UP_PRESETS = [
+  { value: 'relayvsr',    dit: 'relayvsr_x2_dit',    vae: 'relayvsr_x2_vae',  label: { zh: 'RelayVSR ×2（极速 · 推荐）', en: 'RelayVSR x2 (fastest · recommended)' } },
+  { value: 'relayvsr-x4', dit: 'relayvsr_x4_dit',    vae: 'relayvsr_x4_vae',  label: { zh: 'RelayVSR ×4（原生 4 倍 · tela 0.5.20）', en: 'RelayVSR x4 (native 4x · tela 0.5.20)' } },
+  { value: 'seedvr2',     dit: 'seedvr2_3b_dit',     vae: 'seedvr2_ema_vae',  label: { zh: 'SeedVR2 3B（质感时序）', en: 'SeedVR2 3B (texture & temporal)' } },
+  { value: 'seedvr2-7b',  dit: 'seedvr2_7b_sharp_dit', vae: 'seedvr2_ema_vae', label: { zh: 'SeedVR2 7B Sharp（旗舰锐度）', en: 'SeedVR2 7B Sharp (flagship clarity)' } },
+];
+function upPreset(v) { return UP_PRESETS.find(p => p.value === v) || UP_PRESETS[0]; }
+function upModelById(cat, id) { return (cat || []).find(c => c.id === id); }
+// 模型清单双语：优先取 *_en 字段（英文界面），否则退回中文字段。
+// 新增模型时按 name/desc/badge + name_en/desc_en/badge_en 成对准备即可。
+function catField(c, field) {
+  if (!c) return '';
+  const en = I18n.language === 'en';
+  const v = en ? c[field + '_en'] : c[field];
+  return v || c[field] || '';
 }
 
 function renderUpscaleModelStatus() {
-  const el = document.getElementById('upModelStatus');
-  if (!el) return;
   const en = I18n.language === 'en';
-  const cat = (window.appStatus?.models?.catalog || (window.mgrScan?.catalog) || []);
-  const ups = cat.filter(stIsUpscaler);
+  // appStatus 是模块级 let（非 window 属性），必须直接引用；否则 catalog 恒空、永远显示未下载。
+  const cat = (appStatus?.models?.catalog || mgrScan?.catalog || []);
   const pick = state.upscale.upscaler || 'relayvsr';
-  const wantRelay = pick.indexOf('relay') >= 0;
-  const wantX4 = wantRelay && (pick.indexOf('x4') >= 0 || pick.indexOf('4x') >= 0);
-  const want7b = pick.indexOf('7b') >= 0;
-  const needed = wantRelay
-    ? (wantX4 ? ['relayvsr_x4_dit', 'relayvsr_x4_vae'] : ['relayvsr_x2_dit', 'relayvsr_x2_vae'])
-    : (want7b ? ['seedvr2_7b_sharp_dit', 'seedvr2_ema_vae'] : ['seedvr2_3b_dit', 'seedvr2_ema_vae']);
-  const got = needed.filter(id => ups.some(u => u.id === id && u.installed)).length;
-  el.textContent = got === needed.length
-    ? (en ? 'Model installed' : '模型已就绪')
-    : (en ? 'Model not downloaded' : '模型未下载');
-  el.className = 'badge ' + (got === needed.length ? 'b-green' : 'b-amber');
+  const preset = upPreset(pick);
+  const vaeItem = upModelById(cat, preset.vae);
+  const vaeOk = !!(vaeItem?.installed);
+  const needed = [preset.dit, preset.vae];
+  const missing = needed.filter(id => !(upModelById(cat, id)?.installed));
+
+  // —— 放大器底座下拉：已下载/未下载分组，选项文本带状态标记 + 模型全名 ——
+  const ampSel = document.getElementById('upUpscaler');
+  if (ampSel) {
+    const opt = (p) => {
+      const ok = !!upModelById(cat, p.dit)?.installed;
+      const full = catField(upModelById(cat, p.dit), 'name');
+      const mark = ok ? '⭐' : '⬇';
+      return `<option value="${esc(p.value)}" data-i18n-skip>${mark} ${esc(p.label[en ? 'en' : 'zh'])}${full ? ' · ' + esc(full) : ''}</option>`;
+    };
+    const okGroup = UP_PRESETS.filter(p => !!upModelById(cat, p.dit)?.installed);
+    const noGroup = UP_PRESETS.filter(p => !upModelById(cat, p.dit)?.installed);
+    const grp = (label, arr) => arr.length ? `<optgroup label="${esc(label)}">${arr.map(opt).join('')}</optgroup>` : '';
+    ampSel.innerHTML = grp(en ? 'Downloaded' : '已下载', okGroup) + grp(en ? 'Not downloaded' : '未下载', noGroup);
+    if ([...ampSel.options].some(o => o.value === pick)) ampSel.value = pick;
+  }
+
+  // —— 配套 VAE 下拉：当前底座配对的那一个，联动只读（带状态标记） ——
+  const vaeSel = document.getElementById('upVae');
+  if (vaeSel) {
+    const vLabel = catField(vaeItem, 'name') || (en ? 'Bundled VAE' : '配套 VAE');
+    const vMark = vaeOk ? '⭐' : '⬇';
+    vaeSel.innerHTML = `<option value="${esc(preset.vae)}" data-i18n-skip>${vMark} ${esc(vLabel)}${vaeItem ? ' · ' + esc(vaeItem.size_gb || '') + 'GB' : ''}</option>`;
+    vaeSel.value = preset.vae;
+    vaeSel.disabled = false;
+  }
+
+  // —— 量化 / 放大倍率联动 ——
+  // relayvsr 的倍率由底座决定（×2→2、×4→4），自动锁死；seedvr2 才允许手动改。
+  // 未下载模型（底座或 VAE 缺任一）时量化与倍率都灰化，VAE 下拉保持原宽，右侧露出「获取模型」按钮。
+  const isRelay = preset.value.startsWith('relayvsr');
+  const needModel = missing.length > 0;
+  const quantSel = document.getElementById('upQuant');
+  const scaleSel = document.getElementById('upScale');
+  if (quantSel) quantSel.disabled = needModel;
+  if (scaleSel) {
+    scaleSel.disabled = needModel || isRelay;
+    if (isRelay) {
+      const matched = preset.value === 'relayvsr-x4' ? '4' : '2';
+      scaleSel.value = matched;
+      state.upscale.scale = Number(matched);
+    }
+  }
+  // VAE 下拉不再缩短；获取模型按钮固定在整行最右，按缺模型状态显示。
+
+  // 记录当前放大器缺哪些模型，供「获取模型」按钮跳转后高亮定位（底座 + 配套 VAE）。
+  window.__upMissingModels = missing;
+  const getBtn = document.getElementById('upGetModel');
+  if (getBtn) getBtn.classList.toggle('hidden', !needModel);
+}
+
+/* ---- 超分页：资产库快选 + 放大任务队列（多选上传 / 循环放大） ---- */
+let _upLibExpanded = false;
+let _upTaskNo = 0;
+
+// 构造超分共享参数（只含 UpscaleReq 字段，绝不掺入视频字段）。
+function stBuildUpscalePayload() {
+  const u = state.upscale;
+  return {
+    upscaler: u.upscaler, scale: u.scale, quant: u.quant, detail: u.detail,
+    interval: u.interval, color_fix: u.colorFix, batch_size: u.batchSize,
+    overlap: u.overlap, tile: u.tile, tile_overlap: u.tileOverlap, noise: u.noise,
+    seed: u.seed, crf: u.crf, pix_fmt: u.pixFmt, extra_args: u.extraArgs
+  };
+}
+
+// 加入一条放大任务（按 path 去重）；status: pending | running | done | error。
+function stAddUpTask(item) {
+  const path = (item.path || '').trim();
+  if (!path) return false;
+  const q = state.upscale.tasks;
+  if (q.some(t => t.path === path)) {
+    toast(I18n.language === 'en' ? 'Already in the upscale list' : '该媒体已在任务列表中');
+    return false;
+  }
+  q.push({
+    id: ++_upTaskNo, name: item.name || path.split(/[\\/]/).pop(), path,
+    url: item.url || '', source: item.source || 'upload',
+    status: 'pending', progress: 0, outName: '', outUrl: '', err: ''
+  });
+  stRenderUpQueue();
+  return true;
+}
+function stRemoveUpTask(id) {
+  const q = state.upscale.tasks;
+  const t = q.find(x => x.id === id);
+  if (!t) return;
+  if (t.status === 'running') return toast(I18n.language === 'en' ? 'Cannot remove a running task' : '正在处理的任务不能移除');
+  state.upscale.tasks = q.filter(x => x.id !== id);
+  stRenderUpQueue();
+}
+function stRemoveDoneUpTasks() {
+  const q = state.upscale.tasks;
+  const keep = q.filter(t => t.status !== 'done' && t.status !== 'error');
+  const removed = q.length - keep.length;
+  if (!removed) return toast(I18n.language === 'en' ? 'No finished tasks to remove' : '没有已完成的任务');
+  state.upscale.tasks = keep;
+  stRenderUpQueue();
+  toast(I18n.language === 'en' ? `Removed ${removed} finished task(s)` : `已移除 ${removed} 个已完成任务`);
+}
+function stClearUpTasks() {
+  const q = state.upscale.tasks;
+  if (q.some(t => t.status === 'running')) return toast(I18n.language === 'en' ? 'Please stop the running task first' : '请先停止正在进行的任务');
+  state.upscale.tasks = [];
+  _upTaskNo = 0;
+  stRenderUpQueue();
+}
+// 页面上的原始任务列表：只区分完成/未完成，不再显示进度条与完成按钮。
+function stRenderUpQueue() {
+  const list = document.getElementById('upQueueList');
+  if (!list) return;
+  const q = state.upscale.tasks;
+  const en = I18n.language === 'en';
+  if (!q.length) {
+    list.innerHTML = '<div class="up-queue-empty">' + (en ? 'No tasks — upload files or pick from the asset library' : '暂无任务 · 上传文件或从资产库选择') + '</div>';
+  } else {
+    list.innerHTML = q.map((t, i) => {
+      const done = t.status === 'done' || t.status === 'error';
+      const tag = t.status === 'done' ? `<span class="up-queue-tag">✓ ${en ? 'Done' : '完成'}</span>`
+        : t.status === 'error' ? `<span class="up-queue-tag">✕ ${en ? 'Failed' : '失败'}</span>` : '';
+      const cls = done ? 'done' : 'pending';
+      const nameTip = esc(t.outName ? t.name + ' → ' + t.outName : (t.err || t.name));
+      return `<div class="up-queue-item ${cls}" data-tid="${t.id}">`
+        + `<span class="up-queue-no">${i + 1}</span>`
+        + `<span class="up-queue-name" title="${nameTip}">${esc(t.name)}</span>${tag}`
+        + `<button type="button" class="up-queue-del" onclick="stRemoveUpTask(${t.id})" title="${en ? 'Remove' : '移除'}">×</button></div>`;
+    }).join('');
+  }
+}
+// 生成浮层面板左侧任务列表：运行中用旋转指示环，未运行/已完成不显示任何进度图形。
+// 只按状态重绘；不随轮询的数值变化重建 DOM，避免动画反复重置。
+function stRenderRunTasks() {
+  const box = document.getElementById('upRunTasks');
+  if (!box) return;
+  const q = state.upscale.tasks;
+  const en = I18n.language === 'en';
+  if (!q.length) { box.innerHTML = `<div class="up-queue-empty">${en ? 'No tasks' : '暂无任务'}</div>`; return; }
+  box.innerHTML = q.map((t, i) => {
+    const running = t.status === 'running';
+    const tag = t.status === 'done' ? `<span class="rt-tag">✓ ${en ? 'Done' : '完成'}</span>`
+      : t.status === 'error' ? `<span class="rt-tag">✕ ${en ? 'Failed' : '失败'}</span>`
+      : running ? `<span class="rt-tag">${en ? 'Running' : '运行中'}</span>` : '';
+    const spin = running ? '<span class="up-run-spin" aria-hidden="true"></span>' : '';
+    const nameTip = esc(t.outName ? t.name + ' → ' + t.outName : (t.err || t.name));
+    return `<div class="up-run-task ${t.status}"><div class="rt-top">`
+      + `<span class="rt-no">${i + 1}</span><span class="rt-name" title="${nameTip}">${esc(t.name)}</span>${spin}${tag}</div></div>`;
+  }).join('');
+}
+// 总进度按本轮提交的任务数等分：每完成一项填一格，当前项显示柔和彩虹流动。
+function stRenderTotalBar(total, finished, running) {
+  const wrap = document.getElementById('upTotalBarWrap');
+  const box = document.getElementById('upTotalSegs');
+  if (!box) return;
+  const n = Math.max(0, Number(total) || 0);
+  if (box.childElementCount !== n) {
+    box.innerHTML = Array.from({ length: n }, () => '<div class="up-total-seg"><i></i></div>').join('');
+  }
+  let done = 0;
+  Array.from(box.children).forEach((seg, i) => {
+    const isDone = i < finished;
+    const isRunning = !!running && i === finished;
+    seg.classList.toggle('done', isDone);
+    seg.classList.toggle('running', isRunning);
+    if (isDone) done += 1;
+  });
+  wrap?.classList.toggle('running', !!running);
+  const txt = document.getElementById('upTotalTxt');
+  if (txt) txt.textContent = `${finished} / ${n}`;
+  return done;
+}
+
+function stRenderUpLib() {
+  const grid = document.getElementById('upLibGrid');
+  if (!grid) return;
+  const btn = document.getElementById('upLibToggle');
+  const items = galleryItems || [];
+  if (!items.length) {
+    grid.innerHTML = '<div class="up-lib-empty">' + (I18n.language === 'en' ? 'No finished works yet — generate an image or video first' : '还没有成品，先去生成一张图或一段视频') + '</div>';
+    if (btn) btn.classList.add('hidden');
+    if (!window.__upLibInit && typeof loadGallery === 'function') {
+      window.__upLibInit = true;
+      try { Promise.resolve(loadGallery()).finally(() => stRenderUpLib()); } catch {}
+    }
+    return;
+  }
+  grid.innerHTML = items.map((m, i) => {
+    const isVid = /\.(mp4|mov|mkv|webm)$/i.test(m.name || '');
+    const thumb = `<img src="${esc(m.thumb || m.url || '')}" alt="" />`;
+    const play = isVid ? '<span class="up-lib-play"><i>▶</i></span>' : '';
+    // 点击资产库是一次性「加入任务列表」操作，不是选中态，因此不在缩略图上打对号。
+    const tip = I18n.language === 'en' ? 'Click to add to upscale list' : '点击加入放大任务';
+    return `<div class="up-lib-item" data-mi="${i}" onclick="stPickUpLib(${i})" onmouseenter="stUpLibPreview(this,${i},true)" onmouseleave="stUpLibPreview(this,${i},false)" data-tip="${tip}">${thumb}${play}<span class="up-lib-typ">${esc(m.name || '')}</span></div>`;
+  }).join('');
+  // 两行放得下就隐藏「展开」按钮，避免点了没反应的割裂感。
+  if (btn) {
+    requestAnimationFrame(() => {
+      const overflow = grid.scrollHeight > grid.clientHeight + 2;
+      btn.classList.toggle('hidden', !overflow && !_upLibExpanded);
+      btn.textContent = _upLibExpanded
+        ? (I18n.language === 'en' ? 'Collapse ▴' : '收起 ▴')
+        : (I18n.language === 'en' ? 'Expand ▾' : '展开 ▾');
+    });
+  }
+}
+function stToggleUpLib() {
+  _upLibExpanded = !_upLibExpanded;
+  const grid = document.getElementById('upLibGrid');
+  const btn = document.getElementById('upLibToggle');
+  grid?.classList.toggle('expanded', _upLibExpanded);
+  if (btn) btn.textContent = _upLibExpanded ? (I18n.language === 'en' ? 'Collapse ▴' : '收起 ▴') : (I18n.language === 'en' ? 'Expand ▾' : '展开 ▾');
+}
+function stPickUpLib(i) {
+  const m = (galleryItems || [])[i]; if (!m) return;
+  if (stAddUpTask({ name: m.name, path: m.path, url: m.url, source: 'library' })) {
+    stRenderUpLib();
+    toast((I18n.language === 'en' ? 'Added to upscale list: ' : '已加入放大任务：') + (m.name || ''));
+  }
+}
+
+// 提交：1 条走 /api/generate/upscale，多条走 /api/generate/upscale/batch。
+// 全程只用超分接口，绝不调用 submitGeneration/stSubmitPayload/video 链路。
+async function stSubmitUpscaleTasks() {
+  const q = state.upscale.tasks;
+  if (!q.length) return toast(I18n.language === 'en' ? 'Add at least one media first' : '请先添加要放大的媒体');
+  if (q.some(t => t.status === 'running')) return toast(I18n.language === 'en' ? 'A task is already running' : '有任务正在进行');
+  const pending = q.filter(t => t.status === 'pending');
+  if (!pending.length) return toast(I18n.language === 'en' ? 'No pending tasks' : '没有待处理的任务');
+  // 仅提交 pending 项；已完成/失败的保留在列表里展示。
+  const submitIds = pending.map(t => t.id);
+  const submitIdx = q.map((t, i) => pending.includes(t) ? i : -1).filter(i => i >= 0);
+  const inputs = pending.map(t => t.path);
+  const shared = stBuildUpscalePayload();
+  try {
+    // 复用超分 preflight（task=upscale），确保模型缺失等硬错误被拦截。
+    const pre = await apiJson('/api/preview-cmd', {
+      method: 'POST',
+      body: JSON.stringify({ task: 'upscale', mode, fresh: true, params: { ...shared, input_path: inputs[0] } })
+    });
+    renderConflictsAndVram(pre);
+    if (pre.has_errors) return;
+    // 标记本次要处理的任务为排队（progress=0），运行状态由轮询驱动。
+    pending.forEach(t => { t.status = 'pending'; t.progress = 0; t.err = ''; });
+    stRenderUpQueue();
+    stRenderRunTasks();
+    window.__upCurPct = -1;
+    if (inputs.length === 1) {
+      await apiJson('/api/generate/upscale', { method: 'POST', body: JSON.stringify({ ...shared, input_path: inputs[0] }) });
+    } else {
+      await apiJson('/api/generate/upscale/batch', { method: 'POST', body: JSON.stringify({ ...shared, inputs }) });
+    }
+    window.__upSubmitIdx = submitIdx;        // 本轮提交的任务在队列中的下标（用于回填结果）
+    window.__upAssetsRefreshed = false;      // 允许本轮完成后刷新一次资产库
+    stTaskPanelOpen(true);
+    startTaskWatch();                    // 仅轮询 /api/task + SSE，不弹监控窗
+  } catch (err) { toast(err.message); }
+}
+
+// 生成浮层面板开关（左任务列表 / 右运行日志 / 底部总进度）。
+// 超分放大启动提示：每次程序启动（浏览器会话）只在首次进入超分页时弹一次。
+const UP_NOTICE_KEY = 'jvUpscaleNoticeShown';
+function stCloseUpNotice() {
+  document.getElementById('upNoticeModal')?.classList.remove('open');
+  try { sessionStorage.setItem(UP_NOTICE_KEY, '1'); } catch (e) {}
+}
+function stMaybeShowUpNotice() {
+  // 仅在超分页触发；每次会话只弹一次；语言选择/环境配置向导显示时不打扰。
+  if (_stCurPage !== 'upscale') return;
+  try { if (sessionStorage.getItem(UP_NOTICE_KEY) === '1') return; } catch (e) {}
+  if (document.getElementById('envLangGate')?.classList.contains('open')
+      || document.getElementById('envWizard')?.classList.contains('open')) return;
+  const modal = document.getElementById('upNoticeModal');
+  if (modal) modal.classList.add('open');
+}
+function stTaskPanelOpen(open) {
+  const mask = document.getElementById('upRunMask');
+  if (mask) mask.classList.toggle('hidden', !open);
+  const cancel = document.getElementById('upTaskCancel');
+  if (cancel) cancel.classList.toggle('hidden', !open);
+  if (open) {
+    const log = document.getElementById('upTaskLog'); if (log) { log.textContent = ''; _upTaskLogText = ''; }
+    stRenderRunTasks();
+    const idxs = window.__upSubmitIdx;
+    stRenderTotalBar(Array.isArray(idxs) ? idxs.length : 0, 0, true);
+  }
+}
+function stUpLibPreview(el, i, show) {
+  if (_stMediaDragging) return;
+  if (!show) {
+    clearTimeout(_stAudioPlayTimer); _stAudioPlayTimer = null;
+    clearTimeout(_stPreviewHideTimer);
+    _stPreviewHideTimer = setTimeout(stCloseFloatPreview, 260);
+    return;
+  }
+  clearTimeout(_stAudioPlayTimer); _stAudioPlayTimer = null;
+  clearTimeout(_stPreviewHideTimer); _stPreviewHideTimer = null;
+  const old = document.getElementById('stFloatPreview'); if (old) old.remove();
+  const m = (galleryItems || [])[i]; if (!m) return;
+  const isVid = /\.mp4$/i.test(m.name || '');
+  const d = document.createElement('div');
+  d.id = 'stFloatPreview';
+  d.style.cssText = 'position:fixed;z-index:300;pointer-events:none;max-width:550px;max-height:80vh;background:#fff;border-radius:10px;box-shadow:0 12px 40px rgba(30,24,51,.3);padding:5px;';
+  const inner = 'max-width:540px;max-height:min(540px,78vh);display:block;';
+  d.innerHTML = `<div class="st-float-cap"><span class="nm">${esc(m.name || '')}</span><span class="res">${esc(m.created_at ? m.time_str + ' · ' + m.size_mb + 'MB' : (m.time_str || '') + (m.size_mb ? ' · ' + m.size_mb + 'MB' : ''))}</span></div>`
+    + (isVid
+        ? `<video src="${esc(m.url)}" controls autoplay muted style="${inner}"></video>`
+        : `<img src="${esc(m.url)}" style="${inner}" />`);
+  if (isVid) {
+    d.style.pointerEvents = 'auto';
+    const v = d.querySelector('video');
+    const fill = () => { if (!v?.videoWidth) return; const r = d.querySelector('.st-float-cap .res'); if (r) r.textContent = `${v.videoWidth}×${v.videoHeight}` + (m.size_mb ? ' · ' + m.size_mb + 'MB' : ''); };
+    if (v?.readyState >= 1) fill(); else v?.addEventListener('loadedmetadata', fill, { once: true });
+    _stAudioPlayTimer = setTimeout(() => { stPlayVideoUnmuted(v); _stAudioPlayTimer = null; }, 1000);
+  }
+  document.body.appendChild(d);
+  d.addEventListener('mouseenter', () => { clearTimeout(_stPreviewHideTimer); _stPreviewHideTimer = null; });
+  d.addEventListener('mouseleave', () => { clearTimeout(_stPreviewHideTimer); _stPreviewHideTimer = setTimeout(stCloseFloatPreview, 260); });
+  const rect = (el && el.getBoundingClientRect) ? el.getBoundingClientRect() : (event?.currentTarget?.getBoundingClientRect?.());
+  if (rect) {
+    const pw = d.offsetWidth, ph = d.offsetHeight, gap = 12, pad = 8;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let left, top;
+    const rightSpace = vw - rect.right - gap - pad;
+    const leftSpace = rect.left - gap - pad;
+    if (rightSpace >= pw) { left = rect.right + gap; top = rect.top; }
+    else if (leftSpace >= pw) { left = rect.left - pw - gap; top = rect.top; }
+    else { left = rect.left + rect.width / 2 - pw / 2; top = rect.top - ph - gap; if (top < pad) top = rect.bottom + gap; }
+    left = Math.max(pad, Math.min(left, vw - pw - pad));
+    top = Math.max(pad, Math.min(top, vh - ph - pad));
+    d.style.left = Math.round(left) + 'px';
+    d.style.top = Math.round(top) + 'px';
+  }
+}
+function stUpscaleGotoModel() {
+  openModal('modelsModal');
+  const en = I18n.language === 'en';
+  const go = () => {
+    const miss = window.__upMissingModels || [];
+    // 模型目录列表由 openModal→renderModelManager 异步渲染，必须等 catalog 就绪且
+    // renderCatalogList 跑完后再定位，否则目标行尚不存在，翻页与勾选都会落空。
+    if (miss.length) {
+      miss.forEach(id => modelChecks.add(id));   // 直接勾选，哥哥点「下载选中」即可
+      renderCatalogList();
+      updateModelCheckCount();
+    }
+    // 双 rAF：等弹窗布局稳定后再算滚动位置（scrollIntoView 会跟弹窗滚动容器打架）。
+    const focus = () => {
+      const wrap = document.getElementById('mgrListScroll');
+      if (!wrap) return;
+      const firstId = miss.find(id => document.querySelector(`[data-cat-id="${CSS.escape ? CSS.escape(id) : id}"]`));
+      const row = (firstId ? document.querySelector(`[data-cat-id="${CSS.escape ? CSS.escape(firstId) : firstId}"]`) : null)
+        || document.getElementById('mgrGrp_upscaler');
+      if (!row) return;
+      const wrapTop = wrap.getBoundingClientRect().top;
+      const rowTop = row.getBoundingClientRect().top;
+      wrap.scrollTop = Math.max(0, wrap.scrollTop + (rowTop - wrapTop) - 12);
+      row.style.transition = 'background .3s';
+      row.style.background = 'var(--blue-s)';
+      setTimeout(() => { row.style.background = ''; }, 2200);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(focus));
+    toast(en ? 'Jumped to Upscalers; missing models selected. Click Download selected.'
+             : '已跳到「高清超分」并勾选缺失模型，点「下载选中」即可');
+  };
+  if (mgrScan?.catalog?.length) go();
+  else loadMgrScan().then(() => { renderCatalogList(); renderJumpCaps(); go(); });
 }
 
 function setTask(t) {
@@ -5317,6 +5960,8 @@ function setTask(t) {
   const sideEl = document.getElementById('stSide');
   if (sideEl) sideEl.classList.toggle('hidden', isUp || t === 'assets');
   if (isUp && typeof renderUpscaleModelStatus === 'function') renderUpscaleModelStatus();
+  if (isUp && typeof stRenderUpLib === 'function') stRenderUpLib();
+  if (isUp && typeof stRenderUpQueue === 'function') stRenderUpQueue();
   document.getElementById('beginnerView')?.classList.toggle('hidden', isUp || mode !== 'beginner');
   document.getElementById('proView')?.classList.toggle('hidden', isUp || mode !== 'pro');
   const ctas = { swap: getSwapCtaLabel(), video: '开始生成有声视频', image: '生成超清大图' };
@@ -6646,14 +7291,14 @@ function pickFile(target) {
   filePickTarget = target;
   const inp = document.getElementById('globalFileInput');
   inp.value = '';
-  inp.multiple = (target === 'vidMulti' || target === 'imgRef' || target === 'swapExtra');
+  inp.multiple = (target === 'vidMulti' || target === 'imgRef' || target === 'swapExtra' || target === 'upscaleMulti');
   if (target === 'comfyJson') inp.accept = '.json,application/json';
   else if (target === 'swapVid') inp.accept = 'video/*';
   else if (target === 'vidAudio') inp.accept = '.wav,.mp3,.m4a,.flac,.ogg,audio/*';
   else if (target === 'platoKey') inp.accept = '.safetensors,.json,.bin,*';
   else if (target === 'controlImage') inp.accept = 'image/*,video/*';
   else if (target === 'vidMulti') inp.accept = 'image/*,video/*,.wav,.mp3,.m4a,.flac,.ogg';
-  else if (target === 'upscaleInput') inp.accept = 'image/*,video/*';
+  else if (target === 'upscaleInput' || target === 'upscaleMulti') inp.accept = 'image/*,video/*';
   else inp.accept = 'image/*';
   inp.click();
 }
@@ -6739,9 +7384,10 @@ function applyUploadedFile(target, d) {
     if (inp) { inp.value = d.path; inp.dispatchEvent(new Event('input', { bubbles: true })); }
     toast('已选择控制引导图：' + d.orig_name);
     return;
-  } else if (target === 'upscaleInput') {
-    state.upscale.inputPath = d.path; state.upscale.inputUrl = d.url; state.upscale.inputName = d.orig_name;
-    if (typeof stSyncUpscaleUI === 'function') stSyncUpscaleUI();
+  } else if (target === 'upscaleInput' || target === 'upscaleMulti') {
+    // 多选上传：每个文件作为一条独立任务加入队列。
+    stAddUpTask({ name: d.orig_name || d.path.split(/[\\/]/).pop(), path: d.path, url: d.url, source: 'upload' });
+    return;
   }
   updateCli();
 }
@@ -7862,6 +8508,8 @@ function confirmPreflightRun() {
 }
 
 async function submitGeneration(skipWarningConfirm = false) {
+  // 超分一律走独立链路（任务队列 + 纯超分接口），绝不进入下方通用生成分支。
+  if (task === 'upscale') return stSubmitUpscaleTasks();
   try {
     if (task === 'swap') {
       if (!state.swap.rolePath || !state.swap.vidPath) {
@@ -7901,8 +8549,6 @@ async function submitGeneration(skipWarningConfirm = false) {
       await apiJson('/api/generate/swap', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
     } else if (task === 'video') {
       await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
-    } else if (task === 'upscale') {
-      await apiJson('/api/generate/upscale', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
     } else {
       await apiJson('/api/generate/image', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
     }
@@ -8928,19 +9574,20 @@ let gwPreviewOff = false;
 function stFitHudPic() {
   const box = document.getElementById('gwPicBox');
   const canvas = document.getElementById('gwCanvas');
+  const frame = document.getElementById('gwHudFrame');
   const bmp = document.getElementById('gwHudBitmap');
-  if (!box || !canvas || !bmp) return;
+  if (!box || !canvas || !frame || !bmp) return;
   if (!bmp.width || !bmp.height) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
-  // 用真实 CSS 尺寸 contain 到容器，而不是 transform:scale —— scale 不改布局盒，
-  // flex 仍按原始位图像素宽居中，缩放后视觉中心偏移（画面跑到中线左侧）。
-  bmp.style.transform = 'none';
+  // 按画面真实宽高比给「比例容器」定尺寸，再让这个容器在预览窗里 flex 居中；
+  // canvas 100% 填满容器。居中只作用于容器，画面自身的像素宽/背景留白不参与定位。
+  // 用真实 CSS 尺寸 contain，不用 transform:scale（scale 不改布局盒会导致居中偏移）。
   const cw = bmp.width, ch = bmp.height;
   const maxW = canvas.clientWidth - 16, maxH = canvas.clientHeight - 16;
   if (maxW <= 0 || maxH <= 0) return;
   const s = Math.min(maxW / cw, maxH / ch);
-  bmp.style.width = Math.max(1, Math.floor(cw * s)) + 'px';
-  bmp.style.height = Math.max(1, Math.floor(ch * s)) + 'px';
+  frame.style.width = Math.max(1, Math.floor(cw * s)) + 'px';
+  frame.style.height = Math.max(1, Math.floor(ch * s)) + 'px';
 }
 window.addEventListener('resize', () => requestAnimationFrame(stFitHudPic));
 
@@ -8981,18 +9628,23 @@ function hudLinesToBitmap(lines, step) {
   const rows = all.slice(first, last + 1);
   // ANSI 色状态跨行延续（终端语义：新行继承上一行颜色，除非遇到 reset）。
   const st = { fg: [226, 232, 240], bg: [0, 0, 0] };
-  const grid = rows.map(ln => {
+  const parsed = rows.map(ln => {
     const cells = [];
+    let lastBlock = -1; // 本行最后一个 ▀ 的列号：画面到此为止，右侧状态文字不进画布
     HUD_TOK_RE.lastIndex = 0;
     let m;
     while ((m = HUD_TOK_RE.exec(ln)) !== null) {
       const tok = m[0];
-      if (tok === '▀') cells.push([st.fg, st.bg]);
+      if (tok === '▀') { cells.push([st.fg, st.bg]); lastBlock = cells.length - 1; }
       else if (tok.charCodeAt(0) === 27) _hudApplySgr((m[1] || '').split(';').map(x => parseInt(x || '0', 10)), st);
       else cells.push([st.bg, st.bg]); // 空格/普通字符按背景色上下填满，与 DOM <pre> 渲染一致
     }
-    return cells;
+    return { cells, lastBlock };
   });
+  // 画面宽度 = 所有行「最后一个 ▀」的最大列号。tela 会在画面行右侧拼 step/decode 等状态
+  // 文字，按背景色计入 cells 会把画布撑宽、画面视觉贴左；统一裁到该宽度，各行不错位。
+  const frameCols = Math.max(1, ...parsed.map(p => p.lastBlock + 1));
+  const grid = parsed.map(p => p.cells.slice(0, frameCols));
   const cols = Math.max(1, ...grid.map(r => r.length));
   const fullW = cols, fullH = grid.length * 2;
   const full = new Uint8ClampedArray(fullW * fullH * 4);
@@ -9126,6 +9778,134 @@ function syncToggleLogBtn() {
   if (lp && btn) btn.textContent = lp.classList.contains('hidden') ? '展开日志' : '收起日志';
 }
 
+/* ---- 超分生成浮层面板 + 任务队列状态驱动（复用 /api/task 轮询 + /api/logs/stream，不弹监控窗） ---- */
+let _upTaskLogText = '';
+function stUpTaskPanel() { return document.getElementById('upRunMask'); }
+// 项目自己的提示走语义 key；tela 引擎原始输出原样显示，避免把命令、路径、HUD 字符翻成怪文字。
+// 只有真正来自 tela 引擎的行才保持 raw：[CMD]/[ENV]/[Tela]/[tela:perf]/clip i=/HUD 字符。
+// [PROC]/[EXIT] 是项目自己打的提示，必须跟随界面语言翻译。
+function stUpLogDisplay(line) {
+  const raw = String(line ?? '');
+  const ts = (raw.match(/^\[\d{2}:\d{2}:\d{2}\]\s*/) || [''])[0];
+  const body = raw.slice(ts.length);
+  const isRaw = /^\[(?:CMD|ENV|Tela|tela:perf)\]|^clip i=|^\[tela:/i.test(body)
+    || /^[ \t]*(?:step|done|encode|decode|loading|calibrate)\b/i.test(body)
+    || /[▀░▒▓█]/.test(body);
+  if (isRaw) return raw;
+
+  // [PROC] 子进程已启动 PID=123 → 前缀保留，正文翻译。
+  const proc = body.match(/^(\[PROC\]\s*)(.*)$/);
+  if (proc) return ts + proc[1] + I18n.text(proc[2]);
+  const exitM = body.match(/^(\[EXIT\]\s*)(.*)$/);
+  if (exitM) return ts + exitM[1] + I18n.text(exitM[2]);
+
+  const est = body.match(/视频超分预计约\s*(\d+)\s*秒[（(](\d+)\s*帧/);
+  if (est) return ts + I18n.t('up.logEstimate', { sec: est[1], frames: est[2] });
+  const hb = body.match(/^引擎运行中\s*·\s*已用\s*(\S+)(.*)$/);
+  if (hb) {
+    // elapsed 来自 fmt_elapsed，含中文单位（秒/分/小时）；英文态替换为英文单位。
+    let elapsed = hb[1];
+    let stage = hb[2] || '';
+    if (I18n.language === 'en') {
+      const enUnit = s => s.replace(/小时/g, 'h').replace(/分钟?/g, 'm').replace(/秒/g, 's').replace(/\s+/g, '');
+      elapsed = enUnit(elapsed);
+      // stage 里可能残留时长单位（如「 秒 · Loading」），一并英文化并压掉多余空格。
+      stage = stage.replace(/小时/g, 'h ').replace(/分钟?/g, 'm ').replace(/秒/g, 's ')
+                   .replace(/\s{2,}/g, ' ');
+    }
+    return ts + I18n.t('up.logHeartbeat', { elapsed, stage });
+  }
+  return ts + I18n.text(body);
+}
+function stAppendUpTaskLog(line) {
+  const log = document.getElementById('upTaskLog'); if (!log) return;
+  _upTaskLogText += stUpLogDisplay(line) + '\n';
+  if (_upTaskLogText.length > 200000) _upTaskLogText = _upTaskLogText.slice(-150000);
+  log.textContent = _upTaskLogText;
+  log.scrollTop = log.scrollHeight;
+}
+
+// 用 /api/task 状态精确驱动任务列表每一条的进度/完成标签（进度取自 tela HUD 的真实百分比）。
+function stUpQueueApply(st) {
+  const q = state.upscale.tasks;
+  if (!q.length) return;
+  const idxs = window.__upSubmitIdx;
+  if (!Array.isArray(idxs) || !idxs.length) return;   // 非本次提交（如残留任务）不动队列
+  const meta = st.run_meta || {};
+  const isBatch = meta.kind === 'upscale_batch';
+  // tela 的视频超分不返回帧级百分比，时间估算会长期停在 96% 左右。
+  // 任务列表只表达「运行中 / 已完成」，不再用不可靠的数值驱动子进度条。
+  let changed = false;
+
+  if (isBatch && Array.isArray(meta.batch_results)) {
+    // 逐项：batch_results[k] 对应第 k+1 个提交项。
+    meta.batch_results.forEach((r, k) => {
+      const t = q[idxs[k]]; if (!t) return;
+      if (r.ok) {
+        if (t.status !== 'done') changed = true;
+        t.status = 'done'; t.progress = 100; t.outName = r.name || ''; t.outUrl = r.url || ''; t.err = '';
+      } else {
+        if (t.status !== 'error') changed = true;
+        t.status = 'error'; t.err = r.err || '';
+      }
+    });
+    // 当前正在处理项（batch_index 从 1 起；已完成的跳过）。
+    const cur = Number(meta.batch_index) || 0;
+    if (st.running && cur >= 1) {
+      const t = q[idxs[cur - 1]];
+      if (t && t.status === 'pending') { t.status = 'running'; changed = true; }
+    }
+  } else {
+    // 单任务：本轮只有 1 项。运行中 → running；完成 → done（回填 last_result）。
+    const t = q[idxs[0]];
+    if (t) {
+      if (st.running) {
+        if (t.status === 'pending') { t.status = 'running'; changed = true; }
+      } else if (!st.last_error && st.last_result && ['upscale', 'upscale_batch'].includes(st.last_result.kind)) {
+        t.status = 'done'; t.progress = 100;
+        t.outName = st.last_result.name || ''; t.outUrl = st.last_result.url || ''; changed = true;
+      } else if (st.last_error) {
+        t.status = 'error'; t.err = st.last_error; changed = true;
+      }
+    }
+  }
+  if (changed) { stRenderRunTasks(); stRenderUpQueue(); }
+
+  // 底部总进度按任务数等分：每完成一个任务亮一格，运行中的格子用彩虹条表示。
+  const submitCount = idxs.length;
+  const finished = idxs.reduce((n, i) => n + (q[i] && (q[i].status === 'done' || q[i].status === 'error') ? 1 : 0), 0);
+  stRenderTotalBar(submitCount, finished, !!st.running);
+  const finish = document.getElementById('upFinishBtn');
+  if (finish) finish.classList.toggle('hidden', !(submitCount > 0 && finished === submitCount));
+
+  // 面板状态文字：只显示语义化双语标签，不再把后端 [CMD]/[ENV] 原始行塞进标题，
+  // 避免 I18n.taskText 的保护令牌在界面上显示成 179 这类私有字符。
+  const status = document.getElementById('upTaskStatus');
+  if (status) {
+    if (st.running) {
+      const bi = Number(meta.batch_index) || 0;
+      const bt = Number(meta.batch_total) || 0;
+      status.textContent = bt > 1 && bi > 0
+        ? `${I18n.t('up.taskRunning')} · ${bi}/${bt}`
+        : I18n.t('up.taskRunning');
+    } else {
+      status.textContent = st.last_error ? I18n.t('up.taskStopped') : I18n.t('up.taskDone');
+    }
+  }
+
+  // 全部完成 → 成品自动进资产库（刷新一次即可）。
+  if (!st.running && !window.__upAssetsRefreshed) {
+    const done = q.filter(t => t.status === 'done');
+    if (done.length && typeof loadGallery === 'function') {
+      window.__upAssetsRefreshed = true;
+      Promise.resolve(loadGallery()).then(() => {
+        if (typeof stRenderUpLib === 'function') stRenderUpLib();
+        if (typeof stRefreshGalleryAndAssets === 'function') stRefreshGalleryAndAssets();
+      }).catch(() => {});
+    }
+  }
+}
+
 function startTaskWatch(resume = false) {
   taskLogText = '';
   userCollapsedLog = false;
@@ -9144,7 +9924,8 @@ function startTaskWatch(resume = false) {
   renderTelaHudStatus('');
   renderTaskSamples();
   syncToggleLogBtn();
-  if (!resume) showRunningTask({ title: '正在启动任务...', progress_text: '' });
+  // 超分走浮层面板，不再显示底部横幅 / 底部日志面板。
+  if (!resume && task !== 'upscale') showRunningTask({ title: '正在启动任务...', progress_text: '' });
 
   if (sseSource) sseSource.close();
   sseSource = new EventSource('/api/logs/stream');
@@ -9161,6 +9942,8 @@ function startTaskWatch(resume = false) {
           tb.textContent = taskLogText;
           tb.scrollTop = tb.scrollHeight;   // 日志自动滚屏到最新
         }
+        // 超分内嵌面板同步收集日志（仅超分页可见时写入，避免无关页累积）
+        if (task === 'upscale' && !stUpTaskPanel().classList.contains('hidden')) stAppendUpTaskLog(msg.line);
       }
     } catch {}
   };
@@ -9174,6 +9957,8 @@ function startTaskWatch(resume = false) {
         document.getElementById('taskTitle').textContent = st.title || '任务执行中';
         document.getElementById('taskProg').textContent = I18n.taskText(st.progress_text) || '';
       }
+      // 超分：用任务状态精确驱动队列每条任务的进度/完成标签。
+      if (task === 'upscale' && typeof stUpQueueApply === 'function') stUpQueueApply(st);
       if (!st.running) {
         clearInterval(taskPollTimer);
         if (sseSource) { sseSource.close(); sseSource = null; }
@@ -9184,9 +9969,11 @@ function startTaskWatch(resume = false) {
           document.getElementById('taskSampleStrip')?.classList.add('hidden');
         }
         ['bCta', 'pCta'].forEach(id => { const el = document.getElementById(id); if (el) el.disabled = false; });
+        // 超分：隐藏停止按钮（完成按钮由任务队列自己控制），不弹监控/预览窗。
+        if (task === 'upscale') document.getElementById('upTaskCancel')?.classList.add('hidden');
 
         if (st.last_error) {
-          if (banner) {
+          if (banner && task !== 'upscale') {
             document.getElementById('taskTitle').textContent = EV('任务已停止，详情见日志', 'Task stopped — see logs');
             document.getElementById('taskProg').textContent = st.elapsed_text ? `总耗时 ${st.elapsed_text} · 已中止` : '';
             document.getElementById('logPanel').classList.remove('hidden');
@@ -9199,8 +9986,14 @@ function startTaskWatch(resume = false) {
             document.getElementById('taskTitle').textContent = '✅ 任务完成：' + st.title;
             document.getElementById('taskProg').textContent = st.elapsed_text ? `总耗时 ${st.elapsed_text}` : '';
           }
-          toast(st.elapsed_text ? `任务已完成 · 总耗时 ${st.elapsed_text} · 成品见右侧预览` : '任务已完成 · 成品见右侧预览');
-          if (st.last_result && ['video', 'image'].includes(st.last_result.kind)) {
+          if (task === 'upscale') {
+            toast(I18n.language === 'en'
+              ? `Upscaling done · ${st.elapsed_text || ''} · results added to the asset library`
+              : `放大完成 · ${st.elapsed_text || ''} · 成品已加入资产库`);
+          } else {
+            toast(st.elapsed_text ? `任务已完成 · 总耗时 ${st.elapsed_text} · 成品见右侧预览` : '任务已完成 · 成品见右侧预览');
+          }
+          if (task !== 'upscale' && st.last_result && ['video', 'image'].includes(st.last_result.kind)) {
             await stRefreshGalleryAndAssets();
             stBroadcastGalleryUpdate();
             const found = galleryItems.find(x => x.name === st.last_result.name) || st.last_result;
@@ -10060,10 +10853,10 @@ function renderCatalogList() {
             ? '<span style="width:15px;flex-shrink:0;" aria-hidden="true"></span>'
             : `<input type="checkbox" ${modelChecks.has(c.id) ? 'checked' : ''} onclick="event.stopPropagation();toggleModelCheck('${esc(c.id)}')" style="flex-shrink:0;" />`}
           <div style="min-width:0;flex:1;">
-            <div><b>${esc(c.name)}</b> <span class="badge ${c.installed ? 'b-green' : 'b-blue'}">${c.installed ? '已安装' : esc(c.badge || '未安装')}</span>${c.installed && c.path ? `<span class="badge b-ghost mono" style="font-size:10px;" title="${esc(c.path)}">${esc(c.path)}</span>` : ''}</div>
+            <div><b>${esc(catField(c, 'name') || c.name)}</b> <span class="badge ${c.installed ? 'b-green' : 'b-blue'}">${c.installed ? (enUI ? 'Installed' : '已安装') : esc(catField(c, 'badge') || (enUI ? 'Not installed' : '未安装'))}</span>${c.installed && c.path ? `<span class="badge b-ghost mono" style="font-size:10px;" title="${esc(c.path)}">${esc(c.path)}</span>` : ''}</div>
             <div class="sub mono" style="font-size:10px;opacity:0.8;margin-top:2px;">${enUI ? 'Install at' : '安装位置'} <code class="mono" style="font-size:10px;">${esc(mgrInstallPath(c))}</code></div>
             <div class="sub mono" style="overflow:hidden;text-overflow:ellipsis;">${esc(c.filename)} · ${c.size_gb} GB</div>
-            <div class="sub" style="font-size:11px;line-height:1.45;">${esc(c.desc || '')}</div>
+            <div class="sub" style="font-size:11px;line-height:1.45;">${esc(catField(c, 'desc') || c.desc || '')}</div>
           </div>
           ${c.installed ? '' : `
             ${c.ms_repo && c.ms_path ? `<a href="https://www.modelscope.cn/models/${esc(c.ms_repo)}/resolve/master/${esc(c.ms_path)}" target="_blank" rel="noopener" class="btn btn-sm" style="padding:3px 8px;font-size:10.5px;" onclick="event.stopPropagation()">魔搭</a>` : ''}
@@ -10578,28 +11371,48 @@ async function runLocalQuantize() {
 }
 
 /* ================= SETTINGS MODAL ================= */
-let cfgVramBudgetMode = 'recommended';
+let cfgVramBudgetMode = 'off';
+let cfgVramAutoMode = 'recommended'; // 记住上次非关闭/非自定义的自动档，便于来回切换。
+const CFG_VRAM_MODES = ['off', 'recommended', 'custom'];
+const CFG_RAM_MODES = ['off', 'auto', 'custom'];
 
-// 自动设置开启 = 由程序按显卡容量选安全线；关闭 = 手动滑块/数值框指定 GB。
-function cfgVramAutoOn() {
-  return document.getElementById('cfgVramAuto')?.checked !== false;
+function cfgModeIndex(modeId, modes) {
+  const el = document.getElementById(modeId);
+  const idx = Number(el?.value ?? 1);
+  return Number.isInteger(idx) && idx >= 0 && idx < modes.length ? idx : 1;
 }
 
-function syncCfgVramManualUi() {
-  const auto = cfgVramAutoOn();
-  const manual = document.getElementById('cfgVramManual');
-  if (manual) manual.classList.toggle('disabled', auto);
-  ['cfgVramSlider', 'cfgVramCustomGb'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.disabled = auto;
+function cfgBudgetScale(modeId, scaleId, idx) {
+  const el = document.getElementById(modeId);
+  if (el) el.value = String(idx);
+  document.querySelectorAll(`#${scaleId} span`).forEach((span, i) => {
+    span.dataset.active = i === idx ? '1' : '0';
   });
 }
 
-function onCfgVramAutoChange() {
-  const auto = cfgVramAutoOn();
-  // 从手动切回自动：回到推荐档，并把滑块和数值框联动到推荐值。
-  if (auto && cfgVramBudgetMode === 'custom') {
-    cfgVramBudgetMode = 'recommended';
+// 三档：0=不设置（不注入预算）、1=自动（按硬件/引擎判断）、2=自定义（手动 GB）。
+function cfgVramModeIndex() { return cfgModeIndex('cfgVramMode', CFG_VRAM_MODES); }
+
+function syncCfgVramManualUi() {
+  const idx = cfgVramModeIndex();
+  cfgBudgetScale('cfgVramMode', 'cfgVramModeScale', idx);
+  const enabled = idx === 2;
+  const manual = document.getElementById('cfgVramManual');
+  if (manual) manual.classList.toggle('disabled', !enabled);
+  ['cfgVramSlider', 'cfgVramCustomGb'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !enabled;
+  });
+}
+
+function onCfgVramModeChange() {
+  const idx = cfgVramModeIndex();
+  if (idx === 0) {
+    cfgVramAutoMode = ['off', 'custom'].includes(cfgVramBudgetMode) ? 'recommended' : cfgVramBudgetMode;
+    cfgVramBudgetMode = 'off';
+  } else if (idx === 1) {
+    cfgVramBudgetMode = cfgVramAutoMode || 'recommended';
+    // 回到自动档时把数值区复位到推荐值，避免下次切回自定义带入旧值。
     const vp = appStatus?.env?.vram_presets || {};
     const { min, max } = cfgVramRange();
     const recGb = cfgVramClamp(vp.recommended_gb || min, min, max);
@@ -10607,10 +11420,19 @@ function onCfgVramAutoChange() {
     const num = document.getElementById('cfgVramCustomGb');
     if (slider) slider.value = String(recGb);
     if (num) num.value = String(recGb);
+  } else {
+    cfgVramAutoMode = ['off', 'custom'].includes(cfgVramBudgetMode) ? 'recommended' : cfgVramBudgetMode;
+    cfgVramBudgetMode = 'custom';
   }
-  if (!auto) cfgVramBudgetMode = 'custom';
   syncCfgVramManualUi();
   scheduleSettingsPersist();
+}
+
+function cfgVramSetCustomMode() {
+  cfgVramAutoMode = ['off', 'custom'].includes(cfgVramBudgetMode) ? 'recommended' : cfgVramBudgetMode;
+  cfgVramBudgetMode = 'custom';
+  cfgBudgetScale('cfgVramMode', 'cfgVramModeScale', 2);
+  syncCfgVramManualUi();
 }
 
 function cfgVramClamp(v, minG, maxG) {
@@ -10632,7 +11454,7 @@ function onCfgVramSliderInput() {
   if (!slider || !num) return;
   const v = cfgVramClamp(slider.value, slider.min, slider.max);
   if (num.value !== String(v)) num.value = String(v);
-  cfgVramBudgetMode = 'custom';
+  cfgVramSetCustomMode();
   scheduleSettingsPersist();
 }
 
@@ -10646,7 +11468,7 @@ function onCfgVramNumberInput() {
   // 打字中只联动滑块，不打断输入；超出范围的即时夹取到滑块供参考。
   slider.value = String(v);
   if (Number.isFinite(raw) && raw >= min && raw <= max) num.value = String(v);
-  cfgVramBudgetMode = 'custom';
+  cfgVramSetCustomMode();
   scheduleSettingsPersist();
 }
 
@@ -10658,12 +11480,37 @@ function onCfgVramNumberCommit() {
   const v = cfgVramClamp(num.value, min, max);
   num.value = String(v);
   slider.value = String(v);
-  cfgVramBudgetMode = 'custom';
+  cfgVramSetCustomMode();
   scheduleSettingsPersist();
 }
 
-/* 主机内存上限：与显存上限同款「自动 + 手动 GB」，下发引擎 --ram-budget。 */
-function cfgRamOn() { return document.getElementById('cfgRamAuto')?.checked !== false; }
+/* 主机内存预算：不设置 / 自动 / 自定义三档，下发引擎 --ram-budget。 */
+let cfgRamBudgetMode = 'off';
+function cfgRamModeIndex() { return cfgModeIndex('cfgRamMode', CFG_RAM_MODES); }
+
+function syncCfgRamManualUi() {
+  const idx = cfgRamModeIndex();
+  cfgBudgetScale('cfgRamMode', 'cfgRamModeScale', idx);
+  const enabled = idx === 2;
+  const manual = document.getElementById('cfgRamManual');
+  if (manual) manual.classList.toggle('disabled', !enabled);
+  ['cfgRamSlider', 'cfgRamCustomGb'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !enabled;
+  });
+}
+
+function onCfgRamModeChange() {
+  cfgRamBudgetMode = CFG_RAM_MODES[cfgRamModeIndex()] || 'auto';
+  syncCfgRamManualUi();
+  scheduleSettingsPersist();
+}
+
+function cfgRamSetCustomMode() {
+  cfgRamBudgetMode = 'custom';
+  cfgBudgetScale('cfgRamMode', 'cfgRamModeScale', 2);
+  syncCfgRamManualUi();
+}
 function cfgRamRange() {
   const total = Number(appStatus?.env?.doctor?.ram_total_gb || 0);
   const max = total > 0 ? Math.max(8, Math.min(1024, Math.floor(total * 0.9))) : 64;
@@ -10674,20 +11521,12 @@ function cfgRamClamp(v, minG, maxG) {
   if (!Number.isFinite(n)) return minG;
   return Math.min(maxG, Math.max(minG, Math.round(n)));
 }
-function syncCfgRamManualUi() {
-  const manual = document.getElementById('cfgRamManual');
-  if (manual) manual.style.opacity = cfgRamOn() ? '.45' : '1';
-  ['cfgRamSlider', 'cfgRamCustomGb'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.disabled = cfgRamOn();
-  });
-}
-function onCfgRamAutoChange() { syncCfgRamManualUi(); scheduleSettingsPersist(); }
 function onCfgRamSliderInput() {
   const s = document.getElementById('cfgRamSlider'), n = document.getElementById('cfgRamCustomGb');
   if (!s || !n) return;
   const v = cfgRamClamp(s.value, Number(s.min), Number(s.max));
   if (n.value !== String(v)) n.value = String(v);
+  cfgRamSetCustomMode();
   scheduleSettingsPersist();
 }
 function onCfgRamNumberInput() {
@@ -10697,6 +11536,7 @@ function onCfgRamNumberInput() {
   const v = cfgRamClamp(n.value, min, max);
   s.value = String(v);
   if (Number(n.value) >= min && Number(n.value) <= max) n.value = String(v);
+  cfgRamSetCustomMode();
   scheduleSettingsPersist();
 }
 function onCfgRamNumberCommit() {
@@ -10705,10 +11545,12 @@ function onCfgRamNumberCommit() {
   const { min, max } = cfgRamRange();
   const v = cfgRamClamp(n.value, min, max);
   n.value = String(v); s.value = String(v);
+  cfgRamSetCustomMode();
   scheduleSettingsPersist();
 }
 function cfgRamPayloadValue() {
-  if (cfgRamOn()) return 'auto';
+  if (cfgRamBudgetMode === 'off') return '';
+  if (cfgRamBudgetMode === 'auto') return 'auto';
   const { min, max } = cfgRamRange();
   return `${cfgRamClamp(document.getElementById('cfgRamCustomGb')?.value || min, min, max)}gb`;
 }
@@ -10749,9 +11591,9 @@ function refreshSettingsGpuAndVram() {
   const minG = vp.min_custom_gb || 4.0;
   const maxG = vp.max_custom_gb || 30.5;
   setTxt('cfgVramCustomRange', `允许范围：${minG} ~ ${maxG} GB`);
-  const vramMode = ['low', 'recommended', 'high', 'custom'].includes(c.vram_budget_mode)
-    ? c.vram_budget_mode : 'recommended';
-  // 自动模式显示档位推荐值（滑块/数值框灰掉），手动模式才显示保存的自定义值。
+  const vramMode = ['off', 'low', 'recommended', 'high', 'custom'].includes(c.vram_budget_mode)
+    ? c.vram_budget_mode : 'off';
+  // 自动/不设置档显示推荐值（数值区灰掉），自定义档才显示保存的自定义值。
   const autoGb = vramMode === 'low' ? vp.low_gb : vramMode === 'high' ? vp.high_gb : (vp.recommended_gb || minG);
   const curGb = vramMode === 'custom'
     ? (Number(c.vram_budget_custom_gb || 0) >= minG
@@ -10764,13 +11606,12 @@ function refreshSettingsGpuAndVram() {
     if (!el) return;
     el.min = String(minG); el.max = String(maxG); el.value = String(curGb);
   });
-  const mode = c.vram_budget_mode || 'recommended';
-  cfgVramBudgetMode = ['low', 'recommended', 'high', 'custom'].includes(mode) ? mode : 'recommended';
-  const auto = document.getElementById('cfgVramAuto');
-  if (auto) auto.checked = cfgVramBudgetMode !== 'custom';
+  cfgVramBudgetMode = vramMode;
+  cfgVramAutoMode = ['off', 'custom'].includes(vramMode) ? 'recommended' : vramMode;
+  cfgBudgetScale('cfgVramMode', 'cfgVramModeScale', vramMode === 'off' ? 0 : vramMode === 'custom' ? 2 : 1);
   syncCfgVramManualUi();
 
-  // 主机内存上限：默认自动，物理内存只读展示，手动范围按检测值计算。
+  // 主机内存预算：默认不设置，物理内存只读展示，手动范围按检测值计算。
   const ramGb = Number(env.doctor?.ram_total_gb || 0);
   const ramInfo = document.getElementById('cfgRamHostInfo');
   if (ramInfo) ramInfo.textContent = ramGb > 0 ? `物理内存 ${ramGb} GB` : '未检测到物理内存';
@@ -10779,20 +11620,21 @@ function refreshSettingsGpuAndVram() {
   if (rrEl) rrEl.textContent = `允许范围：${rr.min} ~ ${rr.max} GB`;
   const ramSlider = document.getElementById('cfgRamSlider');
   const ramNum = document.getElementById('cfgRamCustomGb');
-  const ramAutoOn = c.ram_budget_auto !== false;
-  // 自动模式展示估算推荐值（滑块/数值框灰掉），手动模式才显示保存的自定义值。
+  cfgRamBudgetMode = ['off', 'auto', 'custom'].includes(c.ram_budget_mode)
+    ? c.ram_budget_mode
+    : (c.ram_budget_auto === true ? 'auto' : c.ram_budget_auto === false ? 'custom' : 'off');
+  // 自动/不设置档展示估算推荐值（数值区灰掉），自定义档才显示保存的自定义值。
   const ramRec = cfgRamClamp(Math.min(rr.max, Math.max(rr.min, Math.round(ramGb * 0.7) || rr.min)), rr.min, rr.max);
-  const curRam = ramAutoOn
-    ? ramRec
-    : (Number(c.ram_budget_custom_gb || 0) >= rr.min
+  const curRam = cfgRamBudgetMode === 'custom'
+    ? (Number(c.ram_budget_custom_gb || 0) >= rr.min
         ? cfgRamClamp(c.ram_budget_custom_gb, rr.min, rr.max)
-        : ramRec);
+        : ramRec)
+    : ramRec;
   [ramSlider, ramNum].forEach(el => {
     if (!el) return;
     el.min = String(rr.min); el.max = String(rr.max); el.value = String(curRam);
   });
-  const ramAuto = document.getElementById('cfgRamAuto');
-  if (ramAuto) ramAuto.checked = c.ram_budget_auto !== false;
+  cfgBudgetScale('cfgRamMode', 'cfgRamModeScale', CFG_RAM_MODES.indexOf(cfgRamBudgetMode));
   syncCfgRamManualUi();
 
   // 内存溢出目录：全局持久化配置，留空交给引擎默认。
@@ -10960,7 +11802,7 @@ async function stPersistVramSettings() {
     method: 'POST',
     body: JSON.stringify({
       vram_policy: policy,
-      vram_budget_mode: document.getElementById('stVramBudget')?.value || 'recommended',
+      vram_budget_mode: document.getElementById('stVramBudget')?.value || 'off',
       text_int4: document.getElementById('stTextInt4')?.value === 'on'
     })
   }).catch(() => {});
@@ -10973,9 +11815,10 @@ async function persistSettings() {
     auto_check_update: document.getElementById('cfgAutoCheckUpdate')?.checked !== false,
     download_prefix: (document.getElementById('cfgDownloadPrefix')?.value || '').trim(),
     download_prefix_enabled: document.getElementById('cfgDownloadPrefixEnabled')?.checked === true,
-    vram_budget_mode: cfgVramBudgetMode || 'recommended',
+    vram_budget_mode: cfgVramBudgetMode || 'off',
     vram_budget_custom_gb: Number(document.getElementById('cfgVramCustomGb')?.value || 0),
-    ram_budget_auto: cfgRamOn(),
+    ram_budget_mode: cfgRamBudgetMode || 'off',
+    ram_budget_auto: cfgRamBudgetMode === 'auto',
     ram_budget_custom_gb: Number(document.getElementById('cfgRamCustomGb')?.value || 0),
     spill_dir: (document.getElementById('cfgSpillDir')?.value || '').trim()
   };
@@ -12299,6 +13142,7 @@ function stSwitchPage(page) {
     if (typeof stSyncUpscaleUI === 'function') stSyncUpscaleUI();
     if (typeof renderUpscaleModelStatus === 'function') renderUpscaleModelStatus();
     schedulePreview(true);
+    if (typeof stMaybeShowUpNotice === 'function') stMaybeShowUpNotice();
   }
   if (page === 'swap') {
     task = 'swap';
@@ -12524,6 +13368,13 @@ document.addEventListener('i18n:change', () => {
   const dwd = document.getElementById('stDwd');
   const first = dwd?.options?.[0];
   if (first && first.value === '' && window.I18n) first.textContent = I18n.t('opt.noDwd');
+  // 超分任务队列 / 资产库 / 浮层面板动态文本随语言切换
+  if (typeof stRenderUpQueue === 'function') stRenderUpQueue();
+  if (typeof stRenderUpLib === 'function') stRenderUpLib();
+  if (typeof stRenderRunTasks === 'function') stRenderRunTasks();
+  if (typeof renderUpscaleModelStatus === 'function') renderUpscaleModelStatus();
+  // 图片查看器工具栏 tooltip 随语言切换
+  document.querySelectorAll('.st-img-tools').forEach(el => { el.innerHTML = stImgToolsHtml(); });
 });
 
 function stOnDwdChange() {
@@ -13463,7 +14314,12 @@ function stRenderMedia() {
 /* 媒体浮层：一行占位在主 UI，点击折叠按钮在浮层展开全部媒体，点击加入素材格，已加入标记 ✅ */
 function stUsedPaths() {
   const set = new Set();
-  Object.values(stSlots).forEach(arr => arr.forEach(x => set.add(x.path)));
+  // 图片参考会先预处理：槽位 path 是临时预处理文件，原始素材路径在 srcPath。
+  // 媒体库格子用原始 path，故两者都要计入，否则图片的「已加入」✅ 判定失败。
+  Object.values(stSlots).forEach(arr => arr.forEach(x => {
+    if (x.path) set.add(x.path);
+    if (x.srcPath) set.add(x.srcPath);
+  }));
   return set;
 }
 function stMarkUsedMedia() {
@@ -13562,7 +14418,7 @@ function stCloseFloatPreview() {
   const p = document.getElementById('stFloatPreview');
   if (p) { p.querySelectorAll('audio,video').forEach(el => { try { el.pause(); } catch {} }); p.remove(); }
 }
-function stPreviewMedia(el, i, show) {
+function stPreviewMedia(el, i, show, videoSound) {
   if (_stMediaDragging) return;  // 拖拽排序期间不弹悬停预览，避免浮窗挡住落点
   if (!show) {
     // 延迟移除：让鼠标有机会从格子移到浮窗上操作播放器。
@@ -13595,6 +14451,11 @@ function stPreviewMedia(el, i, show) {
       if (r) r.textContent = `${v.videoWidth}×${v.videoHeight}`;
     };
     if (v?.readyState >= 1) fill(); else v?.addEventListener('loadedmetadata', fill, { once: true });
+    if (videoSound) {
+      // 超分页资产库快选：悬停后延迟 1 秒取消静音播放，鼠标掠过不发声。
+      d.style.pointerEvents = 'auto';
+      _stAudioPlayTimer = setTimeout(() => { stPlayVideoUnmuted(v); _stAudioPlayTimer = null; }, 1000);
+    }
   } else {
     // 图片：左上叠加文件名与真实分辨率（图片解码后回填）。
     d.innerHTML = `<div class="st-float-cap"><span class="nm">${esc(m.name || '')}</span><span class="res">—</span></div>`
@@ -14020,12 +14881,14 @@ async function stOpenMediaViewer(kind, i, src) {
     v.addEventListener('error', () => { resEl.textContent = '分辨率未知'; }, { once: true });
     stPlayVideoUnmuted(v);
   } else {
-    body.innerHTML = `<img src="${esc(url)}" alt="${esc(name)}" />`;
-    const im = body.querySelector('img');
+    // 图片：复用可缩放/拖动 + 工具栏的舞台；分辨率显示接到顶栏。
+    body.innerHTML = `<div class="st-img-stage" id="stMvImgStage"><img id="stMvImg" src="${esc(url)}" alt="${esc(name)}" /><div class="st-img-tools" data-i18n-skip></div></div>`;
+    const im = document.getElementById('stMvImg');
     const showRes = () => { resEl.textContent = im.naturalWidth && im.naturalHeight ? `${im.naturalWidth} × ${im.naturalHeight}` : '分辨率未知'; };
     if (im.complete && im.naturalWidth) showRes();
     else im.addEventListener('load', showRes, { once: true });
     im.addEventListener('error', () => { resEl.textContent = '分辨率未知'; }, { once: true });
+    stBindImgZoom(document.getElementById('stMvImgStage'), im, item.path || '');
   }
   viewer.classList.remove('hidden');
 }
@@ -14136,15 +14999,15 @@ function stRefTagHtml(type, n) {
   const arr = stSlots[kind] || [];
   const item = arr[n - 1];
   const thumb = item?.url
-    ? (kind === 'audio' ? '<span class="at-ph">♪</span>' : `<img src="${esc(item.url)}" alt="" />`)
+    ? (kind === 'audio' ? '<span class="at-ph">♪</span>' : `<img src="${esc(stThumbUrl({ media_type: kind, url: item.url, name: item.name }))}" alt="" />`)
     : `<span class="at-ph">${kind === 'audio' ? '♪' : '?'}</span>`;
   const key = ST_SLOT_KEYS[kind][n - 1] || String(n);
-  return `<span class="st-ref-tag type-${kind}" contenteditable="false" data-tag="&lt;${type} ${n}&gt;" title="${esc(item?.name || ('参考 ' + key))}">${thumb}<span>&lt;${type} ${n}&gt;</span><span class="tag-key">@${esc(key)}</span></span>`;
+  return `<span class="st-ref-tag type-${kind}" contenteditable="false" data-tag="&lt;${type} ${n}&gt;">${thumb}<span>&lt;${type} ${n}&gt;</span><span class="tag-key">@${esc(key)}</span></span>`;
 }
 // Invalid reference: red-cross thumbnail + struck-through red tag, kept as a real tag so text round-trips.
 function stBadTagHtml(type, n) {
   const cross = '<span class="at-bad"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></span>';
-  return `<span class="st-ref-tag type-image bad" contenteditable="false" data-tag="&lt;${type} ${n}&gt;" title="素材库缺少 &lt;${type} ${n}&gt; 对应素材，请先在媒体库导入并加入槽位">${cross}<span>&lt;${type} ${n}&gt;</span><span class="tag-key">缺素材</span></span>`;
+  return `<span class="st-ref-tag type-image bad" contenteditable="false" data-tag="&lt;${type} ${n}&gt;">${cross}<span>&lt;${type} ${n}&gt;</span><span class="tag-key">缺素材</span></span>`;
 }
 
 // 扫描当前富文本里的裸 <Picture N> 文本，转成带色标签（AI 强化粘贴后自动对应缩略图）。
@@ -14238,7 +15101,7 @@ function stOnPromptRichPaste(e) {
   sel.removeAllRanges();
   sel.addRange(range);
   stStripPromptStyles(true);
-  stOnPromptRichInput();
+  stOnPromptRichInput(true); // 粘贴：@ 只作普通文本，不触发快捷键引用；<Picture N> 仍会转义成卡片
   stMarkMissingSlots();
 }
 
@@ -14261,13 +15124,49 @@ function stStripPromptStyles(unwrap = false) {
   });
 }
 
+// 引用卡片按原子单元处理：Chromium 对 contenteditable=false 的 span 已有跳过/整删的原生行为，
+// 但删空文字后会在卡片前补一个 <br> 占位，导致卡片被挤到第二行、光标却留在第一行。
+// 这里把「卡片紧邻的前一个 <br>」和「框首尾多余的 <br>」清掉，卡片永远跟光标同一行。
+function stNormalizePromptBr() {
+  const rich = document.getElementById('stPromptRich');
+  if (!rich) return;
+  const sel = window.getSelection();
+  const caret = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  let changed = false;
+  // 卡片前一个兄弟若是 <br>，且它前面没有其它可见内容（行首/另一 <br>），删掉这个占位 br。
+  rich.querySelectorAll('.st-ref-tag').forEach(tag => {
+    let prev = tag.previousSibling;
+    while (prev && prev.nodeType === Node.TEXT_NODE && !prev.nodeValue.trim()) prev = prev.previousSibling;
+    if (prev && prev.nodeName === 'BR') {
+      const before = prev.previousSibling;
+      if (!before || before.nodeName === 'BR') { prev.remove(); changed = true; }
+    }
+  });
+  // 框开头/结尾单独的 <br> 若没有实际文本支撑，也清掉（末尾留一个给占位符即可）。
+  while (rich.firstChild && rich.firstChild.nodeName === 'BR' && !rich.firstChild.nextSibling) {
+    rich.firstChild.remove(); changed = true;
+  }
+  if (changed && caret && rich.contains(caret.startContainer)) {
+    // 光标若落在被删节点上，挪到卡片前，避免失焦跳到开头。
+    try { sel.removeAllRanges(); sel.addRange(caret); } catch (_) {}
+  }
+  return changed;
+}
+
 let _stTagHighlightTimer = null;
-function stOnPromptRichInput() {
+// fromPaste=true（粘贴路径）：@ 只当普通文本，绝不触发快捷键引用，也不弹 @ 菜单；
+// 只有 <Picture N>/<Video N>/<Audio N> 由下面的 stHighlightTags 转义成卡片。
+// 手动键入（oninput 默认 false）才保留「输入 @ 后用快捷键选引用」。这样邮箱/账号里的 @q、@1 不再误引用。
+function stOnPromptRichInput(fromPaste = false) {
   const rich = document.getElementById('stPromptRich');
   if (rich && !rich.isComposing) stStripPromptStyles(true);
+  stNormalizePromptBr();
   stSyncPromptFromRich();
-  if (stTryAutoAt()) return;
-  stDetectAtMenu();
+  if (fromPaste) { stHideAtMenu(); }
+  else {
+    if (stTryAutoAt()) return;
+    stDetectAtMenu();
+  }
   // 手动粘贴/输入完整标签后自动着色：停顿一会儿再处理，避免打断正在输入的光标。
   clearTimeout(_stTagHighlightTimer);
   _stTagHighlightTimer = setTimeout(() => {
@@ -14290,13 +15189,48 @@ function stOnPrompt() {
   stSyncPromptFromRich();
 }
 
+// 光标是否贴着某张引用卡片（在卡片内 / 紧邻卡片前或后）。Home/End 据此跳到卡片边界。
+function stAdjacentRefTag(sel) {
+  if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+  const a = sel.anchorNode;
+  if (!a) return null;
+  const isTag = n => n && n.nodeType === Node.ELEMENT_NODE && n.classList?.contains('st-ref-tag');
+  if (a.nodeType === Node.ELEMENT_NODE) {
+    const inside = a.closest?.('.st-ref-tag');
+    if (inside) return inside;
+    const off = sel.anchorOffset;
+    return isTag(a.childNodes[off - 1]) ? a.childNodes[off - 1]
+         : isTag(a.childNodes[off]) ? a.childNodes[off] : null;
+  }
+  if (a.nodeType === Node.TEXT_NODE) {
+    return isTag(a.previousSibling) ? a.previousSibling : isTag(a.nextSibling) ? a.nextSibling : null;
+  }
+  return null;
+}
+
 // Enter 必须在 keydown 阶段拦截：keyup 时浏览器已插入换行，preventDefault 无效，
 // 会变成「换行 + 菜单点击插入引用」双重触发，表现为每次回车在新行开头多出一个引用标签。
 function stOnPromptRichKeyDown(e) {
   if (e.isComposing || e.keyCode === 229) return; // 输入法确认候选词不拦截
   if (e.key === 'Escape') { stHideAtMenu(); return; }
   const menu = document.getElementById('stAtMenu');
-  if (!menu || menu.classList.contains('hidden')) return; // 菜单隐藏：完全放行原生编辑
+  if (!menu || menu.classList.contains('hidden')) {
+    // 菜单隐藏：卡片按单个字符处理。Home/End 光标贴着卡片时跳到卡片前/后，
+    // 而不是跳到整行首尾（否则一次 Home 会跨过好几个引用卡片）。
+    if (e.key === 'Home' || e.key === 'End') {
+      const sel = window.getSelection();
+      const tag = stAdjacentRefTag(sel);
+      if (tag) {
+        const r = document.createRange();
+        if (e.key === 'Home') r.setStartBefore(tag);
+        else r.setStartAfter(tag);
+        r.collapse(true);
+        e.preventDefault();
+        sel.removeAllRanges(); sel.addRange(r);
+      }
+    }
+    return;
+  }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     const items = menu.querySelectorAll('.st-at-item');
     if (!items.length) return;
@@ -14315,9 +15249,18 @@ function stOnPromptRichKeyDown(e) {
   }
 }
 
+// 引用卡片像浏览器里的图片一样：点击即整块选中（变蓝），不再弹提示。
+// user-select:all 让拖过卡片时也整块进入选区；这里用 selectNode 保证单击也整块高亮。
+// 选中后走原生 copy/cut（stOnPromptRichCopy 还原成 <Picture N>）与 paste（纯文本回贴后重新高亮）。
 function stOnPromptRichClick(e) {
   const tag = e.target.closest?.('.st-ref-tag');
-  if (tag) toast('这是引用标签，选中后按 Delete 可移除');
+  if (!tag) return;
+  const sel = window.getSelection();
+  if (!sel) return;
+  const r = document.createRange();
+  r.selectNode(tag);
+  sel.removeAllRanges();
+  sel.addRange(r);
 }
 
 function stDetectAtMenu() {
@@ -14351,10 +15294,17 @@ function stShowAtMenu(query = '') {
   if (!list.length) {
     menu.innerHTML = '<div class="st-at-empty">还没导入参考素材，或没有匹配的素材</div>';
   } else {
-    menu.innerHTML = list.map((x, idx) => {
-      const thumb = x.kind === 'audio' ? '<span class="at-ph">♪</span>' : `<img src="${esc(x.item.url || '')}" alt="" />`;
-      return `<div class="st-at-item ${idx === 0 ? 'at-active' : ''}" data-kind="${x.kind}" data-n="${x.n}" onclick="stInsertRefTag('${x.kind}',${x.n})" title="${esc(x.item.name)}"><span class="at-key">@${esc(x.key)}</span>${thumb}<span>&lt;${x.type} ${x.n}&gt;</span></div>`;
-    }).join('');
+    // 两列竖排：左列图像(最多9)，右列视频(最多3)+音频(最多3)。视频缩略图必须走 stThumbUrl，
+    // 直接把 .mp4 当 <img src> 会破图（与素材槽 stRenderSlots 的写法保持一致）。
+    const cell = x => {
+      const thumb = x.kind === 'audio' ? '<span class="at-ph">♪</span>'
+        : `<img src="${esc(stThumbUrl({ media_type: x.kind, url: x.item.url, name: x.item.name }))}" alt="" />`;
+      return `<div class="st-at-item ${list[0] === x ? 'at-active' : ''}" data-kind="${x.kind}" data-n="${x.n}" onclick="stInsertRefTag('${x.kind}',${x.n})" title="${esc(x.item.name)}"><span class="at-key">@${esc(x.key)}</span>${thumb}<span>&lt;${x.type} ${x.n}&gt;</span></div>`;
+    };
+    const pics = list.filter(x => x.kind === 'image');
+    const avs = list.filter(x => x.kind !== 'image');
+    menu.innerHTML = (pics.length ? `<div class="st-at-col pic">${pics.map(cell).join('')}</div>` : '')
+                   + (avs.length ? `<div class="st-at-col av">${avs.map(cell).join('')}</div>` : '');
   }
   menu.classList.remove('hidden');
   stPlaceAtMenuNearCaret();
@@ -14415,6 +15365,7 @@ function stOnPromptRichCopy(e) {
   e.clipboardData.setData('text/plain', text);
   if (e.type === 'cut') {
     range.deleteContents();
+    stNormalizePromptBr();
     stSyncPromptFromRich();
   }
 }
@@ -15073,6 +16024,8 @@ function stApplyAiExpand() {
 
 /* ---------- start generate: open preview window WITHOUT generating ---------- */
 async function stStartGenerate(kind) {
+  // 超分页的「开始生成」只走超分链路；任何误传都要在这里兜住，绝不进入视频/生图提交。
+  if ((kind || task) === 'upscale') return stSubmitUpscaleTasks();
   const btn = event?.currentTarget;
   if (btn && btn.disabled) return;
   try {
@@ -15505,6 +16458,9 @@ const JV_PARAM_LABELS = {
   window_rope: '分段 RoPE', step_cache: '步缓存', crf: 'CRF', pix_fmt: '像素格式', cuda_graph: 'CUDA Graph',
   audio_mode: '音频模式', keep_raw_prompt: '保留原始提示词', extra_args: '额外参数',
   video_submode: '视频子模式', ref_cache: '参考缓存', dwd_adapter: 'DWD 加速',
+  scale: '放大倍率', family: '放大器族', upscaler: '放大器', input: '输入文件', started_at: '开始时间',
+  out_ext: '输出格式', detail: '细节', interval: '间隔', color_fix: '色彩校正', batch_size: '批大小',
+  tile_overlap: '分块重叠', noise: '噪声',
   swap_engine: '换人引擎', role_desc: '角色描述', target_desc: '目标描述', custom_prompt: '自定义提示词',
   pins: '关键帧号', keyframe_until: '关键帧释放', duration_mode: '时长模式', start_sec: '起始秒数',
   is_turnaround: '环绕视角', char_type: '角色类型', prompt_style: '提示词风格', keep_bg: '保留背景',
@@ -15527,32 +16483,167 @@ function jvDetailRows(rows) {
     return `<div class="st-detail-kv${cls}"><span>${esc(k)}</span><span title="${esc(s)}">${esc(s)}</span></div>`;
   }).join('');
 }
+
+/* ---- 图片查看器：缩放 / 拖动 / 自适应 / 原始大小 / 本地打开 ---- */
+const JV_IMG_SVG = {
+  out: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M16.5 16.5 21 21"/></svg>',
+  in: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M16.5 16.5 21 21"/></svg>',
+  fit: '<svg viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg>',
+  local: '<svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M12 10v6m0-6-2.5 2.5M12 10l2.5 2.5"/></svg>'
+};
+function stImgToolsHtml() {
+  const t = k => esc(I18n.t(k));
+  return `<button type="button" data-act="out" data-tip="${t('img.zoomOut')}" aria-label="${t('img.zoomOut')}">${JV_IMG_SVG.out}</button>`
+    + `<span class="st-img-pct" data-act="fit" data-tip="${t('img.fit')}">100%</span>`
+    + `<button type="button" data-act="in" data-tip="${t('img.zoomIn')}" aria-label="${t('img.zoomIn')}">${JV_IMG_SVG.in}</button>`
+    + `<span class="st-img-sep"></span>`
+    + `<button type="button" data-act="fit" data-tip="${t('img.fit')}" aria-label="${t('img.fit')}">${JV_IMG_SVG.fit}</button>`
+    + `<button type="button" data-act="actual" data-tip="${t('img.actual')}" aria-label="${t('img.actual')}" style="font-size:11px;font-weight:700;">1:1</button>`
+    + `<span class="st-img-sep"></span>`
+    + `<button type="button" data-act="local" data-tip="${t('img.openLocal')}" aria-label="${t('img.openLocal')}">${JV_IMG_SVG.local}</button>`;
+}
+function stBindImgZoom(stage, img, path) {
+  if (!stage || !img) return;
+  // 同一个舞台会被反复打开/关闭；先解绑上一轮，避免滚轮、拖动和「本地打开」被叠加触发多次。
+  if (typeof stage.__jvImgZoomCleanup === 'function') stage.__jvImgZoomCleanup();
+  const tools = stage.querySelector('.st-img-tools');
+  if (tools) tools.innerHTML = stImgToolsHtml();
+  const z = { scale: 1, tx: 0, ty: 0, fit: 1, naturalW: 0, naturalH: 0 };
+  const cleanups = [];
+  const on = (el, type, fn, opt) => {
+    if (!el) return;
+    el.addEventListener(type, fn, opt);
+    cleanups.push(() => el.removeEventListener(type, fn, opt));
+  };
+  const apply = () => {
+    img.style.transform = `translate(${z.tx}px,${z.ty}px) scale(${z.scale})`;
+    // 语言切换会重建工具栏，百分比节点要现取，避免闭包持有已移除的旧节点。
+    const pct = stage.querySelector('.st-img-pct');
+    if (pct) pct.textContent = Math.round(z.scale * 100) + '%';
+  };
+  const center = () => {
+    z.tx = (stage.clientWidth - z.naturalW * z.scale) / 2;
+    z.ty = (stage.clientHeight - z.naturalH * z.scale) / 2;
+  };
+  const fit = () => {
+    if (!z.naturalW || !z.naturalH || stage.clientWidth < 40 || stage.clientHeight < 40) return;
+    const sw = Math.max(1, stage.clientWidth - 24), sh = Math.max(1, stage.clientHeight - 24);
+    z.fit = Math.max(0.01, Math.min(sw / z.naturalW, sh / z.naturalH, 1));
+    z.scale = z.fit;
+    center(); apply();
+  };
+  const zoom = (factor, cx, cy) => {
+    const px = cx ?? stage.clientWidth / 2, py = cy ?? stage.clientHeight / 2;
+    const next = Math.max(0.02, Math.min(20, z.scale * factor));
+    const k = next / z.scale;
+    z.tx = px - (px - z.tx) * k;
+    z.ty = py - (py - z.ty) * k;
+    z.scale = next; apply();
+  };
+  let measured = false;
+  let stageW = 0, stageH = 0;
+  const measure = () => {
+    z.naturalW = img.naturalWidth || img.width;
+    z.naturalH = img.naturalHeight || img.height;
+    if (!z.naturalW || !z.naturalH || stage.clientWidth < 40 || stage.clientHeight < 40) return;
+    stageW = stage.clientWidth; stageH = stage.clientHeight;
+    fit(); measured = true;
+  };
+  const scheduleMeasure = () => requestAnimationFrame(() => requestAnimationFrame(measure));
+  if (img.complete && img.naturalWidth) scheduleMeasure();
+  else on(img, 'load', scheduleMeasure, { once: true });
+  // 弹层布局（右侧信息栏、窗口尺寸）会在显示后稍微变化；只要舞台尺寸变了就重新适配。
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      if (Math.abs(stage.clientWidth - stageW) > 2 || Math.abs(stage.clientHeight - stageH) > 2) measure();
+    });
+    ro.observe(stage);
+    cleanups.push(() => ro.disconnect());
+  }
+  on(tools, 'click', e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'in') zoom(1.2);
+    else if (act === 'out') zoom(1 / 1.2);
+    else if (act === 'fit') fit();
+    else if (act === 'actual') { z.scale = 1; center(); apply(); }
+    else if (act === 'local') {
+      if (!path) return toast(I18n.language === 'en' ? 'No local path for this image' : '该图片没有本地路径');
+      apiJson('/api/open-image', { method: 'POST', body: JSON.stringify({ path }) })
+        .catch(err => toast(err.message));
+    }
+  });
+  on(stage, 'wheel', e => {
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+  on(stage, 'mousedown', e => {
+    if (e.target.closest('.st-img-tools')) return;
+    dragging = true; sx = e.clientX; sy = e.clientY; ox = z.tx; oy = z.ty;
+    stage.classList.add('dragging'); e.preventDefault();
+  });
+  on(window, 'mousemove', e => {
+    if (!dragging) return;
+    z.tx = ox + (e.clientX - sx); z.ty = oy + (e.clientY - sy); apply();
+  });
+  on(window, 'mouseup', () => { dragging = false; stage.classList.remove('dragging'); });
+  stage.__jvImgZoomCleanup = () => {
+    cleanups.forEach(fn => { try { fn(); } catch {} });
+    delete stage.__jvImgZoomCleanup;
+  };
+}
+
 function stOpenDetail(name) {
   const it = (galleryItems || []).find(x => x.name === name);
   if (!it) return;
   const meta = it.meta || {};
   const params = meta.params || {};
   window.__jvDetailItem = it;
+  // 成品的 kind 可能是 upscale，但 webp/png/jpg 本质是图片——必须按扩展名判断，
+  // 否则放大后的 webp 会被塞进 <video> 用视频播放器打开。
+  const isImage = /\.(png|jpe?g|webp|gif|bmp)$/i.test(it.name || it.url || '') || it.kind === 'image';
+  // 先让弹层可见，再绑定缩放：否则舞台还没有最终尺寸，会按整个弹层宽度误算 fit 比例。
+  document.getElementById('stDetailModal')?.classList.remove('hidden');
   const view = document.getElementById('stDetailView');
+  const stage = document.getElementById('stDetailImgStage');
   if (view) {
-    view.innerHTML = it.kind === 'image'
-      ? `<img src="${esc(it.url)}" alt="${esc(it.name)}" />`
-      : `<video src="${esc(it.url)}" poster="${esc(it.thumb || '')}" controls autoplay playsinline></video>`;
-    if (it.kind !== 'image') stPlayVideoUnmuted(view.querySelector('video'));
+    view.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} });
+    if (isImage) {
+      view.querySelectorAll(':scope > video').forEach(n => n.remove());
+      if (stage) {
+        stage.style.display = '';
+        const img = document.getElementById('stDetailImg');
+        img.src = it.url; img.alt = it.name || '';
+        stBindImgZoom(stage, img, it.path || '');
+      } else {
+        view.innerHTML = `<img src="${esc(it.url)}" alt="${esc(it.name)}" />`;
+      }
+    } else {
+      if (stage) stage.style.display = 'none';
+      view.querySelectorAll(':scope > img').forEach(n => n.remove());
+      let vid = view.querySelector(':scope > video');
+      if (!vid) { vid = document.createElement('video'); vid.setAttribute('controls', ''); vid.setAttribute('playsinline', ''); view.appendChild(vid); }
+      vid.src = it.url; vid.poster = it.thumb || '';
+      stPlayVideoUnmuted(vid);
+    }
   }
   const title = document.getElementById('stDetailName');
   if (title) title.textContent = it.name;
-  const kinds = { video: '视频生成', image: '图像生成' };
+  const kinds = { video: '视频生成', image: '图像生成', upscale: '高清放大' };
+  const sizeLabel = meta.size || (isImage ? (it.width && it.height ? `${it.width}x${it.height}` : '') : (it.meta?.size || ''));
   const basic = [
     ['作品类型', kinds[it.kind] || it.kind],
     ['生成时间', jvWorkTime(it)],
     ['生成用时', jvFmtDur(meta.elapsed_sec ?? it.elapsed_sec)],
     ['文件名', it.name],
+    ['分辨率', sizeLabel || '—'],
     ['文件大小', it.size_mb ? it.size_mb + ' MB' : '—'],
     ['提示词', String(meta.prompt || '').replace(/\s+/g, ' ').trim()]
   ];
   Object.entries(meta).forEach(([k, v]) => {
-    if (!['params', 'prompt', 'kind', 'created_at', 'elapsed_sec', 'id', 'workflow'].includes(k)) basic.push([jvParamLabel(k), v]);
+    if (!['params', 'prompt', 'kind', 'created_at', 'elapsed_sec', 'id', 'workflow', 'size', 'out_ext'].includes(k)) basic.push([jvParamLabel(k), v]);
   });
   const adv = Object.entries(params).map(([k, v]) => [jvParamLabel(k), v]);
   const info = document.getElementById('stDetailInfo');
@@ -15561,12 +16652,17 @@ function stOpenDetail(name) {
       + `<div class="st-detail-sec">生成参数</div>${jvDetailRows(adv)}`;
     info.scrollTop = 0;
   }
-  document.getElementById('stDetailModal')?.classList.remove('hidden');
 }
 function stCloseDetail() {
   document.getElementById('stDetailModal')?.classList.add('hidden');
   const view = document.getElementById('stDetailView');
-  if (view) view.innerHTML = '';
+  if (view) view.querySelectorAll('video').forEach(v => { try { v.pause(); } catch {} });
+  const stage = document.getElementById('stDetailImgStage');
+  if (stage) {
+    stage.style.display = 'none';
+    const img = document.getElementById('stDetailImg'); if (img) img.removeAttribute('src');
+  }
+  if (view) view.querySelectorAll(':scope > video').forEach(n => n.remove());
   window.__jvDetailItem = null;
 }
 async function stReuseFromDetail() {
@@ -15676,7 +16772,7 @@ function stInitPreviewWindow() {
         <div class="st-card-bd" style="flex:1;min-height:0;display:flex;align-items:stretch;justify-content:center;padding:12px;">
           <div id="gwCanvas" style="width:100%;height:100%;border-radius:10px;background:#000;display:flex;align-items:center;justify-content:center;color:var(--ink-3);font-size:13px;position:relative;overflow:hidden;">
             <div id="gwPlaceholder" style="text-align:center;"><div style="font-size:32px;margin-bottom:6px;">◉</div><div>${isImage ? '成图预览将在此显示' : '预览画面将在此显示'}</div></div>
-            <div id="gwPicBox" class="gw-pic-box hidden"><canvas id="gwHudBitmap" class="gw-hud-bitmap hidden"></canvas></div>
+            <div id="gwPicBox" class="gw-pic-box hidden"><div id="gwHudFrame" class="gw-hud-frame"><canvas id="gwHudBitmap" class="gw-hud-bitmap hidden"></canvas></div></div>
             <div id="gwResult" class="gw-result hidden"></div>
             <div id="gwPreviewCtl" class="gw-preview-ctl" style="position:absolute;top:8px;right:8px;z-index:6;">
               <button id="gwPvToggle" onclick="stGwTogglePreview()" data-i18n-key="gwPvClose" style="background:rgba(15,23,42,.78);color:#fff;border:1px solid rgba(255,255,255,.28);border-radius:6px;padding:4px 9px;font-size:11px;cursor:pointer;">关闭预览</button>
@@ -16644,16 +17740,20 @@ window.addEventListener('DOMContentLoaded', async () => {
     const gen = document.getElementById('jvDockGenBtn');
     if (gen && gen.parentNode) gen.parentNode.insertBefore(el, gen);
   };
-  // 生成胶囊：主界面走标准自检+提交；独立预览/监控窗口走该窗口自己的启动流程。
+  // 生成胶囊：严格按当前页面转发，绝不在别的页调用其他生成链路。
   window.jvDockGenerate = function () {
     if ((typeof PREVIEW_MODE !== 'undefined' && PREVIEW_MODE) || (typeof MONITOR_MODE !== 'undefined' && MONITOR_MODE)) {
       if (typeof stGwStart === 'function') stGwStart();
       return;
     }
-    if (typeof stStartGenerate === 'function') {
-      // 脱离本次 click 的全局 event，避免把胶囊本身当成生成按钮做 disabled 切换。
-      setTimeout(() => stStartGenerate(), 0);
+    if (curPage === 'upscale') {
+      if (typeof stSubmitUpscaleTasks === 'function') stSubmitUpscaleTasks();
+      return;
     }
+    if (typeof stStartGenerate !== 'function') return;
+    const kind = curPage === 'image' || curPage === 'swap' || curPage === 'video' ? curPage : 'video';
+    // 脱离本次 click 的全局 event，避免把胶囊本身当成生成按钮做 disabled 切换。
+    setTimeout(() => stStartGenerate(kind), 0);
   };
   // 首帧等布局稳定后再居中，避免容器尺寸尚未确定。
   requestAnimationFrame(() => { half = dock.offsetWidth / 2; applyPage('video'); });
