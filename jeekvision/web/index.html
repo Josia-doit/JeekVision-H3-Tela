@@ -319,6 +319,39 @@
     box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
     display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;
   }
+  /* 更新下载/安装进度：始终居中的悬浮窗，盖住设置页但不盖住统一确认框(z-index 480)。 */
+  .upd-progress-overlay {
+    position: fixed; inset: 0; z-index: 460;
+    background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(6px);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .upd-progress-card {
+    background: #fff; border: 1px solid var(--line); border-radius: 16px;
+    padding: 24px 26px 20px; max-width: 480px; width: 100%;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.32);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  html[data-theme="dark"] .upd-progress-card { background: var(--surface); }
+  .upd-prog-hd { display: flex; align-items: center; gap: 10px; }
+  .upd-prog-hd .ic { font-size: 21px; line-height: 1; }
+  .upd-prog-hd strong { font-size: 15px; }
+  .upd-prog-hd .ver { margin-left: auto; font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .upd-prog-bar { height: 11px; border-radius: 99px; background: var(--soft); border: 1px solid var(--line); overflow: hidden; }
+  .upd-prog-fill {
+    height: 100%; width: 0; border-radius: 99px;
+    background: linear-gradient(90deg, var(--purple), #a78bfa);
+    transition: width .35s ease;
+  }
+  .upd-prog-fill.err { background: var(--red); }
+  .upd-prog-mid { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .upd-prog-stage { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; min-height: 19px; }
+  .upd-prog-pct { font-size: 20px; font-weight: 800; color: var(--purple); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .upd-prog-log {
+    max-height: 132px; overflow-y: auto; background: #1b1b24; color: #d7d7e6;
+    border-radius: 9px; padding: 9px 11px; font-size: 10.5px; line-height: 1.55;
+    white-space: pre-wrap; word-break: break-all; min-height: 58px;
+  }
+  .upd-prog-ft { display: flex; justify-content: flex-end; gap: 8px; }
   .gpu-chip {
     display: inline-flex; align-items: center; gap: 6px;
     padding: 5px 11px; border-radius: 99px;
@@ -2703,7 +2736,7 @@
       </div>
       <!-- RefMod config -->
       <div class="st-card">
-        <div class="st-card-hd"><span>RefMod 角色调制 <span class="st-hint" data-tip="用法：先点下方「制作新的 RefMod」，用某个角色的设定图烤成一个文件；回到生成页，在下拉里选中它，角色在整个视频里保持一致。多个角色各做一个文件、各选一行。场景、道具等画面元素放进左边素材库，在提示词里用 &lt;Picture 1&gt; 引用；角色在提示词里用外貌文字描述，与选中的 RefMod 一一对应。参考强度默认 1.0，往下调可减弱参考影响。" style="cursor:help;border-bottom:1px dashed var(--ink-3);">? 用法</span></span><span class="st-hint">角色跨镜头更一致</span></div>
+        <div class="st-card-hd"><span>RefMod 角色调制 <span class="st-pin-help" data-tip="RefMod 用法&#10;1. 点下方「制作新的 RefMod」，用某个角色的一张设定图烤成一个文件。&#10;2. 回到生成页，在下方下拉里选中它即可——不用把这张图再放进素材库，也不用引用任何图片或视频。&#10;3. 角色会在整个视频里保持一致；多个角色各做一个文件、各占一行。&#10;4. 参考强度默认 1.0，往下调可减弱参考影响。">❔</span></span><span class="st-hint">角色跨镜头更一致</span></div>
         <div class="st-card-bd">
           <div class="st-refmod-list" id="stRefmodList"></div>
           <div class="st-refmod-actions">
@@ -4044,11 +4077,11 @@
               <button type="button" class="btn btn-sm" id="btnCheckTelaUpdate" onclick="checkTelaLatest()">检查更新</button>
             </div>
             <div class="upd-ver-row">
-              <span>当前版本 <code class="mono" id="updTelaDev" data-i18n-skip>v0.5.22</code></span>
+              <span>当前版本 <code class="mono" id="updTelaDev" data-i18n-skip>v0.5.25</code></span>
               <span>最新版本 <code class="mono" id="updTelaLatest">--</code></span>
               <span class="badge" id="updTelaBadge">检测中</span>
             </div>
-            <div style="font-size:12px;line-height:1.5;color:var(--ink-2);margin-top:-2px;" id="updTelaDevHintRow">本程序适配引擎版本 <code class="mono" id="updTelaDevHint" data-i18n-skip>v0.5.22</code></div>
+            <div style="font-size:12px;line-height:1.5;color:var(--ink-2);margin-top:-2px;" id="updTelaDevHintRow">本程序适配引擎版本 <code class="mono" id="updTelaDevHint" data-i18n-skip>v0.5.25</code></div>
             <div style="font-size:12.5px;line-height:1.5;color:var(--ink-2);" id="updTelaSummary">正在核对本机 Tela 引擎版本...</div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:2px;">
               <button type="button" class="btn btn-sm hidden" id="btnGotoEngineDl" style="background:var(--purple);color:#fff;border:none;" onclick="gotoEngineDownload()">⬇ 前往环境管理下载适配引擎</button>
@@ -4116,6 +4149,28 @@
     <div class="st-field st-win-slider" style="width:100%;">
       <span class="lbl st-win-lbl"><span>分段重叠帧数 <b class="mono" id="stWinOVal">39</b></span><button type="button" class="st-win-reset" onclick="stResetWinVal('stWinO')" title="恢复默认 39">🔄</button></span>
       <input type="range" id="stWinO" min="22" max="56" step="17" value="39" style="width:100%;" oninput="stOnWinO()" />
+    </div>
+  </div>
+</div>
+
+<!-- 更新下载/安装进度：始终居中的悬浮窗 -->
+<div class="upd-progress-overlay hidden" id="updProgressOverlay">
+  <div class="upd-progress-card">
+    <div class="upd-prog-hd">
+      <span class="ic" id="updProgIcon">⬇</span>
+      <strong id="updProgTitle">正在下载并安装更新</strong>
+      <span class="ver" id="updProgVersion"></span>
+    </div>
+    <div class="upd-prog-bar"><div class="upd-prog-fill" id="updProgFill"></div></div>
+    <div class="upd-prog-mid">
+      <span class="upd-prog-stage" id="updProgStage">正在准备…</span>
+      <span class="upd-prog-pct" id="updProgPct">0%</span>
+    </div>
+    <div class="upd-prog-log mono" id="updProgLog"></div>
+    <div class="upd-prog-ft">
+      <button type="button" class="btn" id="updProgHideBtn" onclick="hideUpdateProgress()">后台运行</button>
+      <button type="button" class="btn" id="updProgCloseBtn" onclick="closeUpdateProgress()">关闭</button>
+      <button type="button" class="btn btn-blue hidden" id="updProgRestartBtn" onclick="updProgGoRestart()">立即重启</button>
     </div>
   </div>
 </div>
@@ -4402,7 +4457,7 @@
           </div>
           <div id="envEngineDownloads" class="hidden" style="display:flex;flex-direction:column;gap:9px;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);">
             <div style="font-size:12px;color:var(--ink-2);line-height:1.7;">
-              引擎包按显卡与驱动选择：<b>20 系显卡</b>用下方 sm75 兼容引擎（官方 0.5.20 虽源码支持 sm_75，但预编译包未编入该内核，20 系仍需此兼容包）；<b>30~50 系显卡</b>按驱动版本选 CUDA 13.4 或 CUDA 12.8（两版功能相同，仅运行库不同）。一键下载会自动测速多个下载源、选最快的下载并自动解压到 <code>engines/</code>；也可点下方按钮复制链接，用浏览器/下载器手动下载后把压缩包内容<b>直接解压到 <code>engines/</code></b>（该目录已是引擎根目录，不要再套一层文件夹）。<br /><b style="color:var(--purple);">为什么下载固定版本而不是最新版：</b>下载的是<b id="envPinVerNote">v0.5.22</b>（本程序开发时适配并实测过的引擎版本），不是 GitHub 最新版。引擎新版可能改动命令行参数、输出格式或预览协议，与本程序的能力探测和日志解析失配，导致功能异常。锁版本保证「下载即所测」；要升级引擎请先升级本程序。<b style="color:#d97706;">⚠️ 引擎目录必须纯英文、不含中文/空格，中文目录可能导致 tela 启动失败或读不到模型。</b>
+              引擎包按显卡与驱动选择：<b>20 系显卡</b>用下方 sm75 兼容引擎（官方预编译包未编入 sm_75 内核，20 系装官方包跑不了，需用闲兔基于官方 0.5.25 编译的兼容包）；<b>30~50 系显卡</b>按驱动版本选 CUDA 13.4 或 CUDA 12.8（两版功能相同，仅运行库不同）。一键下载会自动测速多个下载源、选最快的下载并自动解压到 <code>engines/</code>；也可点下方按钮复制链接，用浏览器/下载器手动下载后把压缩包内容<b>直接解压到 <code>engines/</code></b>（该目录已是引擎根目录，不要再套一层文件夹）。<br /><b style="color:var(--purple);">为什么下载固定版本而不是最新版：</b>下载的是<b id="envPinVerNote">v0.5.25</b>（本程序开发时适配并实测过的引擎版本），不是 GitHub 最新版。引擎新版可能改动命令行参数、输出格式或预览协议，与本程序的能力探测和日志解析失配，导致功能异常。锁版本保证「下载即所测」；要升级引擎请先升级本程序。<b style="color:#d97706;">⚠️ 引擎目录必须纯英文、不含中文/空格，中文目录可能导致 tela 启动失败或读不到模型。</b>
             </div>
             <div class="seg" id="envEngineCudaSeg">
               <button class="seg-item active" data-cuda="cu134" onclick="envSwitchCudaTab('cu134')" data-tip="CUDA 13.4 官方引擎，适合 RTX 30~50 系、驱动 R580 及以上">CUDA 13.4（30~50 系 · 驱动 R580+）</button>
@@ -4411,7 +4466,7 @@
             </div>
             <!-- CUDA 13.4 面板 -->
             <div class="env-cuda-pane" data-cuda-pane="cu134" style="display:flex;flex-direction:column;gap:8px;">
-              <div class="sub" style="line-height:1.6;">官方 CUDA 13.4 构建 · 需驱动 <b>R580+</b> · 用于 RTX 30/40/50 系 · 约 500 MB · 锁定本程序适配版本 <b id="envPinVer134">v0.5.22</b></div>
+              <div class="sub" style="line-height:1.6;">官方 CUDA 13.4 构建 · 需驱动 <b>R580+</b> · 用于 RTX 30/40/50 系 · 约 500 MB · 锁定本程序适配版本 <b id="envPinVer134">v0.5.25</b></div>
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-sm env-dl-btn" onclick="envEngineDownload('cu134')" data-tip="自动测速多个下载源，选最快的下载并解压到引擎目录">🚀 一键下载引擎</button>
                 <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('cu134','github')" data-tip="复制官方 GitHub 下载地址到剪贴板">🔗 复制 GitHub 链接</button>
@@ -4421,7 +4476,7 @@
             </div>
             <!-- CUDA 12.8 面板 -->
             <div class="env-cuda-pane hidden" data-cuda-pane="cu12" style="display:flex;flex-direction:column;gap:8px;">
-              <div class="sub" style="line-height:1.6;">官方 CUDA 12.8 构建 · 需驱动 <b>R570+</b> · 用于 RTX 30/40/50 系低版本驱动 · 约 626 MB · 锁定本程序适配版本 <b id="envPinVer128">v0.5.22</b></div>
+              <div class="sub" style="line-height:1.6;">官方 CUDA 12.8 构建 · 需驱动 <b>R570+</b> · 用于 RTX 30/40/50 系低版本驱动 · 约 626 MB · 锁定本程序适配版本 <b id="envPinVer128">v0.5.25</b></div>
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-sm env-dl-btn" onclick="envEngineDownload('cu12')" data-tip="自动测速多个下载源，选最快的下载并解压到引擎目录">🚀 一键下载引擎</button>
                 <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('cu12','github')" data-tip="复制官方 GitHub 下载地址到剪贴板">🔗 复制 GitHub 链接</button>
@@ -11056,6 +11111,8 @@ function startTaskWatch(resume = false) {
           tb.textContent = taskLogText;
           tb.scrollTop = tb.scrollHeight;   // 日志自动滚屏到最新
         }
+        // 更新任务：把阶段日志同步到居中悬浮进度窗
+        if (updProgActive) updProgAppendLog(msg.line);
         // 超分内嵌面板同步收集日志（仅超分页可见时写入，避免无关页累积）
         if (task === 'upscale' && !stUpTaskPanel().classList.contains('hidden')) stAppendUpTaskLog(msg.line);
       }
@@ -11071,6 +11128,8 @@ function startTaskWatch(resume = false) {
         document.getElementById('taskTitle').textContent = st.title || '任务执行中';
         document.getElementById('taskProg').textContent = I18n.taskText(st.progress_text) || '';
       }
+      // 更新任务：同步居中悬浮进度窗的百分比与阶段文字
+      if (updProgActive && st.task_type === 'update') updProgSync(st);
       // 超分：用任务状态精确驱动队列每条任务的进度/完成标签。
       if (task === 'upscale' && typeof stUpQueueApply === 'function') stUpQueueApply(st);
       if (!st.running) {
@@ -11087,6 +11146,10 @@ function startTaskWatch(resume = false) {
         if (task === 'upscale') document.getElementById('upTaskCancel')?.classList.add('hidden');
 
         if (st.last_error) {
+          // 更新任务失败：悬浮进度窗转为错误态，保留日志供排查（即使用户先前点了「关闭」也要弹出告知）。
+          if (st.task_type === 'update') {
+            updProgFail(st.last_error);
+          }
           if (banner && task !== 'upscale') {
             document.getElementById('taskTitle').textContent = EV('任务已停止，详情见日志', 'Task stopped — see logs');
             document.getElementById('taskProg').textContent = st.elapsed_text ? `总耗时 ${st.elapsed_text} · 已中止` : '';
@@ -11094,7 +11157,7 @@ function startTaskWatch(resume = false) {
             userCollapsedLog = false;
             syncToggleLogBtn();
           }
-          toast(st.last_error);
+          if (st.task_type !== 'update') toast(st.last_error);
         } else {
           if (banner) {
             document.getElementById('taskTitle').textContent = '✅ 任务完成：' + st.title;
@@ -11104,7 +11167,7 @@ function startTaskWatch(resume = false) {
             toast(I18n.language === 'en'
               ? `Upscaling done · ${st.elapsed_text || ''} · results added to the asset library`
               : `放大完成 · ${st.elapsed_text || ''} · 成品已加入资产库`);
-          } else {
+          } else if (st.task_type !== 'update') {
             toast(st.elapsed_text ? `任务已完成 · 总耗时 ${st.elapsed_text} · 成品见右侧预览` : '任务已完成 · 成品见右侧预览');
           }
           if (task !== 'upscale' && st.last_result && ['video', 'image'].includes(st.last_result.kind)) {
@@ -11114,8 +11177,11 @@ function startTaskWatch(resume = false) {
             selectGalleryItem(found);
           } else if (st.last_result && st.last_result.kind === 'update') {
             if (st.last_result.ready_to_restart) {
-              await triggerUpdateRestart(st.last_result);
+              // 就绪态留在居中进度窗，用户点「立即重启」再走确认框（避免进度窗与确认框叠在一起）。
+              updProgReady(st.last_result);
             } else {
+              // 已是最新版本：关闭进度窗并刷新状态。
+              closeUpdateProgress();
               await loadStatus();
               if (document.getElementById('settingsModal')?.classList.contains('open')) renderUpdateModal();
             }
@@ -13184,7 +13250,7 @@ function renderTelaRecommendation(tc) {
   if (!el) return;
   tc = tc || {};
   // 开发版本＝吉客视界开发时使用的引擎；当前版本＝用户本机引擎；最新版本＝Tela 官方最新
-  const dev = jvVerTuple(tc.dev_version || '0.5.22');
+  const dev = jvVerTuple(tc.dev_version || '0.5.25');
   const local = jvVerTuple(tc.local_version || '');
   const latest = jvVerTuple(window._telaLatest || '');
 
@@ -13198,7 +13264,7 @@ function renderTelaRecommendation(tc) {
   }
   const isEn = localStorage.getItem('tela.ui.language') === 'en';
   const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-  const dv = dev ? dev.join('.') : '0.5.22';
+  const dv = dev ? dev.join('.') : '0.5.25';
   const lv = local ? local.join('.') : '';
   const tv = latest ? latest.join('.') : '';
   const set = (txt, cls) => { el.textContent = txt; el.className = 'badge' + (cls ? ' ' + cls : ''); };
@@ -13479,7 +13545,7 @@ function renderUpdateModal() {
   const localV = tc.local_version || (appStatus?.env?.doctor?.tela_version || '');
   if (devEl) devEl.textContent = localV ? 'v' + localV : '未检测到';
   const devHintEl = document.getElementById('updTelaDevHint');
-  if (devHintEl) devHintEl.textContent = 'v' + (tc.dev_version || '0.5.22');
+  if (devHintEl) devHintEl.textContent = 'v' + (tc.dev_version || '0.5.25');
   const latestEl = document.getElementById('updTelaLatest');
   if (latestEl) latestEl.textContent = window._telaLatest || '--';
   renderTelaRecommendation(tc);
@@ -13535,12 +13601,102 @@ async function checkAppUpdate(force = false, opts = {}) {
   }
 }
 
+/* ===== 更新下载/安装进度窗（始终居中悬浮） =====
+   数据来自 /api/task 的 progress_pct / progress_text + SSE 日志行；
+   下载百分比由后端 updater.download_release_archive → _worker_prepare_update 写入。 */
+let updProgActive = false;      // 本轮更新任务是否在进行（轮询/SSE 是否喂数据）
+let updProgFinished = false;    // 任务是否已结束
+window.__updLastResult = null;  // 完成后供「立即重启」按钮使用
+
+function updProgSetVisible(show) {
+  const ov = document.getElementById('updProgressOverlay');
+  if (ov) ov.classList.toggle('hidden', !show);
+}
+function updProgSetPct(pct) {
+  const n = Math.max(0, Math.min(100, Number(pct) || 0));
+  const fill = document.getElementById('updProgFill');
+  const lbl = document.getElementById('updProgPct');
+  if (fill) fill.style.width = n + '%';
+  if (lbl) lbl.textContent = Math.round(n) + '%';
+}
+function updProgSetStage(text) {
+  const el = document.getElementById('updProgStage');
+  if (el) el.textContent = text || '';
+}
+function updProgAppendLog(line) {
+  const box = document.getElementById('updProgLog');
+  if (!box) return;
+  box.textContent += line + '\n';
+  const lines = box.textContent.split('\n');
+  if (lines.length > 160) box.textContent = lines.slice(-160).join('\n');
+  box.scrollTop = box.scrollHeight;
+}
+function openUpdateProgress() {
+  updProgActive = true;
+  updProgFinished = false;
+  window.__updLastResult = null;
+  const box = document.getElementById('updProgLog'); if (box) box.textContent = '';
+  const fill = document.getElementById('updProgFill'); if (fill) fill.classList.remove('err');
+  const icon = document.getElementById('updProgIcon'); if (icon) icon.textContent = '⬇';
+  const title = document.getElementById('updProgTitle');
+  if (title) title.textContent = EV('正在下载并安装更新', 'Downloading & installing update');
+  const fromV = appStatus?.version || updateInfo?.current_version || '';
+  const toV = updateInfo?.latest_version || '';
+  const ver = document.getElementById('updProgVersion');
+  if (ver) ver.textContent = (fromV ? 'v' + fromV : '') + (toV ? ' → v' + toV : '');
+  updProgSetPct(1);
+  updProgSetStage(EV('正在连接 GitHub 核对版本与校验值…', 'Contacting GitHub for version and checksum…'));
+  const hideBtn = document.getElementById('updProgHideBtn');
+  const closeBtn = document.getElementById('updProgCloseBtn');
+  const restartBtn = document.getElementById('updProgRestartBtn');
+  if (hideBtn) { hideBtn.textContent = EV('后台运行', 'Run in background'); hideBtn.classList.remove('hidden'); }
+  if (closeBtn) { closeBtn.textContent = EV('关闭', 'Close'); closeBtn.classList.add('hidden'); }
+  if (restartBtn) { restartBtn.textContent = EV('立即重启', 'Restart now'); restartBtn.classList.add('hidden'); }
+  updProgSetVisible(true);
+}
+function hideUpdateProgress() { updProgSetVisible(false); }              // 后台运行：窗口隐藏，任务照常
+function closeUpdateProgress() { updProgSetVisible(false); updProgActive = false; }
+function updProgSync(st) {
+  if (!updProgActive || updProgFinished) return;
+  updProgSetPct(st.progress_pct);
+  if (st.progress_text) updProgSetStage(st.progress_text);
+}
+function updProgFail(msg) {
+  updProgFinished = true;
+  const fill = document.getElementById('updProgFill'); if (fill) fill.classList.add('err');
+  const icon = document.getElementById('updProgIcon'); if (icon) icon.textContent = '⚠';
+  const title = document.getElementById('updProgTitle');
+  if (title) title.textContent = EV('更新失败', 'Update failed');
+  updProgSetStage(msg || EV('发生错误，请查看下方日志', 'An error occurred — see the log below'));
+  document.getElementById('updProgHideBtn')?.classList.add('hidden');
+  document.getElementById('updProgCloseBtn')?.classList.remove('hidden');
+  document.getElementById('updProgRestartBtn')?.classList.add('hidden');
+  updProgSetVisible(true);   // 即便点了「后台运行」，失败也要弹出告知
+}
+function updProgReady(result) {
+  updProgFinished = true;
+  window.__updLastResult = result;
+  updProgSetPct(100);
+  const icon = document.getElementById('updProgIcon'); if (icon) icon.textContent = '✅';
+  const title = document.getElementById('updProgTitle');
+  if (title) title.textContent = EV('下载与校验完成', 'Download & verification complete');
+  updProgSetStage(EV('新版本已就绪，点「立即重启」完成安装', 'New version is ready — click "Restart now" to finish'));
+  document.getElementById('updProgHideBtn')?.classList.add('hidden');
+  document.getElementById('updProgCloseBtn')?.classList.remove('hidden');
+  document.getElementById('updProgRestartBtn')?.classList.remove('hidden');
+  updProgSetVisible(true);
+}
+function updProgGoRestart() {
+  const result = window.__updLastResult;
+  closeUpdateProgress();
+  triggerUpdateRestart(result);
+}
+
 async function startAppUpdate() {
   try {
     await apiJson('/api/update/prepare', { method: 'POST', body: JSON.stringify({}) });
-    
+    openUpdateProgress();
     startTaskWatch();
-    toast('开始下载并校验新版本，请勿关闭窗口...');
   } catch (err) {
     toast(err.message);
   }

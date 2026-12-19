@@ -81,9 +81,9 @@ from jeekvision.updater import (
 )
 
 APP_VERSION = "0.1.5"
-# 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随 0.5.22 新功能上调。
+# 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随 0.5.25 新功能上调。
 RECOMMENDED_TELA_VERSION = "0.5.19"
-BEST_TELA_VERSION = "0.5.22"
+BEST_TELA_VERSION = "0.5.25"
 # 引擎约 600MB，默认引导手动下载；gh-proxy 为国内加速镜像。
 TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
 # 官方每个版本同时发布 cu134 / cu128 两个构建，两版功能同版本、只差 CUDA 运行库：
@@ -8959,6 +8959,9 @@ def _worker_prepare_update(mirror_override: str | None) -> dict[str, Any]:
     mirror = normalize_update_mirror(
         mirror_override if mirror_override is not None else str(cfg.get("update_mirror") or "")
     )
+    # 更新进度分阶段：核对 1% → 下载 5~80% → 校验 83% → 备份 88% → 解压 94% → 就绪 100%。
+    # 供前端「居中悬浮下载安装进度窗」读取真实百分比。
+    TASKS.progress_pct = 1.0
     TASKS.log("→ 正在核对 GitHub 最新正式版元数据与官方 SHA-256 校验值...")
     info = check_remote_release(
         current_version=APP_VERSION,
@@ -8968,9 +8971,24 @@ def _worker_prepare_update(mirror_override: str | None) -> dict[str, Any]:
         timeout=12.0,
     )
     if not info.get("ok"):
-        raise RuntimeError(info.get("error") or "暂时无法连接 GitHub 获取更新信息。")
+        # 安装阶段二次核对偶发 TLS 中断时，回退复用「立即检查」刚拿到的缓存结果。
+        # 该缓存含 GitHub 官方 SHA-256，且 6 小时内有效；校验仍在下方强制执行，安全不降级。
+        cached = load_cached_check(ROOT_DIR)
+        can_reuse = bool(
+            cached and cached.get("ok")
+            and cached.get("current_version") == APP_VERSION
+            and cached.get("update_available")
+            and cached.get("asset_url")
+            and re.fullmatch(r"[0-9a-f]{64}", str(cached.get("expected_sha256") or ""))
+        )
+        if can_reuse:
+            TASKS.log("  ⚠ 实时核对失败，改用刚才检查到的版本信息（含官方 SHA-256），继续下载。")
+            info = cached
+        else:
+            raise RuntimeError(info.get("error") or "暂时无法连接 GitHub 获取更新信息。")
     if not info.get("update_available"):
         TASKS.log(f"✓ 当前已是最新版本 v{APP_VERSION}，无需更新。")
+        TASKS.progress_pct = 100.0
         return {
             "kind": "update",
             "ready_to_restart": False,
@@ -8988,22 +9006,30 @@ def _worker_prepare_update(mirror_override: str | None) -> dict[str, Any]:
     paths = get_update_paths(ROOT_DIR)
     archive_path = paths["updates_dir"] / Path(str(info["asset_name"])).name
 
+    def _update_download_progress(pct: int) -> None:
+        # 下载映射到 5~80%，给后续校验/备份/解压留出行程。
+        TASKS.progress_pct = 5.0 + (max(0, min(100, pct)) / 100.0) * 75.0
+
     download_release_archive(
         str(info["asset_url"]),
         archive_path,
         mirror=mirror,
         log_cb=TASKS.log,
         cancel_cb=lambda: TASKS.cancel_flag,
+        progress_cb=_update_download_progress,
     )
 
+    TASKS.progress_pct = 83.0
     TASKS.log(f"→ 正在校验压缩包 SHA-256 与白名单路径安全 ({expected_sha[:12]}…)...")
     validate_update_archive(archive_path, expected_sha256=expected_sha, require_core_files=True)
     TASKS.log("  ✓ SHA-256 与白名单路径校验通过！")
 
+    TASKS.progress_pct = 88.0
     TASKS.log(f"→ 正在备份当前版本 v{APP_VERSION}（不触碰配置文件、模型与输出作品）...")
     backup_zip = create_backup(ROOT_DIR, APP_VERSION)
     TASKS.log(f"  ✓ 旧版备份已保存：{backup_zip.name}")
 
+    TASKS.progress_pct = 94.0
     TASKS.log("→ 正在安全解压到更新暂存区...")
     pending = stage_archive_for_apply(
         ROOT_DIR,
@@ -9014,6 +9040,7 @@ def _worker_prepare_update(mirror_override: str | None) -> dict[str, Any]:
         backup_zip=backup_zip,
         expected_sha256=expected_sha,
     )
+    TASKS.progress_pct = 99.0
     TASKS.log(f"✓ 更新包 v{latest_ver} 已校验并准备就绪，即将安全重启应用更新...")
     return {
         "kind": "update",

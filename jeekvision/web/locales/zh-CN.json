@@ -2439,7 +2439,7 @@
   "tip.stShift": "Shift 视频/音频噪声偏移，格式“视频/音频”，如 6/3；留空自动",
   "tip.stCfg": "CFG 提示词遵循强度：1.0 为关闭，越大越贴合提示词但可能过饱和",
   "tip.stSeed": "随机种子：-1 每次随机；固定数值可复现同一结果",
-  "tip.stStepCache": "TeaCache 步间缓存：≥15 步时可加速，低步数建议关闭",
+  "tip.stStepCache": "复用相邻步的 DiT 计算来提速多步生成。liteca 是模型无关的通用档（≥10 步确定性 ODE 如 euler，提速 1.7~1.8×、零旋钮），tea/taylor/reuse 是传统档。4~8 步蒸馏流请保持关闭。",
   "tip.stSigmaCustom": "手动 Sigmas（--knots）：从 1 逐步降噪到 0，逗号分隔。留空走默认步数；项数决定步数（项数-1）",
   "tip.stPreviewOn": "关闭后 tela 不输出实时预览色块，生成速度更快；下次生成生效",
   "tip.stPreviewScale": "色块网格倍率，0.5–4。数值越大格子越细、越吃性能；下次生成生效",

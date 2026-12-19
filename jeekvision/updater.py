@@ -482,6 +482,21 @@ def check_remote_release(
                 last_err = str(exc)
 
     if release_data is None and manifest_data is None:
+        # 区分「网络完全不通」与「TLS 握手被中断」：后者常见于代理/防火墙拦截 GitHub，
+        # 是本机实测最高频的失败原因，给出可操作的引导而不是笼统的「无法连接」。
+        low_err = last_err.lower()
+        tls_broken = any(
+            key in low_err
+            for key in ("ssl", "eof occurred", "handshake", "certificate", "tls")
+        )
+        if tls_broken:
+            err_text = (
+                "连接 GitHub 时被网络设备中断（SSL/TLS 握手失败），并非程序或更新包问题。"
+                "请在设置里填写 GitHub 下载加速前缀（如 https://gh-proxy.com/），"
+                "或启用可用的系统代理后重试。"
+            )
+        else:
+            err_text = "暂时无法连接 GitHub 获取最新版本，请检查网络或代理后重试。"
         return {
             "ok": False,
             "status": "offline",
@@ -489,7 +504,7 @@ def check_remote_release(
             "current_version": current_version,
             "latest_version": "",
             "update_available": False,
-            "error": f"暂时无法连接 GitHub 获取最新版本（{last_err[:140]}）",
+            "error": f"{err_text}（{last_err[:140]}）",
             "min_tela_version": default_min_tela,
             "best_tela_version": default_best_tela,
             "releases_url": GITHUB_RELEASES_URL,
@@ -779,8 +794,13 @@ def download_release_archive(
     log_cb: Callable[[str], None] | None = None,
     cancel_cb: Callable[[], bool] | None = None,
     timeout: float = 30.0,
+    progress_cb: Callable[[int], None] | None = None,
 ) -> Path:
-    """Download the release zip with optional mirror fallback and streaming progress."""
+    """Download the release zip with optional mirror fallback and streaming progress.
+
+    ``progress_cb`` receives the download percentage (0-100) whenever it changes,
+    so callers can drive a real progress bar. It is independent of ``log_cb``.
+    """
     import requests
 
     norm_mirror = normalize_update_mirror(mirror)
@@ -811,6 +831,7 @@ def download_release_archive(
                 total = int(resp.headers.get("content-length") or 0)
                 done = 0
                 last_pct = -20
+                last_cb_pct = -1
                 with open(tmp, "wb") as f:
                     for chunk in resp.iter_content(chunk_size=128 * 1024):
                         if cancel_cb and cancel_cb():
@@ -821,6 +842,11 @@ def download_release_archive(
                         done += len(chunk)
                         if total > 0:
                             pct = int(done * 100 / total)
+                            # 真实下载百分比单独回调（每次变化都推，供前端进度条使用）。
+                            if pct != last_cb_pct:
+                                last_cb_pct = pct
+                                if progress_cb:
+                                    progress_cb(pct)
                             if pct - last_pct >= 20:
                                 last_pct = pct
                                 if log_cb:
