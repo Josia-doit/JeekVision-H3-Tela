@@ -12,22 +12,53 @@
 
 ## 🇨🇳 中文
 
-### 未发布（Unreleased）
+### v0.1.5 (2026-12-19)
 
-> 带 `*` 的条目为 v0.1.0 首发之后新增，下次发版时可按需决定是否去掉星号。
-- \*适配 tela 0.5.25 引擎新能力：Spectral 谱追踪粗到细提速（独占模式，自动避让分段/guidance 等互斥项）、LiteCa/reuse+taylor 步缓存档、NVENC H264 硬件视频编码、Latent 两段放大（SelfLift 二采：视频生成时低分辨率打底→抬升→高分辨率收尾，支持一采比例 / 显式一采二采分辨率 / S1+S2 步拆分，另含 TaoMate 精修与单次抬升）、Ideogram 4.6 生图与遮罩图像编辑；引擎同时修复了 Spectral / Spark 分段生成时的音频杂音与分块注意力统计问题。
-- \*模型管理收录截至 0.5.24 的官方新模型（Ideogram 4.6 全套、TaoMate-RefVSR、Plato Key），各对应页面同步支持；新增「Plato Key」分组。
-- \*依赖程序迁至 `runtime/`，旧版本升级时自动迁移；引擎目录只保留官方文件。
-- \*Latent 二采易用性：二采参数随工作流完整保存与恢复；放大倍数、二采宽高可自由输入，退出输入框时才对齐；上采样器下拉只列本机已装模型并跟随模式联动，ComfyUI 自带 latent 模型自动收入；所有模型目录（含自定义子目录）穿透识别，前端可选即可正常生成。
-- \*删除与整理能力：悬浮工具条收起成圆后可左右拖动改位置；资产库缩略图支持单删与勾选批量删除（含配套元数据）；运行日志支持单条 / 一周前 / 全部删除并统一确认弹窗；清理缓存脚本新增清理一周前运行日志并在窗口逐项列出清理进度。
-- \*环境页与首启改版：环境页改为三张只读信息卡（JeekVision 版本 / 当前 Python 版本与来源路径 / 识别到的 ComfyUI），移除运行环境选择机制，ComfyUI 模型目录可一键并入附加目录；首次启动在语言选择后弹出信息窗，展示前端版本、Python 版本与引擎状态，确认后直达引擎下载区，下载与复制链接按钮同排显示。
-- \*环境页精简：三张信息卡合并为单卡（第一屏即可看到 Tela 引擎），Python 卡补全版本与安装位置，ComfyUI 只展示模型目录并把添加按钮移到其右侧、去掉浏览按钮；硬件区重排为 CPU→内存→显卡（驱动随显卡行），「CUDA 运行库已就绪」改述为「支持 tela 的 CUDA 版本」并说明引擎内置 CUDA、系统无需另装；引擎路径行按钮与输入框等高对齐，下载引擎按钮换醒目渐变样式；功能按钮 tooltip 改为真实说明并补全中英词条。
-- \*环境信息卡按环境分为标题一行、信息一行，环境之间加分隔线并统一图标宽度使文字对齐，首卡标题改为「吉客视界前端版本」并标注项目仓库名与版本号；硬件区内存并入 CPU 行；首启欢迎窗的 Python 行只列版本与类型；资产库「删除选中」按钮补齐中文文案，工具条按钮、下拉菜单与引擎下载卡的辅助按钮统一采用 H1（28px）高度。
-- \*加速 LoRA 与采样参数（步数 / 采样器 / 自定义 Sigma / CFG）不匹配不再阻断生成，改为运行前黄条提示，可自行决定是否继续；模型精度不兼容、文件缺失等真实错误仍会拦截。
-- \*新增「关键帧钉帧」：提示词输入区标题上方的胶囊开关默认关闭，关闭时钉帧设置整块折叠隐藏、开启才展开并位于标题上方，开关文字与标题首字对齐；展开后工具栏一行内用滑块 / 秒 / 帧联动选锚点（📍秒数 / 帧号实时显示，秒 / 帧输入框收紧到 5 字符），点「插入帧」生成「📌秒数/帧号 [缩略图]<Picture N>」卡片并在卡片里选一张候选图片，把参考图钉到指定输出帧；钉过的图自动挪到素材格最前并锁定不可再被提示词引用，提示词里原本引用它的卡片转为紫色「请替换素材」，其余图片序号同步改号；双击卡片可拆开换图、点 × 取消钉帧后图片停在原地不再跳回。开关右侧帮助图标悬浮显示 5 条说明 tooltip，提示词引用卡片不再显示 @ 快捷键、只留缩略图与 <Picture N>。仅单段纯图像参考可用；支持 none 占位、帧数范围与首尾帧撞号校验。
-- \*RTX 20 系（sm_75）兼容引擎改用闲兔社区编译版 `xiantuhenlan/Xiantu-Tela-RTX20`（基于官方 tela v0.5.25 / CUDA 13.4，需驱动 R580+），替代旧的 0.4.27 兼容包；下载直链锁定到 v0.5.25 标签、不再跟随 latest，环境页与更新页的仓库入口与说明同步更新。由于新引擎具备 0.5.x 全套能力，能力门控改为按探测结果判定，不再对 20 系一律关闭新参数。附带更新包打包脚本，只收录更新器白名单内的文件，供旧版一键自更新使用。
-- \*成品命名模板默认改为「类型_时间戳_分辨率_时长秒」，即文件名带视频/图片时长而不带随机种子；`{seed}` 作为可选占位符仍保留，模板本身可在设置中自由定制。
-- \*自动更新识别的 Release 资产文件名放宽为多个前缀（`jeekvision-`、`jv-update-`、`jeekvision_update-`、`update-` 等及下划线变体），不再只认 `jeekvision-`；多个候选时优先历史标准的 `jeekvision-` 包。更新包文件名加 `-update` 后缀（`JeekVision-H3-Tela-v0.1.5-windows-x86_64-update.zip`），仍以 `jeekvision-` 开头，旧版也能识别。纯净源码包以 `Source-` 开头，不会被误认为更新包。注意已发布版本仍用各自内嵌的旧规则，新前缀只对升级到本版之后的用户生效。
+- 适配 tela 0.5.25 引擎新能力：Spectral 谱追踪粗到细提速（独占模式，自动避让分段/guidance 等互斥项）、LiteCa/reuse+taylor 步缓存档、NVENC H264 硬件视频编码、Latent 两段放大（SelfLift 二采：视频生成时低分辨率打底→抬升→高分辨率收尾，支持一采比例 / 显式一采二采分辨率 / S1+S2 步拆分，另含 TaoMate 精修与单次抬升）、Ideogram 4.6 生图与遮罩图像编辑；引擎同时修复了 Spectral / Spark 分段生成时的音频杂音与分块注意力统计问题。
+- 模型管理收录截至 0.5.24 的官方新模型（Ideogram 4.6 全套、TaoMate-RefVSR、Plato Key），各对应页面同步支持；新增「Plato Key」分组。
+- 依赖程序迁至 `runtime/`，旧版本升级时自动迁移；引擎目录只保留官方文件。
+- Latent 二采易用性：二采参数随工作流完整保存与恢复；放大倍数、二采宽高可自由输入，退出输入框时才对齐；上采样器下拉只列本机已装模型并跟随模式联动，ComfyUI 自带 latent 模型自动收入；所有模型目录（含自定义子目录）穿透识别，前端可选即可正常生成。
+- 删除与整理能力：悬浮工具条收起成圆后可左右拖动改位置；资产库缩略图支持单删与勾选批量删除（含配套元数据）；运行日志支持单条 / 一周前 / 全部删除并统一确认弹窗；清理缓存脚本新增清理一周前运行日志并在窗口逐项列出清理进度。
+- 环境页与首启改版：环境页改为三张只读信息卡（JeekVision 版本 / 当前 Python 版本与来源路径 / 识别到的 ComfyUI），移除运行环境选择机制，ComfyUI 模型目录可一键并入附加目录；首次启动在语言选择后弹出信息窗，展示前端版本、Python 版本与引擎状态，确认后直达引擎下载区，下载与复制链接按钮同排显示。
+- 环境页精简：三张信息卡合并为单卡（第一屏即可看到 Tela 引擎），Python 卡补全版本与安装位置，ComfyUI 只展示模型目录并把添加按钮移到其右侧、去掉浏览按钮；硬件区重排为 CPU→内存→显卡（驱动随显卡行），「CUDA 运行库已就绪」改述为「支持 tela 的 CUDA 版本」并说明引擎内置 CUDA、系统无需另装；引擎路径行按钮与输入框等高对齐，下载引擎按钮换醒目渐变样式；功能按钮 tooltip 改为真实说明并补全中英词条。
+- 环境信息卡按环境分为标题一行、信息一行，环境之间加分隔线并统一图标宽度使文字对齐，首卡标题改为「吉客视界前端版本」并标注项目仓库名与版本号；硬件区内存并入 CPU 行；首启欢迎窗的 Python 行只列版本与类型；资产库「删除选中」按钮补齐中文文案，工具条按钮、下拉菜单与引擎下载卡的辅助按钮统一采用 H1（28px）高度。
+- 加速 LoRA 与采样参数（步数 / 采样器 / 自定义 Sigma / CFG）不匹配不再阻断生成，改为运行前黄条提示，可自行决定是否继续；模型精度不兼容、文件缺失等真实错误仍会拦截。
+- 新增「关键帧钉帧」：提示词输入区标题上方的胶囊开关默认关闭，关闭时钉帧设置整块折叠隐藏、开启才展开并位于标题上方，开关文字与标题首字对齐；展开后工具栏一行内用滑块 / 秒 / 帧联动选锚点（📍秒数 / 帧号实时显示，秒 / 帧输入框收紧到 5 字符），点「插入帧」生成「📌秒数/帧号 [缩略图]<Picture N>」卡片并在卡片里选一张候选图片，把参考图钉到指定输出帧；钉过的图自动挪到素材格最前并锁定不可再被提示词引用，提示词里原本引用它的卡片转为紫色「请替换素材」，其余图片序号同步改号；双击卡片可拆开换图、点 × 取消钉帧后图片停在原地不再跳回。开关右侧帮助图标悬浮显示 5 条说明 tooltip，提示词引用卡片不再显示 @ 快捷键、只留缩略图与 <Picture N>。仅单段纯图像参考可用；支持 none 占位、帧数范围与首尾帧撞号校验。
+- RTX 20 系（sm_75）兼容引擎改用闲兔社区编译版 `xiantuhenlan/Xiantu-Tela-RTX20`（基于官方 tela v0.5.25 / CUDA 13.4，需驱动 R580+），替代旧的 0.4.27 兼容包；下载直链锁定到 v0.5.25 标签、不再跟随 latest，环境页与更新页的仓库入口与说明同步更新。由于新引擎具备 0.5.x 全套能力，能力门控改为按探测结果判定，不再对 20 系一律关闭新参数。附带更新包打包脚本，只收录更新器白名单内的文件，供旧版一键自更新使用。
+- 成品命名模板默认改为「类型_时间戳_分辨率_时长秒」，即文件名带视频/图片时长而不带随机种子；`{seed}` 作为可选占位符仍保留，模板本身可在设置中自由定制。
+- 自动更新识别的 Release 资产文件名放宽为多个前缀（`jeekvision-`、`jv-update-`、`jeekvision_update-`、`update-` 等及下划线变体），不再只认 `jeekvision-`；多个候选时优先历史标准的 `jeekvision-` 包。更新包文件名加 `-update` 后缀（`JeekVision-H3-Tela-v0.1.5-windows-x86_64-update.zip`），仍以 `jeekvision-` 开头，旧版也能识别。纯净源码包以 `Source-` 开头，不会被误认为更新包。注意已发布版本仍用各自内嵌的旧规则，新前缀只对升级到本版之后的用户生效。
+
+**问题修复**
+
+- 修复手输分辨率出片被改回默认值的问题：自定义宽高完整生效，不再自动回落到预设尺寸。
+- 修复多分镜从第 2 镜起参考图 / 视频不生效的问题：每一镜都能独立指定参考图片、视频、音频与首尾帧。
+- 修复参考生图 / 生视频的人物不像（只像衣服、发型被换）问题：改回官方默认的人物特征锁定写法，面部、发型与服装完整保留。
+- 修复把 ComfyUI 模型目录设为附加目录后 VAE / LoRA / 文本编码器 / ControlNet 等找不到的问题：所有模型目录穿透识别，多个视频 VAE 自动聚合，前端可选即可正常生成。
+- 修复 RefMod 制作失败却误报「中文路径 / 名称重复 / 磁盘满」的问题：按可用显存自动计算预算，错误信息改为引擎真实原因；同时修复缩略图一直不生成的问题，改用引擎自带组件生成无黑边四宫格预览。
+- 加速 LoRA 与采样参数不匹配由硬拦截改为黄条提示后，6 步 LoRA 手动填 4 步等场景也可自行继续生成；并明确采样优先级为「自定义 Sigma > 手动步数 > DWD > 自动步数」，修复填 6 步 + 6 步 Sigma 却按 25 步跑的问题。
+- 修复模型下载进度条走完回落到 1/3 的问题，完成后正确停在 100%。
+- 修复切换主模型后精度门禁停留在旧模型状态的问题：精度选项随模型刷新，已选值保留、仅在禁用时回到自动。
+- 修复新建工作流后 LoRA 行仍显示旧值、清空强度变成 0 的问题：新建时刷新列表，强度清空后保持 1.0。
+- 修复工作流「重命名」只改内存不落盘、形同「另存」的问题：新增后端重命名接口，真正修改 `.jv` 文件名与内部标题。
+- 修复素材库大图偏左上、比例错位，以及图片 / 视频全屏有黑边的问题：修正样式覆盖优先级，全屏改为按原始比例铺满。
+- 修复视频生成被图像 6 步或超分残留参数误拦的问题：各页提交时显式携带任务类型，杜绝跨页参数串扰。
+- 主窗口关闭增加误关兜底：页面有过交互后点关闭会先确认（浏览器机制限制，未产生交互时无法拦截）；另保留一个隐藏的退出按钮备用。
+- 修复低版本 Edge 打开窗口异常的问题：启动时优先选择版本较新的浏览器，版本过低时给出明确提示。
+- 修复引擎版本卡「当前版本」显示成开发适配版的问题：改为显示本机实测版本，另起一行标注适配版本。
+- 修复运行日志泄露 LLM 配置的问题：日志参数快照自动过滤所有 `llm_*` 字段，API 地址、模型名与系统提示词不再写入日志。
+- 修复超分页「打开目录」指向空目录、超分成品被误允许「复用参数」的问题：去掉误导按钮，超分成品禁用复用。
+- 修复更新检查失败时仍提示去设置里填「GitHub 加速前缀」的问题（该入口已移除），文案同步更正。
+
+**体验优化**
+
+- 悬浮工具条新增随机种子编辑器：点阵数码管显示，支持 ± 微调、随机、悬停查看完整种子，并可折叠成圆拖动位置。
+- 设置页更新日志改为「摘要 + 完整弹窗」形式，支持中英分版，不再满屏纯文本。
+- 采样器选项说明从 4 项补全到 11 项，悬停即可看到每个采样器的用途。
+- RefMod 新增重命名与删除管理，默认名带时分秒，缩略图改为无黑边四宫格。
+- 首尾帧素材格样式与参考生视频素材格统一，深色主题配色修正。
+- 全局提示文案治理：批量替换 236 条「点击或输入以调整该选项」的无效 tooltip，改为各控件真实说明。
+- 引擎随版本升级持续适配（0.5.22 → 0.5.24 → 0.5.25），新参数自动识别、旧版本照常可用。
+- 「其他玩法」新增六个并列入口：人物替换 / 动作迁移 / 视频编辑 / 视频续写 / 视频配音 / 面部修复。这六种玩法已列入计划，目前仍在开发中，前端界面尚未设计与测试完成，因此通过门禁卡片保护，待后续版本优化完成后开放。
 
 ### v0.1.0
 
@@ -63,18 +94,49 @@
 
 ## 🇬🇧 English
 
-### Unreleased
+### v0.1.5 (2026-12-19)
 
-> Items marked `*` were added after the v0.1.0 release; decide whether to drop the asterisk at the next release.
-- \*Adapted to tela 0.5.24 new capabilities: Spectral coarse-to-fine tracing (exclusive mode, auto-avoids conflicting options), LiteCa/reuse+taylor step caches, NVENC H264 hardware video encoding, Latent two-stage upscaling (SelfLift: sample low-res → lift latents → refine at target res during video generation, with low-res ratio / explicit stage-1 & stage-2 sizes / S1+S2 step split, plus TaoMate refine and single lift), Ideogram 4.6 T2I and masked image editing.
-- \*Model manager now includes all official models up to 0.5.24 (full Ideogram 4.6 set, TaoMate-RefVSR, Plato Key), with matching support on every relevant page; added a "Plato Key" group.
-- \*Dependencies moved to `runtime/`, with automatic migration on upgrade from older versions; the engine folder now holds only official files.
-- \*The environment info card now lays out each environment as a title row plus an info row, with separators between environments and equal-width icons for aligned text; its first card is titled "JeekVision frontend version" and shows the repository name with the version; RAM is merged into the CPU row; the first-run welcome dialog shows only the Python version and type; the asset library "Delete selected" button gets its proper Chinese label, and toolbar buttons, the dropdown, and the engine card's auxiliary buttons all use the H1 (28px) height.
-- \*Mismatches between acceleration LoRAs and sampling parameters (steps / sampler / custom Sigma / CFG) no longer block generation; they are shown as pre-run warnings you can accept or ignore. Genuine errors such as incompatible model precision or missing files are still blocked.
-- \*Added "frame pins": a capsule toggle above the prompt opens an anchor panel whose single-row toolbar keeps a slider, seconds and frame inputs in sync (live 📍seconds / frame readout). Click "Insert frame" to create a "📌seconds/frame [thumbnail]<Picture N>" card and pick a candidate image in it, pinning that reference to an exact output frame. Pinned images move to the front of the material grid and are locked from prompt references; prompt cards that referenced such an image turn into a purple "Replace material" tag and the remaining picture indices are renumbered. Double-click a card to swap its image, or click × to unpin — images stay in place instead of jumping back. The help button sits next to the toggle, and prompt reference cards no longer show the @ shortcut, only the thumbnail and <Picture N>. Single-pass image-only reference generation only, with built-in help, `none` placeholders, range and first/last-frame collision checks.
-- \*The RTX 20-series (sm_75) compatible engine now uses the Xiantu community build `xiantuhenlan/Xiantu-Tela-RTX20` (based on official tela v0.5.25 / CUDA 13.4, driver R580+ required), replacing the old 0.4.27 build; the download link is pinned to the v0.5.25 tag instead of tracking latest, and repository links and notes on the environment and update pages are updated accordingly. Because the new engine has the full 0.5.x feature set, capability gating now follows detection results instead of disabling new parameters for all 20-series setups. Added an update-archive build script that includes only whitelisted files for one-click self-update from older versions.
-- \*The default output name template is now `type_timestamp_resolution_duration`, so file names carry the media duration instead of a random seed; `{seed}` remains available as an optional placeholder and the template stays fully customizable in Settings.
-- \*Release assets accepted as update packages now match several filename prefixes (`jeekvision-`, `jv-update-`, `jeekvision_update-`, `update-` and underscore variants) instead of only `jeekvision-`; when several match, the historical `jeekvision-` package wins. The update archive gains an `-update` suffix (`JeekVision-H3-Tela-v0.1.5-windows-x86_64-update.zip`) while still starting with `jeekvision-`, so older builds recognize it too. Clean source packages start with `Source-` and are never mistaken for updates. Already-released builds keep their own embedded rules, so the new prefixes apply only to users who upgrade to this version or later.
+- Adapted to tela 0.5.24 new capabilities: Spectral coarse-to-fine tracing (exclusive mode, auto-avoids conflicting options), LiteCa/reuse+taylor step caches, NVENC H264 hardware video encoding, Latent two-stage upscaling (SelfLift: sample low-res → lift latents → refine at target res during video generation, with low-res ratio / explicit stage-1 & stage-2 sizes / S1+S2 step split, plus TaoMate refine and single lift), Ideogram 4.6 T2I and masked image editing.
+- Model manager now includes all official models up to 0.5.24 (full Ideogram 4.6 set, TaoMate-RefVSR, Plato Key), with matching support on every relevant page; added a "Plato Key" group.
+- Dependencies moved to `runtime/`, with automatic migration on upgrade from older versions; the engine folder now holds only official files.
+- The environment info card now lays out each environment as a title row plus an info row, with separators between environments and equal-width icons for aligned text; its first card is titled "JeekVision frontend version" and shows the repository name with the version; RAM is merged into the CPU row; the first-run welcome dialog shows only the Python version and type; the asset library "Delete selected" button gets its proper Chinese label, and toolbar buttons, the dropdown, and the engine card's auxiliary buttons all use the H1 (28px) height.
+- Mismatches between acceleration LoRAs and sampling parameters (steps / sampler / custom Sigma / CFG) no longer block generation; they are shown as pre-run warnings you can accept or ignore. Genuine errors such as incompatible model precision or missing files are still blocked.
+- Added "frame pins": a capsule toggle above the prompt opens an anchor panel whose single-row toolbar keeps a slider, seconds and frame inputs in sync (live 📍seconds / frame readout). Click "Insert frame" to create a "📌seconds/frame [thumbnail]<Picture N>" card and pick a candidate image in it, pinning that reference to an exact output frame. Pinned images move to the front of the material grid and are locked from prompt references; prompt cards that referenced such an image turn into a purple "Replace material" tag and the remaining picture indices are renumbered. Double-click a card to swap its image, or click × to unpin — images stay in place instead of jumping back. The help button sits next to the toggle, and prompt reference cards no longer show the @ shortcut, only the thumbnail and <Picture N>. Single-pass image-only reference generation only, with built-in help, `none` placeholders, range and first/last-frame collision checks.
+- The RTX 20-series (sm_75) compatible engine now uses the Xiantu community build `xiantuhenlan/Xiantu-Tela-RTX20` (based on official tela v0.5.25 / CUDA 13.4, driver R580+ required), replacing the old 0.4.27 build; the download link is pinned to the v0.5.25 tag instead of tracking latest, and repository links and notes on the environment and update pages are updated accordingly. Because the new engine has the full 0.5.x feature set, capability gating now follows detection results instead of disabling new parameters for all 20-series setups. Added an update-archive build script that includes only whitelisted files for one-click self-update from older versions.
+- The default output name template is now `type_timestamp_resolution_duration`, so file names carry the media duration instead of a random seed; `{seed}` remains available as an optional placeholder and the template stays fully customizable in Settings.
+- Release assets accepted as update packages now match several filename prefixes (`jeekvision-`, `jv-update-`, `jeekvision_update-`, `update-` and underscore variants) instead of only `jeekvision-`; when several match, the historical `jeekvision-` package wins. The update archive gains an `-update` suffix (`JeekVision-H3-Tela-v0.1.5-windows-x86_64-update.zip`) while still starting with `jeekvision-`, so older builds recognize it too. Clean source packages start with `Source-` and are never mistaken for updates. Already-released builds keep their own embedded rules, so the new prefixes apply only to users who upgrade to this version or later.
+
+**Bug fixes**
+
+- Fixed custom resolutions being silently reset to a preset size — manually entered width and height are now fully respected.
+- Fixed references being ignored from the second shot onward in storyboard mode — every shot now accepts its own reference image, video, audio and first/last frames.
+- Fixed reference-based generation producing subjects that looked unlike the reference (only clothes matched, hairstyle changed) — restored the official default identity-locking wording so face, hairstyle and outfit are fully preserved.
+- Fixed VAE / LoRA / text encoder / ControlNet not being found when a ComfyUI model folder was added as an extra directory — all model directories are now traversed, multiple video VAEs are bridged automatically, and anything selectable in the UI generates correctly.
+- Fixed RefMod creation failures misleadingly reporting "Chinese path / duplicate name / disk full" — VRAM budget is now computed from available memory and errors show the engine's real reason; also fixed thumbnails never generating by using the engine's bundled tools to produce borderless four-panel previews.
+- After mismatches between acceleration LoRAs and sampling parameters were downgraded from hard blocks to warnings, cases such as a 6-step LoRA with a manual 4 steps can now run if you choose to continue. Sampling precedence is now clarified as "custom Sigma > manual steps > DWD > auto steps", fixing 6 steps + 6-step Sigma actually running at 25 steps.
+- Fixed the model download progress bar dropping back to 1/3 after finishing — it now stops correctly at 100%.
+- Fixed the precision gate staying on the old model's state after switching the main model — precision options now refresh with the model, keeping the current selection and falling back to auto only when disabled.
+- Fixed LoRA rows showing stale values and cleared strength becoming 0 after creating a new workflow — the LoRA list refreshes and cleared strength stays at 1.0.
+- Fixed workflow "Rename" only changing in-memory state (behaving like "Save as") — added a backend rename endpoint that actually renames the `.jv` file and its internal title.
+- Fixed asset library thumbnails being offset/cropped and black bars in fullscreen image and video viewing — corrected style override priority and switched fullscreen to aspect-ratio-preserving fill.
+- Fixed video generation being wrongly blocked by leftover image 6-step or upscaling parameters — each page now submits its task type explicitly, preventing cross-page parameter bleed.
+- Added an accidental-close safeguard for the main window: after any interaction, clicking close asks for confirmation first (browser restrictions prevent this before any interaction); a hidden exit button remains as a fallback.
+- Fixed abnormal window behavior on older Edge versions — startup now prefers a newer browser and shows a clear notice when the version is too old.
+- Fixed the engine version card displaying the dev-adaptation version as "current" — it now shows the version actually detected on this machine, with the adapted version on a separate line.
+- Fixed run logs leaking LLM configuration — all `llm_*` fields are filtered from parameter snapshots, so API URLs, model names and system prompts are no longer written to logs.
+- Fixed the upscale page's "Open folder" pointing to an empty directory and upscale results being wrongly allowed to "reuse parameters" — removed the misleading button and disabled reuse for upscale results.
+- Fixed the updater still telling users to fill in a removed "GitHub acceleration prefix" when checks fail; the wording is now corrected.
+
+**Experience improvements**
+
+- Added a random seed editor to the floating toolbar: seven-segment style display, +/- fine-tuning, randomize, hover to see the full seed, and a collapsible bubble that can be dragged around.
+- The changelog in Settings is now a "summary + full dialog" view with separate Chinese and English sections, instead of a wall of plain text.
+- Expanded sampler option descriptions from 4 to 11, so hovering shows what each sampler does.
+- Added rename and delete management for RefMods, default names now include a timestamp, and thumbnails use borderless four-panel previews.
+- Unified the first/last-frame slots with the reference-video slots and corrected dark-theme colors.
+- Global tooltip cleanup: replaced 236 generic "click or type to adjust this option" hints with real per-control descriptions.
+- Continuous engine adaptation across upgrades (0.5.22 → 0.5.24 → 0.5.25), with new parameters auto-detected and older versions still working.
+- Added six parallel entries under "More modes": face swap / motion transfer / video editing / video continuation / video dubbing / face fix. These six modes are planned and still under development — the front-end interfaces have not been designed and tested yet — so they are protected by a gate card and will open in a later release once polished.
 
 ### v0.1.0
 
