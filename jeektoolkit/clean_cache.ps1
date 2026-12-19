@@ -36,17 +36,26 @@ $files = @(
 
 $bytes = 0
 $count = 0
+# 进度输出：每清理一项打印一行，明确列出清理了什么 / 释放多少；cmd 窗口实时可见。
+function Show-Clean($kind, $path, $size) {
+    $script:count++
+    $kb = [math]::Round([double]$size / 1KB, 1)
+    Write-Host ("  [{0}] {1} — {2} KB  {3}" -f $script:count, $kind, $kb, $path)
+}
+Write-Host "── 清理浏览器缓存与程序临时目录 ──"
 foreach ($dir in $dirs) {
     if (Test-Path -LiteralPath $dir -PathType Container) {
-        $bytes += (Get-ChildItem -LiteralPath $dir -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
-        $count++
+        $sz = (Get-ChildItem -LiteralPath $dir -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+        $bytes += $sz
+        Show-Clean "目录" $dir $sz
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 foreach ($file in $files) {
     if (Test-Path -LiteralPath $file -PathType Leaf) {
-        $bytes += (Get-Item -LiteralPath $file).Length
-        $count++
+        $sz = (Get-Item -LiteralPath $file).Length
+        $bytes += $sz
+        Show-Clean "文件" $file $sz
         Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
     }
 }
@@ -73,6 +82,7 @@ if (Test-Path -LiteralPath $enginesDir -PathType Container) {
     $modelDirs += (Split-Path -Parent $enginesDir)
 }
 $seenDirs = @{}
+Write-Host "── 清理未下载完的模型 / 引擎残留 ──"
 foreach ($dir in $modelDirs) {
     try { $full = [System.IO.Path]::GetFullPath([string]$dir) } catch { continue }
     if ($seenDirs.ContainsKey($full) -or -not (Test-Path -LiteralPath $full -PathType Container)) { continue }
@@ -82,23 +92,25 @@ foreach ($dir in $modelDirs) {
         Where-Object { $_.Name -match '\.part(\.\d+)?$' -or $_.Name -match '^tela-windows-x86_64.*\.part' } |
         ForEach-Object {
             $bytes += $_.Length
+            Show-Clean "下载残留" $_.FullName $_.Length
             Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
             $partialCount++
-            $count++
         }
 }
 $dataDir = Join-Path $root 'data'
+Write-Host "── 清理 data 目录临时项 ──"
 if (Test-Path -LiteralPath $dataDir -PathType Container) {
     Get-ChildItem -LiteralPath $dataDir -Force -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -like '_*' } |
         ForEach-Object {
             if ($_.PSIsContainer) {
-                $bytes += (Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+                $sz = (Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
             } else {
-                $bytes += $_.Length
+                $sz = $_.Length
             }
+            $bytes += $sz
+            Show-Clean "data临时" $_.FullName $sz
             Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
-            $count++
         }
 }
 # tela 磁盘换页（--spill-dir）：内存不足时引擎把模型权重切片换出到磁盘，会话目录形如
@@ -117,6 +129,7 @@ if (Test-Path -LiteralPath $cfgFile -PathType Leaf) {
 }
 $spillCount = 0
 $spillSeen = @{}
+Write-Host "── 清理 tela 磁盘换页残留 ──"
 foreach ($sd in $spillDirs) {
     try { $sdFull = [System.IO.Path]::GetFullPath([string]$sd) } catch { continue }
     if ($spillSeen.ContainsKey($sdFull) -or -not (Test-Path -LiteralPath $sdFull -PathType Container)) { continue }
@@ -132,15 +145,37 @@ foreach ($sd in $spillDirs) {
                 try { $alive = [bool](Get-Process -Id $ownerPid -ErrorAction SilentlyContinue) } catch { }
             }
             if (-not $alive) {
-                $bytes += (Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+                $sz = (Get-ChildItem -LiteralPath $_.FullName -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+                $bytes += $sz
+                Show-Clean "换页残留" $_.FullName $sz
                 Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
                 $spillCount++
-                $count++
             }
         }
 }
+# 运行日志：每次任务归档在 logs\runs\*.log，只清理 7 天前（LastWriteTime）的，保留最近一周排错用。
+$logDir = Join-Path $root 'logs\runs'
+$logCount = 0
+$cutoff = (Get-Date).AddDays(-7)
+Write-Host "── 清理一周前的运行日志（保留最近 7 天）──"
+if (Test-Path -LiteralPath $logDir -PathType Container) {
+    Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt $cutoff } |
+        ForEach-Object {
+            $bytes += $_.Length
+            Show-Clean "旧日志($($_.LastWriteTime.ToString('yyyy-MM-dd')))" $_.FullName $_.Length
+            Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+            $logCount++
+        }
+} else {
+    Write-Host "  （无 logs\runs 目录，跳过）"
+}
+if ($logCount -eq 0) { Write-Host "  没有一周前的日志，无需清理" }
+
 $mb = [math]::Round([double]$bytes / 1MB, 1)
 $extra = ''
-if ($partialCount -gt 0) { $extra += "，其中未下载完的残留文件 $partialCount 个" }
-if ($spillCount -gt 0) { $extra += "，其中 tela 磁盘换页残留 $spillCount 个会话" }
-Write-Host ("缓存清理完成：{0} 项，约 {1} MB{2}" -f $count, $mb, $extra)
+if ($partialCount -gt 0) { $extra += "，其中未下载完的残留 $partialCount 个" }
+if ($spillCount -gt 0) { $extra += "，tela 换页残留 $spillCount 个会话" }
+if ($logCount -gt 0) { $extra += "，一周前日志 $logCount 份" }
+Write-Host ("────────────────────────────────")
+Write-Host ("清理完成：共 {0} 项，释放约 {1} MB{2}" -f $count, $mb, $extra)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.0."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.5."""
 
 from __future__ import annotations
 
@@ -310,7 +310,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "dit_viggle_remake_swap_int4",
-        "name": "Viggle Remake 换人底座（INT4 · 6 步轻量）",
+        "name": "Viggle Remake 人物替换底座（INT4 · 6 步轻量）",
         "category": "diffusion_models",
         "filename": "viggle-remake-swap-int4.safetensors",
         "alt_filenames": [],
@@ -319,7 +319,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "role": "remake_swap",
         "precision": "int4",
         "badge": "6 步轻量",
-        "desc": "Viggle Remake 换人底座的轻量四比特版，6 步出片，30/40/50 系显卡通用。",
+        "desc": "Viggle Remake 人物替换底座的轻量四比特版，6 步出片，30/40/50 系显卡通用。",
         "ms_repo": None,
         "ms_path": None,
         "hf_repo": "sfumato-ai/Viggle-Remake-INT4",
@@ -344,7 +344,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "dit_viggle_remake_swap_nvfp4",
-        "name": "Viggle Remake 换人底座（NVFP4 · 50 系）",
+        "name": "Viggle Remake 人物替换底座（NVFP4 · 50 系）",
         "category": "diffusion_models",
         "filename": "viggle-remake-swap-nvfp4.safetensors",
         "alt_filenames": [],
@@ -352,8 +352,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "group": "remake",
         "role": "remake_swap",
         "precision": "nvfp4",
-        "badge": "50 系换人",
-        "desc": "Viggle Remake 换人底座的 FP4 版本，专供 RTX 50 系，6 步出片无需额外 LoRA。",
+        "badge": "50 系人物替换",
+        "desc": "Viggle Remake 人物替换底座的 FP4 版本，专供 RTX 50 系，6 步出片无需额外 LoRA。",
         "ms_repo": None,
         "ms_path": None,
         "hf_repo": "sfumato-ai/Viggle-Remake-NVFP4",
@@ -554,15 +554,15 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "lora_anyflow2_ref2va_4step",
-        "name": "AnyFlow 2.0 换人 4 步加速 LoRA",
+        "name": "AnyFlow 2.0 人物替换 4 步加速 LoRA",
         "category": "loras",
         "filename": "anyflow2_h3_ref2va_33b_4step_bf16.safetensors",
         "alt_filenames": [],
         "size_gb": 2.59,
         "group": "lora",
         "role": "ref2va",
-        "badge": "换人 4 步",
-        "desc": "社区 AnyFlow 2.0 的开源四步换人 LoRA，配 Ref2VA 底座走 4 步极速出片。",
+        "badge": "人物替换 4 步",
+        "desc": "社区 AnyFlow 2.0 的开源四步人物替换 LoRA，配 Ref2VA 底座走 4 步极速出片。",
         "ms_repo": None,
         "ms_path": None,
         "hf_repo": "sfumato-ai/AnyFlow2-H3-safetensors",
@@ -768,6 +768,235 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "hf_repo": "Comfy-Org/SeedVR2",
         "hf_path": "vae/seedvr2_ema_vae_fp16.safetensors",
     },
+
+    # ===== Ideogram 4.6 dev（tela 0.5.21+ 底座，0.5.24 原生 masked inpaint/img2img，许可门控） =====
+    {
+        "id": "ideogram_46_int8",
+        "name": "*Ideogram 4.6 DiT（INT8 ConvRot · 生图/图像编辑底座）",
+        "name_en": "*Ideogram 4.6 DiT (INT8 ConvRot · T2I/image-editing base)",
+        "category": "diffusion_models",
+        "filename": "ideogram_4.6_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 8.93,
+        "group": "ideogram",
+        "role": "ideogram",
+        "precision": "int8",
+        "badge": "*0.5.24 生图/编辑",
+        "badge_en": "*0.5.24 T2I/edit",
+        "desc": "tela 原生 Ideogram 4.6 dev 底座：文生图、排版字体、多参考图编辑与遮罩重绘，RTX 4090 上 1K 生图约 2.2 秒、遮罩重绘 DiT 约 1 秒、 streaming 最低 3GB 显存。需搭配 qwen3vl_8b 文本编码器与 flux2-vae。HF 仓库为许可门控，需先在网页接受许可并登录。",
+        "desc_en": "Native Ideogram 4.6 dev base in tela: T2I, typography, multi-ref editing and masked inpainting. ~2.2s at 1K on RTX 4090, streams down to 3GB VRAM. Needs qwen3vl_8b encoder + flux2-vae. HF repo is license-gated.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "hf_path": "diffusion_models/ideogram_4.6_int8_convrot.safetensors",
+    },
+    {
+        "id": "ideogram_46_bf16",
+        "name": "*Ideogram 4.6 DiT（BF16 · 高画质）",
+        "name_en": "*Ideogram 4.6 DiT (BF16 · max quality)",
+        "category": "diffusion_models",
+        "filename": "ideogram_4.6_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 17.29,
+        "group": "ideogram",
+        "role": "ideogram",
+        "precision": "bf16",
+        "badge": "*BF16 满血",
+        "badge_en": "*BF16 full",
+        "desc": "Ideogram 4.6 的 BF16 原精度版本，配 --quant dit=bf16。画质更高但显存占用约为 INT8 的两倍。",
+        "desc_en": "Ideogram 4.6 in full BF16 (use --quant dit=bf16). Higher quality, roughly 2x the VRAM of INT8.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "hf_path": "diffusion_models/ideogram_4.6_bf16.safetensors",
+    },
+    {
+        "id": "ideogram_te_8b_int8",
+        "name": "*Ideogram Qwen3-VL 8B 文本编码器（INT8 ConvRot）",
+        "name_en": "*Ideogram Qwen3-VL 8B Text Encoder (INT8 ConvRot)",
+        "category": "text_encoders",
+        "filename": "qwen3vl_8b_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 8.71,
+        "group": "ideogram",
+        "badge": "*Ideogram 配套",
+        "badge_en": "*For Ideogram",
+        "desc": "Ideogram 4.6 专用 Qwen3-VL 8B 文本编码器（INT8 ConvRot），比 H3 的 32B 编码器小很多。使用 Ideogram 底座时自动识别。",
+        "desc_en": "Qwen3-VL 8B INT8 ConvRot encoder for Ideogram 4.6, much smaller than H3's 32B encoder. Auto-detected with Ideogram base.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "hf_path": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+    },
+    {
+        "id": "ideogram_te_8b_bf16",
+        "name": "*Ideogram Qwen3-VL 8B 文本编码器（BF16）",
+        "name_en": "*Ideogram Qwen3-VL 8B Text Encoder (BF16)",
+        "category": "text_encoders",
+        "filename": "qwen3vl_8b_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 16.33,
+        "group": "ideogram",
+        "badge": "*Ideogram 配套 BF16",
+        "badge_en": "*For Ideogram BF16",
+        "desc": "Ideogram 4.6 的 8B 文本编码器 BF16 版本，配 ideogram_4.6_bf16 与 --quant dit=bf16 使用。",
+        "desc_en": "BF16 8B encoder for Ideogram 4.6, pairs with ideogram_4.6_bf16 and --quant dit=bf16.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "hf_path": "text_encoders/qwen3vl_8b_bf16.safetensors",
+    },
+    {
+        "id": "ideogram_flux2_vae",
+        "name": "*Ideogram Flux2 VAE（生图/编辑解码器）",
+        "name_en": "*Ideogram Flux2 VAE (T2I/edit decoder)",
+        "category": "vae",
+        "filename": "flux2-vae.safetensors",
+        "alt_filenames": [],
+        "size_gb": 0.31,
+        "group": "ideogram",
+        "badge": "*Ideogram 配套",
+        "badge_en": "*For Ideogram",
+        "desc": "Ideogram 4.6 专用的 Flux2 VAE 解码器，使用 Ideogram 底座时需在 2D 生图 VAE 处选择它（或填 flux2-vae.safetensors）。",
+        "desc_en": "Flux2 VAE decoder for Ideogram 4.6. Select it in the 2D image VAE dropdown when using an Ideogram base.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "hf_path": "vae/flux2-vae.safetensors",
+    },
+    {
+        "id": "ideogram_magic_prompt_lora",
+        "name": "*Ideogram Magic Prompt LoRA（8B 提示词增强 · BF16）",
+        "name_en": "*Ideogram Magic Prompt LoRA (8B prompt booster · BF16)",
+        "category": "loras",
+        "filename": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 0.78,
+        "group": "ideogram",
+        "role": "ideogram",
+        "badge": "*可选增强",
+        "badge_en": "*Optional",
+        "desc": "Ideogram 官方的 8B 文本编码器 Magic Prompt LoRA，挂在文本编码器上增强提示词理解，可选安装。用 --lora 加载并按需 :fold。",
+        "desc_en": "Official Magic Prompt LoRA for Ideogram's 8B encoder, optional prompt-understanding booster. Load via --lora (optionally :fold).",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "ideogram-ai/Ideogram-4.6-dev-Comfy",
+        "hf_path": "loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
+    },
+
+    # ===== SelfLift latent upscaler（H3 生成时两段采样 / 二采，社区 LBH-123-AI 模型） =====
+    # tela 0.5.24 docs/cli.md 10e：--latent-upscaler <name>:S1+S2:size=<WxH>，官方指定放 latent_upscale_models/。
+    # 注意：ComfyUI 生态同名模型也放 latent_upscale_models/，两套通用；与像素域 upscale_models/（RelayVSR/SeedVR2）不同。
+    {
+        "id": "selflift_latent_3d_bf16",
+        "name": "*SelfLift H3 3D latent 上采样器（二采·bf16）",
+        "name_en": "*SelfLift H3 3D latent upscaler (two-stage·bf16)",
+        "category": "latent_upscale_models",
+        "filename": "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+        "alt_filenames": [
+            "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+            "minimax_h3_latent_upscaler_3d_bf16.safetensors",
+            "minimax_h3_latent_upscaler_3d_fp16.safetensors",
+            "minimax_h3_latent_upscaler_3d_fp16_V2.safetensors",
+        ],
+        "size_gb": 0.69,
+        "group": "latent_upscaler",
+        "role": "latent_upscaler",
+        "badge": "*二采首选",
+        "badge_en": "*Preferred two-stage",
+        "desc": "*SelfLift / tela 0.5.24 二采专用 latent 上采样器（训练过的 3D 卷积网络，非像素插值）。低分辨率打底后把 latent 抬升到目标分辨率再收尾，会生成新细节。官方 10e 示例：960×544 跑 6 步→抬升到 1920×1088 再跑 2 步。放模型根目录的 latent_upscale_models/（与 ComfyUI 通用；不是像素超分用的 upscale_models/）。兼容 bf16/fp16/V2 命名，需 tela 0.5.24+。",
+        "desc_en": "*Latent upscaler for SelfLift / tela 0.5.24 two-stage generation (a trained 3D conv net, NOT pixel interpolation): sample low-res, lift latents, then refine at target res so new detail is generated. Place in latent_upscale_models/ under a model root (ComfyUI-compatible; distinct from pixel-domain upscale_models/). Accepts bf16/fp16/V2 filenames. Requires tela 0.5.24+.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "LBH-123-AI/Minimax_h3_latent_Upscaler",
+        "hf_path": "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+    },
+    {
+        "id": "selflift_latent_2d_bf16",
+        "name": "*SelfLift H3 2D latent 上采样器（二采·bf16）",
+        "name_en": "*SelfLift H3 2D latent upscaler (two-stage·bf16)",
+        "category": "latent_upscale_models",
+        "filename": "minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
+        "alt_filenames": ["minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors", "minimax_h3_latent_upscaler_2d_bf16.safetensors"],
+        "size_gb": 0.36,
+        "group": "latent_upscaler",
+        "role": "latent_upscaler",
+        "badge": "*二采轻量",
+        "badge_en": "*Lightweight two-stage",
+        "desc": "*SelfLift 2D latent 上采样器（逐帧抬升，无时序卷积），体积更小。适合显存紧张或纯图生视频；视频时序稳定性略逊于 3D 版。放 latent_upscale_models/，走 tela 0.5.24 --latent-upscaler。",
+        "desc_en": "*SelfLift 2D latent upscaler (per-frame lift, no temporal conv), smaller and lighter for low-VRAM or i2v; temporal stability slightly below the 3D variant. Place in latent_upscale_models/. Uses tela 0.5.24 --latent-upscaler.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "LBH-123-AI/Minimax_h3_latent_Upscaler",
+        "hf_path": "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
+    },
+    {
+        "id": "h3_latent_sharpness",
+        "name": "*H3 latent 锐化放大器（2000 步·fp32）",
+        "name_en": "*H3 latent sharpness upscaler (2000 steps·fp32)",
+        "category": "latent_upscale_models",
+        "filename": "h3_upscaler_sharpness_2000steps_v0.1_fp32.safetensors",
+        "alt_filenames": [],
+        "size_gb": 1.38,
+        "group": "latent_upscaler",
+        "role": "latent_upscaler",
+        "badge": "*锐化特化",
+        "badge_en": "*Sharpness tuned",
+        "desc": "*动漫锐化特化的 H3 latent 上采样器（2000 步训练、fp32，同 3D conv_v1 架构，元数据标注 latent_contract=h3_vae_normalized_then_mean_std_normalized_again）。适合强调线条与纹理清晰度的二采/单次抬升。放 latent_upscale_models/，需 tela 0.5.24+。",
+        "desc_en": "*Anime-sharpness-tuned H3 latent upscaler (2000-step, fp32, same 3D conv_v1 architecture). Suited for two-stage / upscale-only where line and texture clarity matters. Place in latent_upscale_models/. Requires tela 0.5.24+.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": None, "hf_path": None,
+    },
+
+    # ===== TaoMate-RefVSR 2K（tela 0.5.24 --latent-upscaler，latent 域两段超分） =====
+    {
+        "id": "taomate_upsampler",
+        "name": "*TaoMate-RefVSR 2K latent 超分上采样器",
+        "name_en": "*TaoMate-RefVSR 2K latent upsampler",
+        "category": "diffusion_models",
+        "filename": "upsampler.safetensors",
+        "alt_filenames": ["taomate_refvsr_upsampler.safetensors"],
+        "size_gb": 1.29,
+        "group": "latent_upscaler",
+        "role": "latent_upscaler",
+        "badge": "*0.5.24 二采",
+        "badge_en": "*0.5.24 two-stage",
+        "desc": "tela 0.5.24 新增 TaoMate-RefVSR：3D 空域残差 latent 上采样器 + rank-128 Ref2VA LoRA + 2 步 Euler 精修（音频锁定）。576×1024→1152×2048 的 73 帧视频在 4090 上约 32.6 秒、3090 约 73 秒，12GB 显存内可跑。需与 taomate_adapter 搭配，用 --latent-upscaler 注入。",
+        "desc_en": "TaoMate-RefVSR added in tela 0.5.24: 3D spatial-residual latent upsampler + rank-128 Ref2VA LoRA + 2-step Euler refinement. 576x1024 to 1152x2048 (73f) in ~32.6s on 4090, fits 12GB VRAM. Pairs with taomate_adapter via --latent-upscaler.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "TaoLiveAIGC/TaoMate-RefVSR",
+        "hf_path": "upsampler.safetensors",
+    },
+    {
+        "id": "taomate_adapter",
+        "name": "*TaoMate-RefVSR LoRA 适配器（rank-128 Ref2VA）",
+        "name_en": "*TaoMate-RefVSR LoRA Adapter (rank-128 Ref2VA)",
+        "category": "loras",
+        "filename": "adapter.safetensors",
+        "alt_filenames": ["taomate_refvsr_adapter.safetensors"],
+        "size_gb": 2.31,
+        "group": "latent_upscaler",
+        "role": "latent_upscaler",
+        "badge": "*二采配套 LoRA",
+        "badge_en": "*Two-stage LoRA",
+        "desc": "TaoMate-RefVSR 的 rank-128 Ref2VA LoRA 适配器，与 taomate_upsampler 搭配使用（官方命令里以 --lora adapter.safetensors:1.0 加载）。",
+        "desc_en": "Rank-128 Ref2VA LoRA adapter for TaoMate-RefVSR, paired with taomate_upsampler (loaded via --lora adapter.safetensors:1.0 in the official command).",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "TaoLiveAIGC/TaoMate-RefVSR",
+        "hf_path": "adapter.safetensors",
+    },
+
+    # ===== Plato Key（低显存小型编码器投影，官方 showcase 提供校准权重） =====
+    {
+        "id": "plato_key_2b_ridge",
+        "name": "*Plato Key · Qwen3-VL 2B→H3 32B Ridge 投影",
+        "name_en": "*Plato Key · Qwen3-VL 2B to H3 32B Ridge",
+        "category": "plato_keys",
+        "filename": "qwen3vl_2b_to_h3_32b_ridge.safetensors",
+        "alt_filenames": [],
+        "size_gb": 3.0,
+        "group": "plato",
+        "role": "plato_key",
+        "badge": "*3GB 极限低显存",
+        "badge_en": "*3GB ultra-low VRAM",
+        "desc": "官方校准的 Plato Key：把 Qwen3-VL 2B 的隐藏层投影到 H3 32B 的 5120 维条件空间，配 --text-encoder Qwen3-VL-2B-Instruct + --plato-key 用 3GB 显存跑完整 H3。放在 plato_keys/ 目录，可用 tools/calibrate_plato_key.py 自校准其它组合。",
+        "desc_en": "Official calibrated Plato Key projecting Qwen3-VL 2B hidden states into H3 32B's 5120-d conditioning space. Enables full H3 at 3GB VRAM with --text-encoder Qwen3-VL-2B-Instruct. Place in plato_keys/.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "sfumato-ai/tela-showcase",
+        "hf_path": "plato-keys/qwen3vl_2b_to_h3_32b_ridge.safetensors",
+    },
 ]
 
 NON_H3_MODEL_KEYWORDS = (
@@ -797,6 +1026,14 @@ NON_H3_MODEL_KEYWORDS = (
     "relayvsr",
     "seedvr",
     "taeh3",
+    "ideogram",
+    "flux2-vae",
+    "flux2_vae",
+    "taomate",
+    "upsampler.safetensors",
+    "adapter.safetensors",
+    "plato_key",
+    "plato-keys",
 )
 
 H3_FILENAME_HINTS = (
@@ -814,6 +1051,8 @@ H3_FILENAME_HINTS = (
     "anyflow",
     "fasth3",
     "omniref",
+    "ideogram",
+    "taomate",
 )
 
 LEGAL_TELA_LORA_SUFFIXES = (
@@ -1521,6 +1760,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         "available_image_vaes": [],
         "available_upscalers": [],
         "available_upscaler_vaes": [],
+        "available_latent_upscalers": [],
         "core_ready": False,
         "ready_for_image": False,
         "ready_for_video": False,
@@ -1572,13 +1812,21 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                     uh = inspect_upscaler_header(p)
                     if not uh["valid"]:
                         continue
+                elif item.get("role") in ("ideogram", "latent_upscaler"):
+                    # Ideogram DiT / TaoMate latent upsampler 非 H3 架构，H3 header 校验会误拒；
+                    # 这些底座由 tela 0.5.24 原生识别，只需 safetensors 头非空即视为已安装。
+                    if _read_safetensors_header(p)[0] is None:
+                        continue
                 elif item["category"] == "diffusion_models":
                     h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
                     if not h["is_tela_compatible"]:
                         continue
                 elif item["category"] == "text_encoders":
-                    th = inspect_text_encoder_header(p)
-                    if not th["valid"]:
+                    if item.get("group") == "ideogram":
+                        # Ideogram 8B 编码器不走 H3 32B 校验，safetensors 头非空即可。
+                        if _read_safetensors_header(p)[0] is None:
+                            continue
+                    elif not inspect_text_encoder_header(p)["valid"]:
                         continue
                 elif is_up_vae:
                     uv = inspect_upscaler_vae_header(p)
@@ -1599,6 +1847,36 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         entry["path"] = str(matched_dir / matched) if matched else ""
         result["catalog"].append(entry)
 
+    # 1b. Penetration scan for latent upscalers: catalog entries already resolve
+    # their known filenames above; this picks up ANY extra latent upscaler the
+    # user dropped into latent_upscale_models/ (incl. nested custom folders) so
+    # the front-end two-stage model dropdown lists every usable local model.
+    latent_kw = ("latent_upscal", "h3_upscaler", "latent_up", "upsampler")
+    seen_latent: set[str] = set()
+    for lat_dir_name in ("latent_upscale_models", "diffusion_models", "upscale_models"):
+        lat_dir = models_dir / lat_dir_name
+        if not lat_dir.is_dir():
+            continue
+        for p in sorted(lat_dir.rglob("*.safetensors")):
+            name_low = p.name.lower()
+            if not any(k in name_low for k in latent_kw):
+                continue
+            if p.stat().st_size < 10 * 1024 * 1024:
+                continue
+            key = p.name.lower()
+            if key in seen_latent:
+                continue
+            hdr, _ = _read_safetensors_header(p)
+            if hdr is None:
+                continue
+            seen_latent.add(key)
+            rel = p.name if p.parent == lat_dir else str(p.relative_to(lat_dir)).replace("\\", "/")
+            result["available_latent_upscalers"].append({
+                "filename": rel,
+                "abs_path": str(p),
+                "size_gb": round(p.stat().st_size / (1024**3), 2),
+            })
+
     # 2. Scan diffusion_models (ONLY MiniMax-H3 family)
     dit_dir = models_dir / "diffusion_models"
     catalog_files: set[str] = set()
@@ -1607,14 +1885,21 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         catalog_files.update(m.get("alt_filenames") or [])
 
     if dit_dir.is_dir():
-        for p in sorted(dit_dir.glob("*.safetensors")):
+        for p in sorted(dit_dir.rglob("*.safetensors")):
             if p.stat().st_size < 10 * 1024 * 1024:
                 continue
-            h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
-            if not h.get("is_h3_family", False):
-                continue
+            rel_dit = p.name if p.parent == dit_dir else str(p.relative_to(dit_dir)).replace("\\", "/")
             name_low = p.name.lower()
-            if "viggle" in name_low or "remake" in name_low:
+            # Ideogram 4.6 / TaoMate latent upsampler 非 H3 架构，放行进 available_dit 供各页选用。
+            is_special = ("ideogram" in name_low) or (p.name in ("upsampler.safetensors", "taomate_refvsr_upsampler.safetensors"))
+            h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
+            if not h.get("is_h3_family", False) and not is_special:
+                continue
+            if "ideogram" in name_low:
+                role = "ideogram"
+            elif p.name in ("upsampler.safetensors", "taomate_refvsr_upsampler.safetensors"):
+                role = "latent_upscaler"
+            elif "viggle" in name_low or "remake" in name_low:
                 role = "remake_edit" if "edit" in name_low else "remake_swap"
             elif "ref2va" in name_low or "singularity" in name_low:
                 role = "ref2va"
@@ -1629,7 +1914,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 h["is_tela_compatible"] = False
                 h["reason"] = "混合 runtime 量化底模：comfy_quant 布局与 Tela 不兼容，加载会直接退出"
             rec = {
-                "filename": p.name,
+                "filename": rel_dit,
                 "size_gb": round(p.stat().st_size / (1024**3), 2),
                 "role": role,
                 "precision": h["precision"],
@@ -1720,7 +2005,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         "lora_pika_fl2va_6step": "文生 6 步加速",
         "lora_codecopsd": "参考 Token 提速",
         "adapter_pih3_4step_dwd": "4 步免视频 VAE 解码",
-        "lora_anyflow2_ref2va_4step": "换人 4 步加速",
+        "lora_anyflow2_ref2va_4step": "人物替换 4 步加速",
         "lora_anyflow2_t2va_4step": "文生 4 步加速",
     }
     lora_meta_by_name: dict[str, dict[str, Any]] = {}
@@ -1732,9 +2017,9 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 lora_meta_by_name[str(name).lower()] = item
     lora_dir = models_dir / "loras"
     if lora_dir.is_dir():
-        lora_paths = list(sorted(lora_dir.glob("*.safetensors")))
-        for sub_adapter in sorted(lora_dir.glob("*pi_h3*/*.safetensors")):
-            lora_paths.append(sub_adapter)
+        # Penetration: rglob covers custom subfolders (pi_h3 adapter, user collections)
+        # so a nested LoRA still lights up its catalog row and is selectable.
+        lora_paths = sorted(lora_dir.rglob("*.safetensors"))
         for p in lora_paths:
             if p.stat().st_size <= 1024 * 1024:
                 continue
@@ -1774,7 +2059,8 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
     # 4. Scan text_encoders/ (discovers official + community uncensored/heretic INT8 ConvRot variants!)
     te_dir = models_dir / "text_encoders"
     if te_dir.is_dir():
-        for p in sorted(te_dir.glob("*.safetensors")):
+        # Penetration: rglob covers custom subfolders under text_encoders/.
+        for p in sorted(te_dir.rglob("*.safetensors")):
             if p.stat().st_size < 100 * 1024 * 1024:
                 continue
             th = inspect_text_encoder_header(p)
@@ -1800,12 +2086,16 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
     # 5. Scan 2D Image VAEs
     vae_dir = models_dir / "vae"
     if vae_dir.is_dir():
+        # Penetration: 2D image VAE may be nested in a custom subfolder.
+        vae_by_name: dict[str, Path] = {}
+        for p in vae_dir.rglob("*.safetensors"):
+            vae_by_name.setdefault(p.name, p)
         for fname, label in (
             ("ostris_h3_image_vae_fp16.safetensors", "Ostris 2D Image VAE (推荐去网格)"),
             ("minimax_h3_image_vae_fp16.safetensors", "官方 MiniMax H3 Image 2D VAE"),
         ):
-            p = vae_dir / fname
-            if p.is_file() and _read_safetensors_header(p)[0] is not None:
+            p = vae_by_name.get(fname)
+            if p and p.is_file() and _read_safetensors_header(p)[0] is not None:
                 result["available_image_vaes"].append({
                     "filename": fname,
                     "label": label,

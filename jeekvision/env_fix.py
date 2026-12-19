@@ -28,7 +28,7 @@ _CANCEL = threading.Event()
 _WORKER: threading.Thread | None = None
 # 活动中的底层句柄：stop() 立即关闭连接 / 杀子进程，不必等下载循环走到检查点。
 ACTIVE: dict[str, Any] = {"resp": None, "proc": None}
-_BIN_DIR: str = ""
+_RUNTIME_DIR: str = ""
 
 # 一条文案 = (中文, English)，一比一并列，便于逐行交叉核对。
 Pair = tuple[str, str]
@@ -107,9 +107,9 @@ def _abort_active_io() -> None:
 
 def _cleanup_partial() -> None:
     """立即删除半截下载文件（ffmpeg/ffprobe 的 .exe.part / .zip.part）。"""
-    if not _BIN_DIR:
+    if not _RUNTIME_DIR:
         return
-    base = Path(_BIN_DIR)
+    base = Path(_RUNTIME_DIR)
     try:
         for pat in ("*.part", "*.part*"):
             for p in base.glob(pat):
@@ -181,18 +181,18 @@ def check_items(*, tela_exe: str, models_dir: str, python_exe: str = "",
                   "fixable": True})
 
     # 就绪时显示可执行文件来源路径，让"未下载却已就绪"可解释：
-    # find_tool 会依次查 引擎目录 / 同级 tela runtime / 系统 PATH，系统里本就装过即判就绪。
+    # find_tool 会依次查 runtime 依赖目录 / 引擎目录 / 系统 PATH，系统里本就装过即判就绪。
     ff_path = find_tool("ffmpeg") if find_tool else ""
     fp_path = find_tool("ffprobe") if find_tool else ""
     items.append({"key": "ffmpeg", "name": L("FFmpeg 音视频封装", "FFmpeg audio/video muxing"),
                   "ok": ffmpeg_ok,
                   "detail": (f"已就绪：{ff_path or 'PATH'}", f"Ready: {ff_path or 'PATH'}") if ffmpeg_ok
-                  else L("未在 PATH 或引擎目录找到 ffmpeg.exe", "ffmpeg.exe not found in PATH or engine directory"),
+                  else L("未在 PATH 或 runtime 目录找到 ffmpeg.exe", "ffmpeg.exe not found in PATH or runtime folder"),
                   "fixable": True})
     items.append({"key": "ffprobe", "name": L("FFprobe 视频探测", "FFprobe media inspection"),
                   "ok": ffprobe_ok,
                   "detail": (f"已就绪：{fp_path or 'PATH'}", f"Ready: {fp_path or 'PATH'}") if ffprobe_ok
-                  else L("未在 PATH 或引擎目录找到 ffprobe.exe", "ffprobe.exe not found in PATH or engine directory"),
+                  else L("未在 PATH 或 runtime 目录找到 ffprobe.exe", "ffprobe.exe not found in PATH or runtime folder"),
                   "fixable": True})
 
     # 下载组件（模型下载页用；随环境补齐一起装，不下载模型本身）
@@ -272,12 +272,12 @@ def _pip_install(python_exe: str, pkgs: list[str]) -> bool:
     return False
 
 
-def start_repair(*, tela_exe: str, models_dir: str, python_exe: str, bin_dir: str,
+def start_repair(*, tela_exe: str, models_dir: str, python_exe: str, runtime_dir: str,
                  items: list[dict[str, Any]], download_ffmpeg: Callable[[], bool],
                  refresh_paths: Callable[[], list[Path]]) -> bool:
     """按体检结果补齐缺失项。返回 False 表示已有任务在跑。"""
-    global _BIN_DIR
-    _BIN_DIR = bin_dir
+    global _RUNTIME_DIR
+    _RUNTIME_DIR = runtime_dir
     with _LOCK:
         if _STATE["running"]:
             return False
@@ -330,8 +330,8 @@ def start_repair(*, tela_exe: str, models_dir: str, python_exe: str, bin_dir: st
                 if download_ffmpeg():
                     log(L("✓ FFmpeg 组件已就位", "FFmpeg components ready"))
                 elif not _CANCEL.is_set():
-                    log(L("✗ FFmpeg 自动下载失败，可换网络重试或手动放到引擎目录",
-                          "FFmpeg auto-download failed; retry with another network or place files in the engine folder"), "ERROR")
+                    log(L("✗ FFmpeg 自动下载失败，可换网络重试或手动放到 runtime 目录",
+                          "FFmpeg auto-download failed; retry with another network or place files in the runtime folder"), "ERROR")
                 else:
                     raise KeyboardInterrupt()
 

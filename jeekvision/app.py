@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""吉客视界 v0.1.0 —— 可视化创作工作台与出片后端。"""
+"""吉客视界 v0.1.5 —— 可视化创作工作台与出片后端。"""
 
 from __future__ import annotations
 
@@ -80,23 +80,30 @@ from jeekvision.updater import (
     validate_update_archive,
 )
 
-APP_VERSION = "0.1.0"
-# 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随 0.5.20 新功能上调。
+APP_VERSION = "0.1.5"
+# 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随 0.5.22 新功能上调。
 RECOMMENDED_TELA_VERSION = "0.5.19"
-BEST_TELA_VERSION = "0.5.20"
+BEST_TELA_VERSION = "0.5.22"
 # 引擎约 600MB，默认引导手动下载；gh-proxy 为国内加速镜像。
 TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
 # 官方每个版本同时发布 cu134 / cu128 两个构建，两版功能同版本、只差 CUDA 运行库：
 # cu134 需驱动 R580+（30~50 系推荐），cu128 需 R570+（20 系 / 老驱动回退）。
-# 无后缀 tela-windows-x86_64.zip 是 cu128 的兼容别名，故显式带 -cu134 后缀避免下错版本。
-TELA_LATEST_ZIP = "https://github.com/sfumato-ai/tela/releases/latest/download/tela-windows-x86_64-cu134.zip"
-TELA_CU12_ZIP = "https://github.com/sfumato-ai/tela/releases/latest/download/tela-windows-x86_64-cu128.zip"
+# 下载链接锁定到本程序开发适配的 BEST_TELA_VERSION，而不是 releases/latest：
+# 引擎新版可能改动 CLI/输出格式，自动跟最新版会与本程序的能力探测、HUD 解析失配；
+# 固定版本保证「下载即所测」，要升级引擎须先升级本程序。无后缀 zip 是 cu128 兼容别名，
+# 故显式带 -cu134 / -cu128 后缀避免下错。
+TELA_VERSION_TAG = f"v{BEST_TELA_VERSION}"
+TELA_LATEST_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu134.zip"
+TELA_CU12_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu128.zip"
 TELA_PROXY_ZIP = "https://gh-proxy.com/" + TELA_LATEST_ZIP
-# 20 系 (sm_75) 走社区兼容引擎 wawo-123/tela-rtx20xx-sm75（基于官方 tela v0.4.27）。
-TELA_SM75_ZIP = ("https://github.com/wawo-123/tela-rtx20xx-sm75/releases/latest/download/"
-                 "tela-v0.4.27-rtx20xx-sm75-win64-cuda12.8.zip")
+# 20 系 (sm_75) 走社区编译引擎 xiantuhenlan/Xiantu-Tela-RTX20（基于官方 tela v0.5.25，cu134）。
+# 官方预编译包未编入 sm_75 内核，20 系只能用该社区构建；锁定到标签版本，避免 latest 漂移。
+TELA_SM75_ZIP = (
+    "https://github.com/xiantuhenlan/Xiantu-Tela-RTX20/releases/download/v0.5.25/"
+    "tela-v0.5.25-rtx20xx-sm75-win64-cu134.zip"
+)
 TELA_SM75_PROXY_ZIP = "https://gh-proxy.com/" + TELA_SM75_ZIP
-TELA_SM75_REPO = "https://github.com/wawo-123/tela-rtx20xx-sm75"
+TELA_SM75_REPO = "https://github.com/xiantuhenlan/Xiantu-Tela-RTX20"
 # 国内 GitHub 加速镜像前缀（2026 实测可用）。下载前并行测速选最快，慢源自动切换。
 GH_PROXY_PREFIXES = (
     "https://ghfast.top/",
@@ -120,6 +127,9 @@ def _env_path(name: str, default: Path) -> Path:
 
 DEFAULT_BIN_DIR = ROOT_DIR / "engines" / "bin"
 DEFAULT_MODELS_DIR = ROOT_DIR / "models"
+# 依赖程序（ffmpeg/ffprobe、未来 Python 绿色版、换壳运行库等）统一放 runtime/，
+# 与引擎目录 engines/ 解耦：换引擎只替换 engines/，不会丢依赖。
+RUNTIME_DIR = ROOT_DIR / "runtime"
 BIN_DIR = _env_path("JEEK_TELA_BIN", DEFAULT_BIN_DIR)
 DEFAULT_MODEL_DIR = _env_path("JEEK_TELA_MODELS", DEFAULT_MODELS_DIR)
 TELA_EXE = BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
@@ -194,8 +204,8 @@ def discover_local_tela_exes() -> list[dict[str, Any]]:
             out.append({"path": str(exe), "version": ver, "in_project": str(exe).lower().startswith(str(ROOT_DIR).lower())})
     return out[:12]
 
-# JeekVision: make sibling runtime tools (ffmpeg) and CUDA runtime DLLs visible
-# to the engine subprocess and to the environment self-check.
+# runtime/ 放 ffmpeg 等依赖的 exe + DLL（与 exe 同目录天然解析）；engines/bin 放引擎。
+# 两者都注入 PATH：runtime 优先，bin 仅兜底兼容未迁移的老安装。
 def _prepend_path(*dirs: Path) -> None:
     parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     seen = {p.rstrip("\\/").lower() for p in parts}
@@ -212,10 +222,7 @@ if os.name == "nt":
     for _sys_root in (Path(r"D:\SoftWare\Python313"), Path(r"C:\Python313")):
         for _cub in _sys_root.glob("Lib/site-packages/nvidia/*/bin"):
             _prepend_path(_cub)
-_prepend_path(
-    WORKSPACE_DIR / "tela" / "runtime" / "ffmpeg",
-    BIN_DIR,
-)
+_prepend_path(BIN_DIR)  # runtime 目录的 PATH 注入移到下方目录创建之后（首次安装时目录尚不存在）
 # pip 镜像兜底列表（对应 env_fix.PIP_MIRRORS）：国内多源轮询，最后回官方 PyPI。
 PIP_MIRRORS: tuple[tuple[str, list[str]], ...] = (
     ("清华镜像", ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple"]),
@@ -232,6 +239,8 @@ WORKFLOWS_DIR = ROOT_DIR / "workflows"
 WORKFLOW_EXT = ".jv"
 
 BIN_DIR.mkdir(parents=True, exist_ok=True)
+RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+_prepend_path(RUNTIME_DIR)  # 目录建好后再注入 PATH，确保首次安装也生效
 for sub in ("images", "videos", "upscales", "uploads"):
     (OUTPUT_DIR / sub).mkdir(parents=True, exist_ok=True)
 for sub in ("thumbs", "prepared"):
@@ -641,7 +650,7 @@ def refresh_windows_path() -> None:
             except OSError:
                 pass
         if parts:
-            os.environ["PATH"] = str(BIN_DIR) + os.pathsep + os.pathsep.join(parts)
+            os.environ["PATH"] = str(RUNTIME_DIR) + os.pathsep + str(BIN_DIR) + os.pathsep + os.pathsep.join(parts)
     except Exception:
         pass
 
@@ -660,18 +669,45 @@ def set_persistent_env_models(models_dir: str) -> None:
 
 def find_tool(name: str) -> str:
     exe_name = f"{name}.exe" if os.name == "nt" else name
-    local_bin = BIN_DIR / exe_name
-    if local_bin.is_file():
-        return str(local_bin)
-    # JeekVision: ffmpeg/ffprobe ship with the sibling tela runtime, not the engine bin.
-    shared_ffmpeg = WORKSPACE_DIR / "tela" / "runtime" / "ffmpeg" / exe_name
-    if shared_ffmpeg.is_file():
-        return str(shared_ffmpeg)
+    # 先查统一依赖目录 runtime/（新下载落点），再查引擎目录 engines/bin（兼容旧安装），
+    # 都不在才回退系统 PATH。换引擎删掉 engines/ 后依赖仍可用。
+    for base in (RUNTIME_DIR, BIN_DIR):
+        local_bin = base / exe_name
+        if local_bin.is_file():
+            return str(local_bin)
     found = shutil.which(name)
     if found:
         return found
     refresh_windows_path()
     return shutil.which(name) or ""
+
+
+def migrate_legacy_tools_to_runtime() -> dict[str, list[str]]:
+    """把旧版留在 engines/bin 的 ffmpeg 依赖整套迁到 runtime/，让存量用户换引擎不丢依赖。
+
+    迁移清单 = 两个 exe + ffmpeg 运行所需 DLL（libav* / sw*）。DLL 与 exe 同放 runtime/
+    后按 exe 所在目录天然解析，不再依赖 engines/bin 的 PATH。默认"移动"（源删掉），
+    使 engines/bin 恢复官方纯净结构；runtime 已有同名文件时只删源副本，不覆盖。
+    只在启动时调用（文件未被占用），批量移动很快完成。返回实际处理的文件名。
+    """
+    migrated: list[str] = []
+    tools = [f"{stem}.exe" if os.name == "nt" else stem for stem in ("ffmpeg", "ffprobe")]
+    dll_prefixes = ("avcodec-", "avdevice-", "avfilter-", "avformat-", "avutil-", "swresample-", "swscale-")
+    names = tools + [p.name for p in BIN_DIR.glob("*.dll")
+                     if p.name.lower().startswith(dll_prefixes)] if os.name == "nt" else tools
+    for name in names:
+        src, dst = BIN_DIR / name, RUNTIME_DIR / name
+        try:
+            if not src.is_file() or src.resolve() == dst.resolve():
+                continue
+            if not dst.is_file():
+                shutil.move(str(src), str(dst))
+            else:
+                src.unlink()  # runtime 已有，删 bin 副本即可
+            migrated.append(name)
+        except OSError:
+            pass
+    return {"migrated": migrated}
 
 
 REQUIRED_CUDA_DLLS = ("cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll")
@@ -798,6 +834,99 @@ def _parse_compute_cap(raw: str) -> int:
         return 0
 
 
+# ---- 附加目录模型可见性：VAE 智能只读根 ----------------------------------
+# tela 只接受两个模型根：TELA_MODELS（主/可写）+ COMFYUI_MODELS（单个只读）。
+# 主模型/LoRA/文本编码器/DWD/image-VAE 走绝对路径，能覆盖任意多附加目录；
+# 但 video/audio VAE 没有命令行路径参数，只能按固定文件名从模型根里找。
+# 粉丝常把 ComfyUI 模型目录加成附加目录（可能多个），这里把"含 VAE 的附加
+# 目录"聚合成一个可被 COMFYUI_MODELS 接受的单一根，让任意多目录的 VAE 可见。
+MODEL_BRIDGE_DIR = CACHE_DIR / "model_bridge"
+
+
+def _vae_files_in(directory: str | Path) -> list[Path]:
+    """List safetensors files in <directory>/vae/ (the folder tela reads VAEs from)."""
+    try:
+        vdir = Path(directory) / "vae"
+        if not vdir.is_dir():
+            return []
+        return [p for p in vdir.iterdir() if p.is_file() and p.suffix.lower() == ".safetensors"]
+    except OSError:
+        return []
+
+
+def _build_vae_bridge(vae_dirs: list[str]) -> str:
+    """Merge VAE files from several dirs into one root tela can read as COMFYUI_MODELS.
+    Same-volume files use hardlinks (zero extra disk); cross-volume falls back to copy.
+    Returns the bridge root path, or "" if it could not be prepared.
+    """
+    bridge_root = MODEL_BRIDGE_DIR
+    bridge_vae = bridge_root / "vae"
+    try:
+        bridge_vae.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return ""
+    wanted: dict[str, Path] = {}
+    for d in vae_dirs:
+        for src in _vae_files_in(d):
+            wanted.setdefault(src.name.lower(), src)
+    # Drop stale bridge files whose source is gone (VAE replaced/removed).
+    try:
+        for dst in list(bridge_vae.iterdir()):
+            if dst.is_file() and dst.name.lower() not in wanted:
+                dst.unlink()
+    except OSError:
+        pass
+    for name, src in wanted.items():
+        dst = bridge_vae / src.name
+        try:
+            if dst.exists() and dst.stat().st_size == src.stat().st_size:
+                continue  # already bridged (same file/size)
+            if dst.exists():
+                dst.unlink()
+        except OSError:
+            pass
+        try:
+            os.link(src, dst)  # same volume: hardlink, no extra space
+        except OSError:
+            try:
+                shutil.copy2(src, dst)  # cross volume: fall back to copy
+            except OSError:
+                pass
+    return str(bridge_root)
+
+
+def resolve_comfyui_models_root(cfg: dict[str, Any] | None = None) -> str:
+    """Pick a single directory for tela's COMFYUI_MODELS (read-only fallback root).
+
+    VAE files have no CLI path flag, so they must live under a model root. When
+    VAEs are spread over several attached dirs, merge them into a bridge dir.
+    With at most one VAE-bearing dir, point straight at it (zero overhead).
+    Returns "" when no attached dir should be exposed (caller pops the env var).
+    """
+    try:
+        mc = cfg if isinstance(cfg, dict) else load_config()
+    except Exception:
+        mc = {}
+    dirs = [str(p) for p in (mc.get("model_dirs") or [mc.get("models_dir", "")]) if str(p).strip()]
+    if len(dirs) < 2:
+        return ""
+    try:
+        primary = os.path.normcase(os.path.abspath(dirs[0]))
+    except Exception:
+        primary = str(dirs[0]).lower()
+    extras = [
+        p for p in dirs[1:]
+        if Path(p).is_dir() and os.path.normcase(os.path.abspath(p)) != primary
+    ]
+    if not extras:
+        return ""
+    vae_dirs = [d for d in extras if _vae_files_in(d)]
+    if len(vae_dirs) <= 1:
+        return vae_dirs[0] if vae_dirs else extras[0]
+    bridge = _build_vae_bridge(vae_dirs)
+    return bridge or vae_dirs[0]
+
+
 def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict[str, Any] | None, str]:
     if not (TELA_EXE.is_file() and check_cublas_installed()):
         return None, ""
@@ -812,12 +941,13 @@ def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict
             _dirs = [str(models_dir)]
         if _dirs:
             env["TELA_MODELS"] = _dirs[0]
-            _primary = os.path.normcase(os.path.abspath(_dirs[0]))
-            _extra = [p for p in _dirs[1:] if Path(p).is_dir() and os.path.normcase(os.path.abspath(p)) != _primary]
-            if _extra:
-                env["COMFYUI_MODELS"] = _extra[0]
-            else:
-                env.pop("COMFYUI_MODELS", None)
+        # 单一只读回退根：含 VAE 的附加目录优先，多个则聚合成桥接目录，
+        # 覆盖“VAE 分散在任意多附加目录”的场景（VAE 无路径参数，只能靠根找）。
+        _comfy_root = resolve_comfyui_models_root(_mc)
+        if _comfy_root:
+            env["COMFYUI_MODELS"] = _comfy_root
+        else:
+            env.pop("COMFYUI_MODELS", None)
     except Exception:
         if models_dir:
             env["TELA_MODELS"] = models_dir
@@ -1262,6 +1392,7 @@ _STATIC_CAPABILITIES: dict[str, Any] = {
         "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde",
     ],
     "features": {
+        "frame_pins": True,          # --pins 关键帧钉帧（普通参考视频 / Viggle Remake 均可用）
         "swiglu_quant": True,
         "upscaler": True,
         "plato_key": True,
@@ -1282,6 +1413,21 @@ _STATIC_CAPABILITIES: dict[str, Any] = {
         "spark_reblock_reuse": True,
         "prompt_ref": True,
         "ref_match_max": True,
+        # 0.5.21/0.5.22 新增能力（BEST 对齐；老引擎经探测/版本判定后关闭）。
+        "guidance": True,
+        "slg": True,
+        "extend": True,
+        "dub": True,
+        "metadata": True,
+        "from_spec": True,
+        "offline": True,
+        "refiner_residency": True,
+        "preview_neural": True,  # --preview vae/path（神经预览）；linear=色块预览老逻辑
+        "quant_w4a16": True,     # text=w4a16 / vae-video-dec=fp16
+        # 0.5.24 新增能力（BEST 对齐；老引擎经探测/版本判定后关闭）。
+        "spectral": True,          # --spectral off|on|speed 谱追踪粗到细 DCT 扩散
+        "video_codec": True,       # --video-codec libx264|h264_nvenc|auto + --video-preset
+        "latent_upscaler": True,   # --latent-upscaler TaoMate-RefVSR latent 二采
     },
 }
 
@@ -1289,6 +1435,7 @@ _CAP_PROBE_CACHE: dict[str, Any] = {"key": "", "data": None}
 
 # --help 文本里出现这些 flag 即视为引擎支持；键是能力名，值是 help 里的确切 token。
 _CAP_FLAG_TOKENS: dict[str, str] = {
+    "frame_pins": "--pins <csv>",
     "swiglu_quant": "--swiglu-quant",
     "upscaler": "--upscaler",
     "plato_key": "--plato-key",
@@ -1304,6 +1451,19 @@ _CAP_FLAG_TOKENS: dict[str, str] = {
     "spark_reblock_reuse": "--spark-reblock-reuse",
     "prompt_ref": ":prompt keeps a ref",
     "ref_match_max": ":match",
+    "guidance": "--guidance",
+    "slg": "--slg",
+    "extend": "--extend <path>",
+    "dub": "--dub <video>",
+    "metadata": "--metadata embed|sidecar|none",
+    "from_spec": "--from <file",
+    "offline": "--offline",
+    "refiner_residency": "--refiner-residency",
+    "preview_neural": "|linear|vae|path",
+    "quant_w4a16": "w4a16",
+    "spectral": "--spectral [off|on",
+    "video_codec": "--video-codec libx264|h264_nvenc|auto",
+    "latent_upscaler": "--latent-upscaler <name|path|off>",
 }
 
 
@@ -1382,13 +1542,17 @@ def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dic
         data["samplers"] = list(_STATIC_CAPABILITIES["samplers"])
         data["source"] = "static_fallback"
         data["probe_error"] = probe_error
-    # 20 系 (sm_75) 走社区 fork（基于 tela v0.4.27）：0.5.x 才有的能力
-    # 无论探测结果或静态兜底表如何，一律关闭，避免注入引擎不认识的 flag。
-    if engine_profile()["sm75"]:
+    # 20 系 (sm_75) 现在用闲兔社区构建（基于官方 tela v0.5.25，能力全集）。
+    # 探测成功时 features 就是引擎真实能力，无需干预；仅在探测失败走静态兜底
+    # 且仍是 20 系时保守关闭 0.5.x 能力，避免给可能残留的老 fork（0.4.27）注入未知 flag。
+    if engine_profile()["sm75"] and data.get("source") == "static_fallback":
         feats = dict(data.get("features") or {})
         for cap in ("shots_dry_run", "upscaler", "lora_fold", "lora_branch", "lora_ref",
                     "swiglu_quant", "plato_key", "api_key", "spill_dir", "ram_budget",
-                    "preview_scale", "canvas_latent", "ref_window"):
+                    "preview_scale", "canvas_latent", "ref_window",
+                    "guidance", "slg", "extend", "dub", "metadata", "from_spec",
+                    "offline", "refiner_residency", "preview_neural", "quant_w4a16",
+                    "spectral", "video_codec", "latent_upscaler"):
             feats[cap] = False
         data["features"] = feats
     _CAP_PROBE_CACHE["key"] = key
@@ -1405,9 +1569,10 @@ def engine_supports(cap: str) -> bool:
 def engine_profile(gpu_cc: int | None = None) -> dict[str, Any]:
     """Single source of truth for which engine family is active.
 
-    20-series (sm_75, cc 75) runs the community fork wawo-123/tela-rtx20xx-sm75,
-    because the official tela has no sm_75 kernels. Everything else uses official
-    tela. cc<=0 (undetected) is treated as official so nothing is silently gated.
+    20-series (sm_75, cc 75) runs the community build xiantuhenlan/Xiantu-Tela-RTX20,
+    based on official tela 0.5.25, because official prebuilt packages omit sm_75 kernels.
+    Everything else uses official tela. cc<=0 (undetected) is treated as official so
+    nothing is silently gated.
     """
     if gpu_cc is None:
         try:
@@ -1556,9 +1721,12 @@ def _serialize_log_params(obj: Any, _depth: int = 0) -> Any:
     if isinstance(obj, BaseModel):
         obj = obj.model_dump()
     if isinstance(obj, dict):
+        # 提示词强化 / LLM 相关配置（llm_*）与本次生成无关，且会把一长串缓存模型名、
+        # api base、system prompt 等写进每次运行日志造成污染，统一不落入参数快照。
         return {
             str(k): _redact_log_value(k, _serialize_log_params(v, _depth + 1))
             for k, v in obj.items()
+            if not str(k).lower().startswith("llm_")
         }
     if isinstance(obj, (list, tuple, set)):
         return [_serialize_log_params(v, _depth + 1) for v in obj]
@@ -1675,7 +1843,7 @@ def _reference_diagnostics(req: Any) -> dict[str, Any]:
         d = req.model_dump()
     except Exception:
         return {}
-    # 图像生成 / 视频生成 / 换人 三条链路的参考图字段
+    # 图像生成 / 视频生成 / 人物替换 三条链路的参考图字段
     paths: list[str] = []
     for key in ("ref_images", "ref_items", "ref_image", "extra_ref_images"):
         val = d.get(key)
@@ -2335,18 +2503,19 @@ class TaskManager:
         merged_env["TQDM_MININTERVAL"] = "1.0"
         # 模型根目录统一走环境变量：tela 一旦看到 --models，就会禁用 COMFYUI_MODELS
         # 只读回退根目录，导致附加目录里的 video VAE 等资源找不到。
-        # TELA_MODELS = 主目录（可写），COMFYUI_MODELS = 第一个附加目录（只读，tela 只收单个）。
+        # TELA_MODELS = 主目录（可写）；COMFYUI_MODELS = 单一只读回退根，
+        # 由 resolve_comfyui_models_root 挑选含 VAE 的附加目录（多个则桥接聚合），
+        # 让分布在任意多附加目录的 VAE 都能被引擎找到。
         try:
             _mc = load_config()
             _dirs = [str(p) for p in (_mc.get("model_dirs") or [_mc.get("models_dir", "")]) if str(p).strip()]
             if _dirs:
                 merged_env["TELA_MODELS"] = _dirs[0]
-                _primary = os.path.normcase(os.path.abspath(_dirs[0]))
-                _extra = [p for p in _dirs[1:] if Path(p).is_dir() and os.path.normcase(os.path.abspath(p)) != _primary]
-                if _extra:
-                    merged_env["COMFYUI_MODELS"] = _extra[0]
-                else:
-                    merged_env.pop("COMFYUI_MODELS", None)
+            _comfy_root = resolve_comfyui_models_root(_mc)
+            if _comfy_root:
+                merged_env["COMFYUI_MODELS"] = _comfy_root
+            else:
+                merged_env.pop("COMFYUI_MODELS", None)
         except Exception:
             pass
         if env:
@@ -2742,6 +2911,8 @@ def infer_ckpt_precision(ckpt: str) -> str:
 
 def infer_ckpt_role(ckpt: str) -> str:
     low = (ckpt or "").lower()
+    if "ideogram" in low:
+        return "ideogram"  # *0.5.24 Ideogram 4.6 底座：独立路线，不走 H3 采样自检
     if "viggle" in low or "remake" in low:
         return "remake_edit" if "edit" in low else "remake_swap"
     if "image" in low:
@@ -2751,8 +2922,11 @@ def infer_ckpt_role(ckpt: str) -> str:
     return "fl2va"
 
 
+PIN_SKIP_TOKENS = {"none", "off", "-", "x"}
+
+
 def parse_and_validate_pins(raw_pins: str) -> tuple[list[int], str]:
-    """Parses comma/space separated non-negative frame indices for `--pins`."""
+    """Parses `--pins` CSV into frame indices; -1 marks a reference that stays unpinned."""
     cleaned = (raw_pins or "").strip()
     if not cleaned or cleaned.lower() == "off":
         return [], ""
@@ -2760,14 +2934,22 @@ def parse_and_validate_pins(raw_pins: str) -> tuple[list[int], str]:
     vals: list[int] = []
     seen: set[int] = set()
     for p in parts:
+        if p.lower() in PIN_SKIP_TOKENS:
+            vals.append(-1)
+            continue
         if not re.fullmatch(r"\d+", p):
-            return [], f"关键帧号 (--pins) 必须为非负整数列表（例如 12,184），发现无效项：{p}"
+            return [], f"关键帧号 (--pins) 必须为非负整数或 none（例如 none,0,12），发现无效项：{p}"
         n = int(p)
         if n in seen:
             return [], f"关键帧号 (--pins) 包含重复帧号：{n}"
         seen.add(n)
         vals.append(n)
     return vals, ""
+
+
+def pins_list_to_csv(vals: list[int]) -> str:
+    """Round-trips the parsed list back to tela's `--pins` value."""
+    return ",".join("none" if v < 0 else str(v) for v in vals)
 
 
 def infer_lora_family(lora: str) -> str:
@@ -2809,17 +2991,32 @@ def infer_lora_role(lora: str) -> str:
 
 
 def resolve_video_size(aspect: str, mp: str, fallback_size: str = "") -> str:
-    """Resolves official aspect x MP (0.4/0.5/0.7/0.98/1.5/2.0) to exact 32-multiple WxH."""
+    """Resolves official aspect x MP (0.4/0.5/0.7/0.98/1.5/2.0) to exact 32-multiple WxH.
+
+    Custom sizes may arrive either in `fallback_size` (preferred) or embedded directly
+    in `mp` (legacy snapshots stored "960x480" in the mp slot). Both are honored so a
+    custom resolution is never silently replaced by the default 1312x736.
+    """
+    def _as_wh(raw: str) -> str:
+        if not raw or "x" not in raw.lower():
+            return ""
+        try:
+            ws, hs = raw.lower().split("x", 1)
+            w, h = int(float(ws)), int(float(hs))
+            if w > 0 and h > 0:
+                return f"{align32(w)}x{align32(h)}"
+        except (ValueError, TypeError):
+            pass
+        return ""
+
     mp_key = (mp or "").strip().lower().replace("mp", "")
     asp_key = (aspect or "").strip()
     if mp_key in VIDEO_SIZE_MAP and asp_key in VIDEO_SIZE_MAP[mp_key]:
         return VIDEO_SIZE_MAP[mp_key][asp_key]
-    if fallback_size and "x" in fallback_size.lower():
-        try:
-            ws, hs = fallback_size.lower().split("x", 1)
-            return f"{align32(int(ws))}x{align32(int(hs))}"
-        except Exception:
-            pass
+    # Custom WxH: prefer the explicit `size` field, then a WxH value sitting in `mp`.
+    custom = _as_wh(fallback_size) or _as_wh(str(mp or ""))
+    if custom:
+        return custom
     return VIDEO_SIZE_MAP["0.98"]["16:9"]
 
 
@@ -2986,11 +3183,15 @@ def _format_lora_spec(lora_file: str, strength: float, lora_mode: str, is_lowbit
     return f"{lora_file}:{s:g}"
 
 
-def _append_extra_loras(cmd: list[str], req: Any, is_lowbit_ckpt: bool, limit: int = 6) -> None:
+def _append_extra_loras(
+    cmd: list[str], req: Any, is_lowbit_ckpt: bool, cfg: dict[str, Any] | None = None, limit: int = 6
+) -> None:
     """Append stacked LoRAs beyond the built-in primary/secondary slots.
 
     tela's --lora flag is repeatable. Existing `lora`/`lora2` fields stay intact
     for backward compatibility; `loras` carries the full ordered stack.
+    Stacked LoRAs may live in any attached model dir, so resolve each to an
+    absolute path via abs_model_path before building the spec.
     """
     extra = getattr(req, "loras", None) or []
     if not isinstance(extra, list):
@@ -2999,6 +3200,7 @@ def _append_extra_loras(cmd: list[str], req: Any, is_lowbit_ckpt: bool, limit: i
     added = 0
     primary = str(getattr(req, "lora", "") or "").strip().lower()
     secondary = str(getattr(req, "lora2", "") or "").strip().lower()
+    cfg = cfg or {}
     for item in extra[:limit]:
         if not isinstance(item, dict):
             continue
@@ -3006,7 +3208,8 @@ def _append_extra_loras(cmd: list[str], req: Any, is_lowbit_ckpt: bool, limit: i
         low = fname.lower()
         if not fname or low in ("none", "auto", "") or low in (primary, secondary):
             continue
-        spec = _format_lora_spec(fname, float(item.get("strength", 1.0) or 1.0), mode, is_lowbit_ckpt)
+        resolved = abs_model_path(fname, cfg, "loras")
+        spec = _format_lora_spec(resolved, float(item.get("strength", 1.0) or 1.0), mode, is_lowbit_ckpt)
         cmd.extend(["--lora", spec])
         added += 1
     return None
@@ -3066,6 +3269,28 @@ def resolve_chain_upscaler_spec(
         return ""
     resolved = str(matched.get("abs_path") or matched.get("filename") or base).replace("\\", "/")
     return resolved + text[len(base):]
+
+
+def append_preview_flag(cmd: list[str], req: Any) -> list[str]:
+    """注入 --preview 模式（三选一），兼容旧请求只有 preview_enabled 的情况。
+
+    linear = 经典色块预览（0.5.20 老逻辑、零额外下载、最稳）；
+    neural = TAEH3 神经预览（0.5.22 新增，需引擎支持且首次自动下载 9.9MB 解码器）；
+    off = 关闭。引擎不支持神经预览或缺模型时降级为 linear，避免下发无法渲染的模式。
+    """
+    if "--preview" in cmd:
+        return cmd
+    mode = str(getattr(req, "preview_mode", "") or "").strip().lower()
+    if mode not in ("linear", "neural", "off"):
+        # 旧请求体：只有 preview_enabled 布尔值。
+        mode = "linear" if bool(getattr(req, "preview_enabled", True)) else "off"
+    if mode == "off":
+        cmd += ["--preview", "off"]
+    elif mode == "neural" and engine_supports("preview_neural"):
+        cmd += ["--preview", "vae"]
+    else:
+        cmd += ["--preview", "linear" if engine_supports("preview_neural") else "on"]
+    return cmd
 
 
 def append_compat_engine_flags(
@@ -3152,6 +3377,8 @@ def append_compat_engine_flags(
             nm = str(d.get("name", "") or "").strip()
             if not nm or nm.lower() in ("none", "off"):
                 continue
+            # Dial 向量可能放在任意附加目录；裸名先解析成绝对路径，找不到则保留裸名。
+            nm = abs_model_path(nm, cfg or {}, "dials", "loras")
             st = d.get("strength", None)
             hold = bool(d.get("hold", False))
             spec = nm
@@ -3184,7 +3411,9 @@ def append_compat_engine_flags(
             if conflicts is not None:
                 conflicts.append({"field": "controlnet", "severity": "error", "hard": True, "message": blocker})
         else:
-            spec = cn
+            # ControlNet 模型可能在任意附加目录；裸名先解析绝对路径，找不到则保留裸名。
+            cn_path = abs_model_path(cn, cfg or {}, "model_patches", "diffusion_models", "controlnet", "vae")
+            spec = cn_path
             try:
                 cst = float(getattr(req, "controlnet_strength", 1.0) or 1.0)
                 spec += f":{cst:.2f}"
@@ -3195,7 +3424,304 @@ def append_compat_engine_flags(
             except (TypeError, ValueError):
                 pass
             cmd += ["--controlnet", spec, "--control", ctrl]
+
+    # ===== tela 0.5.21/0.5.22 新增能力 =====
+    # 全部遵循「字段存在且合法 + 引擎能力探测通过」才注入，旧请求体/老引擎零影响。
+    # guidance：可组合引导（linear/zero-star/apg/tcfg/norm=...）。
+    guidance = str(getattr(req, "guidance", "") or "").strip()
+    if guidance and guidance.lower() != "off" and engine_supports("guidance"):
+        cmd += ["--guidance", guidance]
+    # slg：skip-layer guidance（blocks[:scale=...][:range=...][:rescale=...]）。
+    slg = str(getattr(req, "slg", "") or "").strip()
+    if slg and slg.lower() != "off" and engine_supports("slg"):
+        cmd += ["--slg", slg]
+    # refiner residency：显存紧张时把文本 refiner 放主机内存（约 1.5GiB RAM）。
+    rr = str(getattr(req, "refiner_residency", "") or "").strip().lower()
+    if rr in ("auto", "host") and engine_supports("refiner_residency"):
+        cmd += ["--refiner-residency", rr]
+    # metadata：输出元数据嵌入方式。
+    md = str(getattr(req, "metadata", "") or "").strip().lower()
+    if md in ("embed", "sidecar", "none") and engine_supports("metadata"):
+        cmd += ["--metadata", md]
+    # offline：禁止引擎联网下载模型 URL。
+    if bool(getattr(req, "offline", False)) and engine_supports("offline"):
+        cmd += ["--offline"]
+
+    # ===== tela 0.5.24 新增能力 =====
+    # video-codec / video-preset：NVENC 硬件编码走 --video-codec h264_nvenc。
+    # 20 系 sm75 老 fork 无此 flag，engine_supports("video_codec") 为 False 时自动跳过。
+    # auto 表示跟随引擎默认（0.5.24 默认 libx264），不显式下发。
+    vc = str(getattr(req, "video_codec", "auto") or "auto").strip().lower()
+    if vc in ("libx264", "h264_nvenc") and engine_supports("video_codec"):
+        cmd += ["--video-codec", vc]
+        vp = str(getattr(req, "video_preset", "") or "").strip()
+        if vp and re.fullmatch(r"[a-z0-9_-]{1,24}", vp):
+            cmd += ["--video-preset", vp]
+
+    # spectral：独占提速（off/on/speed）。与 window 分段/guidance/slg/controlnet/canvas/mask/
+    # extend/dub/facefix/keyframe-until/denoise<1 互斥。这里做后端兜底自检：命中的互斥项记
+    # error conflict 并跳过注入，避免下发引擎必然拒绝的命令；前端另有同样的橙色高亮提示。
+    sp = str(getattr(req, "spectral", "off") or "off").strip().lower()
+    if sp in ("on", "speed") and engine_supports("spectral"):
+        blockers: list[str] = []
+        if str(getattr(req, "window_mode", "auto") or "auto") != "off" and int(getattr(req, "window_frames", 0) or 0) > 0 and getattr(req, "window_frames", 0) != 141:
+            blockers.append("长视频分段（window）")
+        if str(getattr(req, "guidance", "") or "").strip().lower() not in ("", "off"):
+            blockers.append("可组合引导 guidance")
+        if str(getattr(req, "slg", "") or "").strip().lower() not in ("", "off"):
+            blockers.append("跳层引导 slg")
+        if str(getattr(req, "controlnet", "") or "").strip().lower() not in ("", "off", "none"):
+            blockers.append("ControlNet")
+        if str(getattr(req, "canvas", "") or "").strip() or str(getattr(req, "mask", "") or "").strip():
+            blockers.append("画布/遮罩重绘")
+        if str(getattr(req, "extend", "") or "").strip():
+            blockers.append("视频续写 extend")
+        if str(getattr(req, "dub", "") or "").strip():
+            blockers.append("视频配音 dub")
+        if bool(getattr(req, "facefix", False)):
+            blockers.append("面部修复 facefix")
+        if blockers:
+            if conflicts is not None:
+                conflicts.append({
+                    "field": "spectral", "severity": "error", "hard": True,
+                    "message": f"Spectral 提速与以下能力互斥：{'、'.join(blockers)}。请关闭后再开启 Spectral，或改用 TeaCache/liteca 提速。",
+                })
+        else:
+            spec = sp
+            d = getattr(req, "spectral_delta", None)
+            ms = getattr(req, "spectral_min_scale", None)
+            if d is not None and 0 < float(d) <= 1 and ms is not None and 0 < float(ms) <= 1:
+                spec = f"{sp}:{float(d):g}:{float(ms):g}"
+            elif d is not None and 0 < float(d) <= 1:
+                spec = f"{sp}:{float(d):g}"
+            cmd += ["--spectral", spec]
     return cmd
+
+
+# ===== 0.5.24 Latent 两段放大（SelfLift 二采 / TaoMate latent 精修）=====
+# 官方 docs/cli.md 10e：这是生成时 two-stage，不是末端像素超分。
+#   split : --size <一采WxH> --latent-upscaler <model>:<S1>+<S2>:size=<二采WxH>
+#           要求 --steps = S1+S2，且与 --window-frames>0 / denoise<1 / dwd / remake / audio 区间互斥。
+#   refine: --latent-upscaler <taomate>:denoise=<d>:steps=<1|2>（TaoMate RefVSR，配合 --canvas）
+#   upscale: --latent-upscaler <model>:x<scale>（单次 latent 抬升，可走 window）
+_LATENT_UPSCALER_DEFAULT = {
+    "split": "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+    "refine": "upsampler.safetensors",
+    "upscale": "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+}
+# 自动模式下按此顺序探测本机已安装文件（兼容官方 _conv_v1 名与 ComfyUI 社区不带 _conv_v1 的命名）。
+_LATENT_UPSCALER_AUTO_CANDIDATES = {
+    "split": [
+        "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+        "minimax_h3_latent_upscaler_3d_bf16.safetensors",
+        "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+        "minimax_h3_latent_upscaler_3d_fp16.safetensors",
+        "minimax_h3_latent_upscaler_3d_fp16_V2.safetensors",
+        "h3_upscaler_sharpness_2000steps_v0.1_fp32.safetensors",
+        "minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
+        "minimax_h3_latent_upscaler_2d_bf16.safetensors",
+    ],
+    "upscale": [
+        "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+        "minimax_h3_latent_upscaler_3d_bf16.safetensors",
+        "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+        "minimax_h3_latent_upscaler_3d_fp16.safetensors",
+        "minimax_h3_latent_upscaler_3d_fp16_V2.safetensors",
+        "h3_upscaler_sharpness_2000steps_v0.1_fp32.safetensors",
+    ],
+    "refine": ["upsampler.safetensors", "taomate_refvsr_upsampler.safetensors"],
+}
+
+
+def _latent_lift_size(canvas_wh: str, scale: float) -> str:
+    """画布尺寸（=一采）× 倍数 → 32 对齐的二采尺寸。四舍五入用 floor(x+0.5)，避开 Python 银行家舍入。"""
+    try:
+        w, h = [int(x) for x in str(canvas_wh).lower().replace("*", "x").split("x")]
+        s = float(scale)
+        if w <= 0 or h <= 0 or s <= 1:
+            return ""
+        lw = max(64, int(math.floor(w * s / 32 + 0.5)) * 32)
+        lh = max(64, int(math.floor(h * s / 32 + 0.5)) * 32)
+        return f"{lw}x{lh}"
+    except (ValueError, TypeError, IndexError):
+        return ""
+
+
+def resolve_latent_upscale_spec(req: Any, cfg: dict[str, Any], doc: dict[str, Any], conflicts: list[dict[str, Any]], *, canvas_size: str = "") -> tuple[str, str]:
+    """返回 (latent_upscaler spec, 二采最终尺寸 WxH)。
+
+    画布尺寸即一采（--size 不再改写）；二采尺寸优先用前端三联动算好的 latent_lift_size，
+    否则由画布×倍数自动算（32 对齐）。只做解析与冲突自检，不改 cmd。
+    """
+    mode = str(getattr(req, "latent_mode", "") or "").strip().lower()
+    if mode in ("", "off", "none"):
+        return "", ""
+    tela_ver = str(doc.get("tela_version") or "")
+    if not engine_supports("latent_upscaler"):
+        _add_conflict(conflicts, cid="latent_requires_0524", layer="L1", severity="error", hard=True,
+                      message=f"Latent 两段放大（--latent-upscaler）需 tela 0.5.24+，当前引擎 {tela_ver or '未知'} 不支持。")
+        return "", ""
+
+    raw_model = str(getattr(req, "latent_model", "") or "").strip()
+    model = raw_model or _LATENT_UPSCALER_DEFAULT.get(mode, "")
+    if not model:
+        _add_conflict(conflicts, cid="latent_model_empty", layer="L1", severity="error", hard=True,
+                      message="Latent 放大未指定模型，请在模型管理下载 SelfLift / TaoMate 上采样器后重试。")
+        return "", ""
+    # 自动模式（未手选）：按候选顺序探测本机已安装文件，兼容官方 _conv_v1 与社区不带 _conv_v1 的命名；
+    # 全部缺装时保留默认裸名，并记一条硬错误提示去下载（不会白跑一趟生成）。
+    mpath = ""
+    if not raw_model:
+        for cand in _LATENT_UPSCALER_AUTO_CANDIDATES.get(mode, []):
+            probed = abs_model_path(cand, cfg, "latent_upscale_models", "diffusion_models", "upscale_models")
+            if str(probed) != cand and Path(probed).is_file():
+                mpath = probed
+                model = cand
+                break
+        if not mpath:
+            _add_conflict(conflicts, cid="latent_model_missing", layer="L1", severity="error", hard=True,
+                          message=f"本机未检测到 Latent 上采样器模型（已查找 latent_upscale_models/ 下 SelfLift / TaoMate 各命名）。请到「模型管理 → Latent 放大（二采）」下载后重试，或在参数里手选已装模型。")
+    else:
+        # 手选模式：先解析路径；解析不到（仍是裸名且本机无此文件）也记硬错误，避免引擎报找不到模型。
+        mpath = abs_model_path(model, cfg, "latent_upscale_models", "diffusion_models", "upscale_models")
+        if str(mpath) == model and not Path(model).is_file():
+            _add_conflict(conflicts, cid="latent_model_missing", layer="L1", severity="error", hard=True,
+                          message=f"所选 Latent 上采样器「{model}」在本机未找到，请到「模型管理 → Latent 放大（二采）」下载后重试。")
+    spec_base = str(mpath).replace("\\", "/")
+
+    lift_size = str(getattr(req, "latent_lift_size", "") or "").strip().lower().replace("*", "x")
+    try:
+        scale = float(getattr(req, "latent_scale", 2.0) or 2.0)
+    except (TypeError, ValueError):
+        scale = 2.0
+
+    # 画布尺寸即一采；二采尺寸优先前端三联动算好的，否则由画布×倍数自动算（32 对齐）。
+    # 手算兜底只保留两位小数以内的倍数语义，避免 1.45×736 之类出现非 32 对齐。
+    if not lift_size and canvas_size:
+        lift_size = _latent_lift_size(canvas_size, scale)
+    if lift_size:
+        # 前端三联动已保证 32 对齐；这里再做一次强制对齐兜底（API 直调场景）。
+        try:
+            _lw, _lh = [int(x) for x in lift_size.split("x")]
+            if _lw > 0 and _lh > 0:
+                lift_size = f"{max(64, int(math.floor(_lw / 32 + 0.5)) * 32)}x{max(64, int(math.floor(_lh / 32 + 0.5)) * 32)}"
+        except (ValueError, TypeError, IndexError):
+            pass
+
+    if mode == "split":
+        try:
+            s1 = max(1, int(getattr(req, "latent_s1", 6) or 6))
+            s2 = max(1, int(getattr(req, "latent_s2", 2) or 2))
+        except (TypeError, ValueError):
+            s1, s2 = 6, 2
+        mods = [f"{s1}+{s2}"]
+        if lift_size:
+            mods.append(f"size={lift_size}")
+        elif scale > 1:
+            mods.append(f"x{scale:g}")
+        sigma = str(getattr(req, "latent_split_sigma", "") or "").strip()
+        if sigma:
+            mods.append(f"split={sigma}")
+        spec = spec_base + "".join(f":{m}" for m in mods)
+        return spec, lift_size
+
+    if mode == "refine":
+        mods: list[str] = []
+        dn = getattr(req, "latent_denoise", None)
+        if dn is not None:
+            try:
+                mods.append(f"denoise={float(dn):g}")
+            except (TypeError, ValueError):
+                pass
+        try:
+            st = int(getattr(req, "latent_refine_steps", 2) or 2)
+        except (TypeError, ValueError):
+            st = 2
+        if st in (1, 2) and st != 2:
+            mods.append(f"steps={st}")
+        if scale > 1 and abs(scale - 2.0) > 1e-6:
+            mods.append(f"x{scale:g}")
+        elif scale > 1 and not mods:
+            mods.append(f"x{scale:g}")
+        spec = spec_base + ("".join(f":{m}" for m in mods) if mods else ":x2")
+        return spec, ""
+
+    # upscale：单次 latent 抬升（可走 window）
+    spec = spec_base + f":x{scale:g}"
+    return spec, ""
+
+
+def apply_video_latent_two_stage(
+    cmd: list[str],
+    req: Any,
+    cfg: dict[str, Any],
+    doc: dict[str, Any],
+    conflicts: list[dict[str, Any]],
+    *,
+    target_size: str,
+    use_window: bool,
+) -> dict[str, Any]:
+    """把 latent 两段放大落到视频生成命令：改 --size 为一采、注入 --latent-upscaler、处理互斥。
+
+    返回供 effective 展示的信息（mode/spec/low_size/lift_size/split_steps）。
+    """
+    info: dict[str, Any] = {"mode": "off", "spec": "", "first_size": target_size, "lift_size": "", "split_steps": ""}
+    # 画布尺寸即一采：--size 保持 target_size 不改写；二采尺寸由 resolve 按画布×倍数算好写进 spec。
+    spec, lift_size = resolve_latent_upscale_spec(req, cfg, doc, conflicts, canvas_size=target_size)
+    if not spec:
+        return info
+    mode = str(getattr(req, "latent_mode", "") or "").strip().lower()
+
+    # split 模式互斥自检：官方明确 window / denoise<1 / dwd / remake / audio 区间 / stop-resume 不能同用。
+    if mode == "split":
+        blockers: list[str] = []
+        if use_window:
+            blockers.append("长视频分段 window")
+        try:
+            dn = getattr(req, "denoise", None)
+            if dn is not None and float(dn) < 1.0:
+                blockers.append("重绘去噪 denoise<1")
+        except (TypeError, ValueError):
+            pass
+        if str(getattr(req, "dwd_adapter", "") or "").strip().lower() not in ("", "off", "none", "auto_pih3") or bool(getattr(req, "has_dwd", False)):
+            blockers.append("DWD 适配器")
+        if str(getattr(req, "remake", "") or "").strip() or bool(getattr(req, "remake_mode", "")):
+            blockers.append("Viggle 重绘 remake")
+        if re.search(r":\d+(?:\.\d+)?-\d+(?:\.\d+)?$", str(getattr(req, "audio_slice", "") or "").strip()):
+            blockers.append("音频片段锁 audio START-END")
+        if blockers:
+            _add_conflict(conflicts, cid="latent_split_mutex", layer="L1", severity="error", hard=True,
+                          message=f"Latent 二采（split）与以下能力互斥：{'、'.join(blockers)}。请关闭后再开启二采，或改用「精修 / 纯放大」模式。")
+            return info
+        # 官方要求 --steps = S1+S2。若用户填了总步数且不等于 S1+S2，记硬错误避免引擎 phase 报错。
+        try:
+            s1 = max(1, int(getattr(req, "latent_s1", 6) or 6))
+            s2 = max(1, int(getattr(req, "latent_s2", 2) or 2))
+        except (TypeError, ValueError):
+            s1, s2 = 6, 2
+        info["split_steps"] = f"{s1}+{s2}"
+        req_steps = int(getattr(req, "steps", 0) or 0)
+        if req_steps and req_steps != s1 + s2:
+            _add_conflict(conflicts, cid="latent_steps_mismatch", layer="L1", severity="error", hard=True,
+                          message=f"Latent 二采要求总步数 = 一采步数 + 二采步数 = {s1}+{s2}={s1+s2}，当前总步数为 {req_steps}。请把采样步数设为 {s1+s2}，或调整 S1/S2。",
+                          fix_label=f"设为 {s1+s2} 步", fix_patch={"steps": s1 + s2})
+        # 画布 --size 即一采，不再改写；二采尺寸由 resolve(spec) 按画布×倍数算好。
+        info["lift_size"] = lift_size
+    else:
+        # refine/upscale：保持画布 --size，仅追加 latent-upscaler；倍率按画布展示预期二采尺寸。
+        if not lift_size:
+            try:
+                _w, _h = [int(x) for x in target_size.lower().replace("*", "x").split("x")]
+                _s = float(getattr(req, "latent_scale", 2.0) or 2.0)
+                lift_size = _latent_lift_size(target_size, _s)
+            except (ValueError, TypeError, IndexError):
+                lift_size = ""
+        info["lift_size"] = lift_size
+
+    cmd += ["--latent-upscaler", spec]
+    info["mode"] = mode
+    info["spec"] = spec
+    return info
 
 
 def select_quant_and_lora_flags(
@@ -3271,7 +3797,12 @@ def select_quant_and_lora_flags(
         flags += ["--quant", "vae-video-enc=int8"]
 
     vdq = (vae_dec_quant or "auto").strip().lower()
-    if vdq == "int8:bf16":
+    # vae-video-dec=fp16 是 tela 0.5.22 新增的原生 FP16 视频 VAE 解码器，
+    # 画质更好但更吃显存；仅引擎支持时下发，否则回退 int8:bf16。
+    fp16_dec_ok = engine_supports("quant_w4a16") or tela_version_at_least(get_tela_version(), (0, 5, 22))
+    if vdq == "fp16" and fp16_dec_ok:
+        flags += ["--quant", "vae-video-dec=fp16"]
+    elif vdq == "int8:bf16":
         flags += ["--quant", "vae-video-dec=int8:bf16"]
     elif vdq == "int4" and 0 < gpu_cc < 90:
         flags += ["--quant", "vae-video-dec=int4"]
@@ -3331,18 +3862,24 @@ def select_quant_and_lora_flags(
             if spark_topk is not None and 0.0 < float(spark_topk) <= 1.0:
                 flags += ["--spark-topk", f"{float(spark_topk):g}"]
 
-    # 5. Step cache (TeaCache / Taylor / Reuse)
+    # 5. Step cache (TeaCache / Taylor / Reuse / LiteCa · 0.5.24)
+    # liteca=模型无关的≥10步确定性ODE提速(1.7~1.8×)，零旋钮；reuse+taylor 为 0.5.24 新增组合档。
     sc = (step_cache or "off").strip().lower()
-    if is_video and not is_remake and sc in ("tea", "taylor", "reuse", "reuse+tea"):
+    if is_video and not is_remake and sc in ("tea", "taylor", "reuse", "reuse+tea", "reuse+taylor", "liteca"):
         flags += ["--step-cache", sc]
-        if step_cache_thresh is not None and float(step_cache_thresh) > 0:
+        # liteca 无可调阈值（引擎零旋钮），不下发 --step-cache-thresh。
+        if sc != "liteca" and step_cache_thresh is not None and float(step_cache_thresh) > 0:
             flags += ["--step-cache-thresh", f"{float(step_cache_thresh):g}"]
 
     # 6. LoRAs & optional pi-H3 DWD adapter
     # DWD 是 4 步免解码直出、自带 DiT adapter，引擎级不与其它 LoRA 共存（会 overlay 冲突/崩坏）。
-    # 用户同时选了 DWD + LoRA 时，生成前自检已提示"继续将只使用 DWD"，这里在命令层真正落实：
-    # 保留一条 --lora none 覆盖任何隐式/默认 LoRA，绝不追加用户选的主/副 LoRA。
-    has_dwd = (not is_remake) and bool(dwd_adapter and dwd_adapter.strip().lower() not in ("", "none"))
+    # 🔴 优先级（用户约定）：自定义 Sigmas(knots) > 手动步数 > DWD > 自动步数。
+    #   · 填了自定义 Sigmas：本次忽略 DWD 与步数框，但加速 LoRA 正常生效 → 引擎级只需 --knots + --lora。
+    #   · 因此 sigma_active 时把 has_dwd 视为 False，既不下发 --dwd-adapter，也不再屏蔽 LoRA。
+    # 无 sigma 时维持原逻辑：DWD 与 LoRA 互斥，保留 --lora none 覆盖任何隐式/默认 LoRA。
+    valid_knots = validate_knots_csv(knots)
+    sigma_active = bool(valid_knots)
+    has_dwd = (not is_remake) and bool(dwd_adapter and dwd_adapter.strip().lower() not in ("", "none")) and not sigma_active
     flags += ["--lora", "none"]
     lora_low = "none" if is_remake else (lora_file or "none").strip().lower()
     lora_fam = "none" if is_remake else infer_lora_family(lora_file)
@@ -3704,7 +4241,7 @@ def evaluate_vram_and_window(
     # 块流式底噪：低比特底座在 Spark 稀疏注意力下激活近似恒定（官方实测 0.966MP×8s
     # 峰值仅 2.69~2.82GiB），不能沿用 bf16 的 0.42*MP*秒 上界系数，否则 0.97MP 会被
     # 误判超预算。按精度分支取系数：INT4/NVFP4 → 实测档（低）；INT8 → 中间档；
-    # bf16 → 保留原保守上界。换人多参考仍叠加 ref_m，维持保守。
+    # bf16 → 保留原保守上界。人物替换多参考仍叠加 ref_m，维持保守。
     _stream_coef = {"int4": 0.12, "nvfp4": 0.12, "int8": 0.22, "bf16": 0.42}.get(eff_prec, 0.42)
     _stream_dense = bool(spark_off or (spark_warmup is not None and spark_warmup >= 0.1 and mp_val * max(1.0, dur) >= 5.0))
     if _stream_dense:  # Spark 关闭 / warmup 走稠密段 → 退回保守上界
@@ -3994,7 +4531,6 @@ def _validate_l0_l2_l3_common(
     ckpt_role = infer_ckpt_role(effective_ckpt)
     lora_fam = infer_lora_family(effective_lora)
     lora_role = infer_lora_role(effective_lora)
-    has_dwd = bool(dwd_adapter and dwd_adapter.strip().lower() not in ("", "none"))
     is_lowbit = ckpt_prec in ("nvfp4", "int4")
     is_remake = task_kind == "swap" and swap_engine in ("viggle_swap", "viggle_edit")
 
@@ -4017,6 +4553,13 @@ def _validate_l0_l2_l3_common(
                 fix_patch={"knots": ""},
             )
 
+    # 🔴 采样优先级（用户约定）：自定义 Sigmas > 手动步数 > DWD > 自动步数。
+    # sigma 生效时 DWD 被忽略、加速 LoRA 保留生效，因此自检里 DWD 专属的采样/互斥规则要按
+    # effective_dwd(=False) 处理；原始 has_dwd 仅用于"三方同开"的蓝色说明。
+    sigma_active = bool(valid_knots)
+    has_dwd_requested = bool(dwd_adapter and dwd_adapter.strip().lower() not in ("", "none"))
+    has_dwd = has_dwd_requested and not sigma_active
+
     # L0: GPU architecture & hardware quant gates
     # 20 系 (sm_75) 用社区兼容引擎；官方引擎才对低架构硬拦截。
     if gpu_cc > 0 and gpu_cc < 86 and not sm75_active(gpu_cc):
@@ -4026,7 +4569,7 @@ def _validate_l0_l2_l3_common(
             layer="L0",
             severity="error",
             hard=True,
-            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。切换 wawo-123/tela-rtx20xx-sm75 兼容引擎可支持 20 系。",
+            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。切换 xiantuhenlan/Xiantu-Tela-RTX20 兼容引擎可支持 20 系。",
         )
     dq = (dit_quant or "auto").strip().lower()
     if (ckpt_prec == "nvfp4" or dq in ("nvfp4", "nvfp4a8")) and 0 < gpu_cc < 120:
@@ -4121,7 +4664,7 @@ def _validate_l0_l2_l3_common(
             severity="error",
             hard=True,
             message=f"Viggle Remake 模式 (`--remake` / `--pins`) 需 tela v0.4.19+（当前为 tela {tela_version}），请升级至 tela v0.4.21。",
-            fix_label="切回 Ref2VA 换人",
+            fix_label="切回 Ref2VA 人物替换",
             fix_patch={"swap_engine": "ref2va", "checkpoint": "auto"},
         )
 
@@ -4133,7 +4676,7 @@ def _validate_l0_l2_l3_common(
             layer="L1",
             severity="error",
             hard=True,
-            message=f"主模型 `{effective_ckpt}` 属于 Viggle Remake 专用底座，请在「视频换人」页的 Viggle Remake 模式中使用。",
+            message=f"主模型 `{effective_ckpt}` 属于 Viggle Remake 专用底座，请在「视频人物替换」页的 Viggle Remake 模式中使用。",
             fix_label="切回自动底座",
             fix_patch={"checkpoint": "auto"},
         )
@@ -4144,7 +4687,7 @@ def _validate_l0_l2_l3_common(
             layer="L1",
             severity="error",
             hard=True,
-            message=f"主模型 `{effective_ckpt}` 是纯静态生图底座 (H3-Image)，无音频/视频流，在视频/换人模式下会直接崩溃。",
+            message=f"主模型 `{effective_ckpt}` 是纯静态生图底座 (H3-Image)，无音频/视频流，在视频/人物替换模式下会直接崩溃。",
             fix_label="切回自动视频底座",
             fix_patch={"checkpoint": "auto"},
         )
@@ -4189,7 +4732,7 @@ def _validate_l0_l2_l3_common(
                 layer="L1",
                 severity="warn",
                 hard=False,
-                message="当前处于「Viggle 换人」模式，但底座选择了 `viggle_remake_edit`（视频编辑专用），建议切至「Viggle 视频编辑」或换回 swap 底座。",
+                message="当前处于「Viggle 人物替换」模式，但底座选择了 `viggle_remake_edit`（视频编辑专用），建议切至「Viggle 视频编辑」或换回 swap 底座。",
                 fix_label="切至 Viggle 视频编辑",
                 fix_patch={"swap_engine": "viggle_edit"},
             )
@@ -4200,8 +4743,8 @@ def _validate_l0_l2_l3_common(
                 layer="L1",
                 severity="warn",
                 hard=False,
-                message="当前处于「Viggle 视频编辑」模式，但底座选择了 `viggle_remake_swap`（换人专用），建议切至「Viggle 换人」或换回 edit 底座。",
-                fix_label="切至 Viggle 换人",
+                message="当前处于「Viggle 视频编辑」模式，但底座选择了 `viggle_remake_swap`（人物替换专用），建议切至「Viggle 人物替换」或换回 edit 底座。",
+                fix_label="切至 Viggle 人物替换",
                 fix_patch={"swap_engine": "viggle_swap"},
             )
     elif task_kind == "swap" and not is_remake and ckpt_role in ("remake_swap", "remake_edit"):
@@ -4224,7 +4767,7 @@ def _validate_l0_l2_l3_common(
             layer="L1",
             severity="warn",
             hard=False,
-            message="视频换人应使用 Ref2VA / Singularity 底座，当前所选为 FL2VA 底座。",
+            message="视频人物替换应使用 Ref2VA / Singularity 底座，当前所选为 FL2VA 底座。",
             fix_label="自动匹配 Ref2VA 底座",
             fix_patch={"checkpoint": "auto"},
         )
@@ -4278,6 +4821,21 @@ def _validate_l0_l2_l3_common(
             fix_patch={"lora_mode": "branch"},
         )
 
+    # 🔴 三方同开（加速 LoRA + DWD + 自定义 Sigmas）蓝色说明：sigma 最高优先，
+    # 本次忽略 DWD，加速 LoRA 与自定义 Sigmas 仍生效，任务可正常生成。仅提示、不阻断。
+    if has_dwd_requested and sigma_active and has_any_lora and not is_remake:
+        _add_conflict(
+            conflicts,
+            cid="sigma_overrides_dwd_lora",
+            layer="L2",
+            severity="info",
+            hard=False,
+            message=(
+                f"已同时开启加速 LoRA + DWD + 自定义 Sigmas（{knot_steps} 步）。"
+                "自定义 Sigmas 优先级最高：本次将忽略 DWD，仍使用加速 LoRA 与自定义 Sigmas 生成，可正常运行。"
+            ),
+        )
+
     if has_dwd:
         if is_lowbit or ckpt_role != "fl2va":
             scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
@@ -4315,7 +4873,7 @@ def _validate_l0_l2_l3_common(
                 conflicts,
                 cid="dwd_sampling_mismatch",
                 layer="L3",
-                severity="error",
+                severity="warn",
                 hard=False,
                 message="pi-H3 DWD 需配合 `piflow` 采样器 + `4 步` + `CFG=1.0`（且留空手动 Sigmas）。",
                 fix_label="套用 pi-H3 4步标准采样",
@@ -4367,12 +4925,14 @@ def _validate_l0_l2_l3_common(
 
     if task_kind in ("video", "swap") and not has_dwd and not is_remake:
         if lora_fam == "pika":
-            if (valid_knots and knot_steps != 6) or (samp_low in ("euler", "piflow")) or (steps > 0 and steps != 6):
+            # 🔴 手动步数>0 或自定义 Sigmas 优先，不因"偏离官方6步"报错；仅自动模式采样器错配才提示。
+            manual_override = sigma_active or (steps > 0)
+            if not manual_override and (samp_low in ("euler", "piflow")):
                 _add_conflict(
                     conflicts,
                     cid="pika_sampling_conflict",
                     layer="L3",
-                    severity="error",
+                    severity="warn",
                     hard=False,
                     message=f"Pika Flex 6 步蒸馏 LoRA 与当前采样参数冲突（采样器={samp_low or 'auto'}，Sigmas={knot_steps or steps}步），会严重拖慢且过采样发糊。",
                     fix_label="一键对齐 Pika 6步配置",
@@ -4394,9 +4954,9 @@ def _validate_l0_l2_l3_common(
                     conflicts,
                     cid="distill_cfg_gt_1",
                     layer="L3",
-                    severity="error",
+                    severity="warn",
                     hard=False,
-                    message="Pika 6 步蒸馏 LoRA 在 CFG=1.0 下训练，拉高 CFG 会导致画面过曝/畸变且耗时翻倍。",
+                    message="Pika 6 步蒸馏 LoRA 在 CFG=1.0 下训练，拉高 CFG 可能导致画面过曝/畸变且耗时翻倍（你可自行决定是否继续）。",
                     fix_label="CFG 归 1.0",
                     fix_patch={"cfg": 1.0},
                     expert_override=expert_override,
@@ -4413,12 +4973,14 @@ def _validate_l0_l2_l3_common(
                     fix_patch={"step_cache": "off"},
                 )
         elif lora_fam == "lightx2v":
-            if valid_knots or samp_low in ("lcm", "piflow") or (steps > 0 and steps != 8):
+            # 🔴 手动步数>0 或自定义 Sigmas 优先，不报"残留 Sigmas 吞掉 Shift"错误。
+            manual_override = sigma_active or (steps > 0)
+            if not manual_override and samp_low in ("lcm", "piflow"):
                 _add_conflict(
                     conflicts,
                     cid="lightx2v_sampling_conflict",
                     layer="L3",
-                    severity="error",
+                    severity="warn",
                     hard=False,
                     message="LightX2V 8 步 LoRA 需配合 `euler + 8 步 + Shift 6/3`（残留手动 Sigmas 会吞掉 Shift 并错配步数）。",
                     fix_label="一键对齐 LightX2V 8步",
@@ -4440,9 +5002,9 @@ def _validate_l0_l2_l3_common(
                     conflicts,
                     cid="distill_cfg_gt_1",
                     layer="L3",
-                    severity="error",
+                    severity="warn",
                     hard=False,
-                    message="LightX2V 8 步蒸馏 LoRA 要求 CFG=1.0，拉高 CFG 会画质崩坏且耗时翻倍。",
+                    message="LightX2V 8 步蒸馏 LoRA 建议在 CFG=1.0 下运行，拉高 CFG 可能导致画质下降且耗时翻倍（你可自行决定是否继续）。",
                     fix_label="CFG 归 1.0",
                     fix_patch={"cfg": 1.0},
                     expert_override=expert_override,
@@ -4464,21 +5026,27 @@ def _validate_l0_l2_l3_common(
                     conflicts,
                     cid="native_wrong_sampler",
                     layer="L3",
-                    severity="error",
+                    severity="warn",
                     hard=False,
                     message=f"未挂载蒸馏 LoRA / DWD 适配器，不能使用 `{samp_low}` 采样器，请切回 `euler`。",
                     fix_label="切回 euler 采样器",
                     fix_patch={"sampler": "euler"},
                     expert_override=expert_override,
                 )
-            if (valid_knots and knot_steps <= 8) or (not valid_knots and 0 < steps < 10):
+            # 🔴 未选 LoRA（auto / none）且步数<10 或填了任意自定义 Sigmas：黄色警告，不阻断生成。
+            # 用户明确要求保留其手动输入，仅在自检里提醒"原生少步可能不收敛"，并给一键修复按钮。
+            if sigma_active or (0 < steps < 10):
                 _add_conflict(
                     conflicts,
                     cid="native_too_few_steps",
                     layer="L3",
-                    severity="error",
+                    severity="warn",
                     hard=False,
-                    message=f"无加速 LoRA 原生去噪仅跑 {knot_steps or steps} 步（疑似残留 6 步 Pika 曲线）无法收敛，建议用 CZX 15步或原生 25步。",
+                    message=(
+                        f"未使用加速 LoRA 的原生去噪当前设为 {knot_steps or steps} 步"
+                        + ("（自定义 Sigmas）" if sigma_active else "")
+                        + "：步数偏少可能无法充分收敛、画面细节不足。这不会阻断生成；如需稳妥质量可一键切为原生 25步 + TeaCache。"
+                    ),
                     fix_label="切为原生 25步 + TeaCache",
                     fix_patch={"sampler": "euler", "knots": "", "steps": 25, "step_cache": "tea", "cfg": 1.0},
                     expert_override=expert_override,
@@ -4491,7 +5059,7 @@ def _validate_l0_l2_l3_common(
             layer="L3",
             severity="info",
             hard=False,
-            message=f"已填写手动 Sigmas（{knot_steps} 步），其优先级高于步数框（{steps} 步），执行时以 Sigmas 为准。",
+            message=f"已填写自定义 Sigmas（{knot_steps} 步）：优先级最高，本次以 Sigmas 为准；步数框保留的 {steps} 步已忽略（数值为你保留，未改动）。",
         )
 
     return conflicts, valid_knots
@@ -4535,7 +5103,10 @@ def compile_video_plan(
     is_pure_t2v = submode == "standard" and not img_refs and not items
     prefer_role = "fl2va" if (submode == "fl2va" or is_pure_t2v) else "ref2va"
     resolved_dwd = resolve_dwd_adapter(models_dir, req.dwd_adapter, gpu_cc=gpu_cc)
-    has_dwd = bool(resolved_dwd)
+    # 🔴 自定义 Sigmas 优先级最高：填了 sigma 就忽略 DWD（含底座精度偏好与分段编排），
+    # 与 select_quant_and_lora_flags / _validate 里的 sigma_active 口径保持一致。
+    _sigma_active_compile = bool(validate_knots_csv(req.knots))
+    has_dwd = bool(resolved_dwd) and not _sigma_active_compile
     prefer_prec = "int8" if has_dwd else ""
 
     effective_ckpt, effective_lora = resolve_auto_checkpoint_and_lora(
@@ -4573,7 +5144,94 @@ def compile_video_plan(
         expert_override=bool(req.expert_override),
     )
 
-    if req.dwd_adapter and req.dwd_adapter.strip().lower() == "auto_pih3" and not resolved_dwd:
+    # ── 关键帧钉帧（--pins）：普通参考视频也可把 --ref 图片锚定到指定输出帧 ──
+    # tela 官方语义：一项对应一张 --ref 图，none 表示该图不钉；帧号 0-based，不与首尾帧撞号。
+    pins_list: list[int] = []
+    pins_csv = ""
+    if (req.pins or "").strip():
+        if submode == "shots":
+            _add_conflict(
+                conflicts,
+                cid="pins_unsupported_in_shots",
+                layer="L3",
+                severity="error",
+                hard=True,
+                message="关键帧钉帧不支持多分镜（tela 的 --shots 逐镜字段没有 pins）。请切回单段生成后再钉帧。",
+                fix_label="清空关键帧钉帧",
+                fix_patch={"pins": ""},
+            )
+        else:
+            pins_list, pins_err = parse_and_validate_pins(req.pins)
+            if pins_err:
+                _add_conflict(
+                    conflicts,
+                    cid="invalid_pins",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=pins_err,
+                    fix_label="清空关键帧钉帧",
+                    fix_patch={"pins": ""},
+                )
+            elif vid_refs or aud_refs:
+                _add_conflict(
+                    conflicts,
+                    cid="pins_image_refs_only",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message="关键帧钉帧只支持纯图像参考：请先移除参考视频/音频，或清空关键帧钉帧。",
+                    fix_label="清空关键帧钉帧",
+                    fix_patch={"pins": ""},
+                )
+            elif len(pins_list) != len(img_refs):
+                _add_conflict(
+                    conflicts,
+                    cid="pins_count_mismatch",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=f"关键帧钉帧共 {len(pins_list)} 项，但当前参考图共 {len(img_refs)} 张；每项须对应一张参考图（none 表示不钉）。",
+                    fix_label="清空关键帧钉帧",
+                    fix_patch={"pins": ""},
+                )
+            elif any(x >= frames for x in pins_list if x >= 0):
+                _add_conflict(
+                    conflicts,
+                    cid="pins_out_of_range",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=f"钉帧号 {max((x for x in pins_list if x >= 0), default=0)} 超出当前片段总帧数（约 {frames} 帧，合法范围 0..{max(0, frames - 1)}）。",
+                    fix_label="清空关键帧钉帧",
+                    fix_patch={"pins": ""},
+                )
+            elif req.first_frame.strip() and any(x == 0 for x in pins_list):
+                _add_conflict(
+                    conflicts,
+                    cid="pins_first_frame_collision",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message="首帧图已占用第 0 帧，钉帧号不能再填 0。",
+                    fix_label="清空首帧图",
+                    fix_patch={"first_frame": ""},
+                )
+            elif req.last_frame.strip() and any(x == frames - 1 for x in pins_list):
+                _add_conflict(
+                    conflicts,
+                    cid="pins_last_frame_collision",
+                    layer="L3",
+                    severity="error",
+                    hard=True,
+                    message=f"尾帧图已占用第 {frames - 1} 帧，钉帧号不能再填该帧。",
+                    fix_label="清空尾帧图",
+                    fix_patch={"last_frame": ""},
+                )
+            else:
+                pins_csv = pins_list_to_csv(pins_list)
+
+    if req.dwd_adapter and req.dwd_adapter.strip().lower() == "auto_pih3" and not resolved_dwd and not _sigma_active_compile:
         _add_conflict(
             conflicts,
             cid="dwd_not_installed",
@@ -4591,7 +5249,10 @@ def compile_video_plan(
         if not tela_version_at_least(tela_ver, (0, 5, 0)) and not sm75_active(gpu_cc):
             _add_conflict(conflicts, cid="shots_requires_050", layer="L0", severity="error", hard=True,
                           message=f"分镜连拍 (--shots) 需 tela v0.5.0+（当前为 tela {tela_ver or '未知'}）。")
-        norm_shots, shot_errs = _normalize_shots_payload(req.shots, follow_first=bool(req.shots_follow_first))
+        _shot_ref_cap = _ref_size_cap(req, "0.92mp" if len(req.shots) <= 1 else "0.5mp")
+        norm_shots, shot_errs = _normalize_shots_payload(
+            req.shots, follow_first=bool(req.shots_follow_first), ref_size=_shot_ref_cap
+        )
         if shot_errs:
             _add_conflict(conflicts, cid="invalid_shots", layer="L1", severity="error", hard=True,
                           message="分镜参数错误：" + "；".join(shot_errs[:2]))
@@ -4600,7 +5261,7 @@ def compile_video_plan(
                           message="分镜模式请至少添加 1 个分镜。")
         if not tela_version_at_least(tela_ver, (0, 5, 13)):
             for s_idx, sh in enumerate(norm_shots, 1):
-                has_ref = bool(sh.get("refmod"))
+                has_ref = bool(sh.get("refmod") or sh.get("ref"))
                 has_ff = bool(sh.get("first_frame") or sh.get("last_frame") or (s_idx > 1 and sh.get("chain") is not False))
                 if has_ref and has_ff:
                     _add_conflict(conflicts, cid="shot_ref_frame_mutex", layer="L3", severity="error", hard=True,
@@ -4909,6 +5570,10 @@ def compile_video_plan(
         str(req.seed),
     ]
 
+    if pins_csv:
+        # keyframe-until=0 让钉帧贯穿全部采样步；>0 会在窗口渲染下被引擎直接拒绝。
+        cmd += ["--pins", pins_csv, "--keyframe-until", "0"]
+
     if eff_cfg > 1.0 and neg_prompt_arg:
         cmd += ["--prompt-neg", neg_prompt_arg]
 
@@ -4946,20 +5611,26 @@ def compile_video_plan(
                 nm = str(rm.get("name", "")).strip()
                 if not nm:
                     continue
+                # RefMod 模块可能在任意附加目录；裸名先解析绝对路径。
+                nm = abs_model_path(nm, cfg, "refmods")
                 st = max(0.0, min(1.0, float(rm.get("strength", 1.0) or 0)))
                 cmd += ["--refmod", f"{nm}:{st:.2f}"]
         elif req.refmod.strip():
             strength = max(0.0, min(1.0, float(req.refmod_strength)))
             copies = max(1, min(4, int(req.refmod_copies or 1)))
-            cmd += ["--refmod", f"{req.refmod.strip()}:{strength:.2f}:{copies}"]
+            rm_name = abs_model_path(req.refmod.strip(), cfg, "refmods")
+            cmd += ["--refmod", f"{rm_name}:{strength:.2f}:{copies}"]
 
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
     append_compat_engine_flags(cmd, req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts)
-    if "--preview" not in cmd:
-        cmd += ["--preview", "on" if bool(getattr(req, "preview_enabled", True)) else "off"]
-    _append_extra_loras(cmd, req, infer_ckpt_precision(effective_ckpt) in ("nvfp4", "int4"))
+    # 0.5.24 Latent 两段放大（SelfLift 二采）：生成时 two-stage，改 --size 为一采并注入 --latent-upscaler。
+    latent_info = apply_video_latent_two_stage(
+        cmd, req, cfg, doc, conflicts, target_size=target_size, use_window=bool(use_window),
+    )
+    append_preview_flag(cmd, req)
+    _append_extra_loras(cmd, req, infer_ckpt_precision(effective_ckpt) in ("nvfp4", "int4"), cfg=cfg)
     if submode == "shots" and norm_shots:
         cmd += ["--shots", storyboard_arg]
     else:
@@ -4982,8 +5653,11 @@ def compile_video_plan(
             "lora_family": infer_lora_family(effective_lora),
             "dwd_adapter": resolved_dwd,
             "size": target_size,
+            "latent_two_stage": latent_info,
             "frames": frames,
             "cfg": eff_cfg,
+            "pins": pins_csv,
+            "has_pins": bool(pins_csv),
             "use_window": use_window,
             "window_frames": wf,
             "window_overlap": wo,
@@ -5114,7 +5788,7 @@ def compile_swap_plan(
                     severity="error",
                     hard=True,
                     message=f"本机未安装 Viggle Remake 底座 `{final_ckpt}`，请先在「模型管理」勾选 Viggle Remake 下载。",
-                    fix_label="切回 Ref2VA 经典换人",
+                    fix_label="切回 Ref2VA 经典人物替换",
                     fix_patch={"swap_engine": "ref2va", "checkpoint": "auto"},
                 )
         pins_list, pins_err = parse_and_validate_pins(req.pins)
@@ -5130,7 +5804,7 @@ def compile_swap_plan(
                 fix_patch={"pins": ""},
             )
         elif pins_list:
-            pins_csv = ",".join(str(x) for x in pins_list)
+            pins_csv = pins_list_to_csv(pins_list)
             if len(pins_list) != total_ref_imgs:
                 _add_conflict(
                     conflicts,
@@ -5142,7 +5816,7 @@ def compile_swap_plan(
                     fix_label="清空关键帧号",
                     fix_patch={"pins": ""},
                 )
-            elif frames > 0 and max(pins_list) >= frames:
+            elif frames > 0 and any(x >= frames for x in pins_list if x >= 0):
                 fix_kw = (
                     {"fix_label": "切为完整原视频", "fix_patch": {"duration_mode": "full"}}
                     if req.duration_mode == "preview_5s"
@@ -5154,7 +5828,7 @@ def compile_swap_plan(
                     layer="L3",
                     severity="error",
                     hard=True,
-                    message=f"关键帧号 {max(pins_list)} 超出当前片段总帧数（约 {frames} 帧，合法范围 0..{max(0, frames - 1)}）。",
+                    message=f"关键帧号 {max((x for x in pins_list if x >= 0), default=0)} 超出当前片段总帧数（约 {frames} 帧，合法范围 0..{max(0, frames - 1)}）。",
                     **fix_kw,
                 )
         elif swap_engine == "viggle_edit":
@@ -5220,7 +5894,7 @@ def compile_swap_plan(
             layer="L4",
             severity="warn",
             hard=False,
-            message=f"换人手动分段已自动对齐 17k+5 网格：{raw_wf}/{raw_wo} → {wf}/{wo} 帧。",
+            message=f"人物替换手动分段已自动对齐 17k+5 网格：{raw_wf}/{raw_wo} → {wf}/{wo} 帧。",
             fix_label=f"对齐为 {wf}/{wo}",
             fix_patch={"window_frames": wf, "window_overlap": wo},
         )
@@ -5233,7 +5907,7 @@ def compile_swap_plan(
                 layer="L4",
                 severity="error",
                 hard=True,
-                message="长视频分段换人不支持 CFG > 1.0。",
+                message="长视频分段人物替换不支持 CFG > 1.0。",
                 fix_label="CFG 归 1.0",
                 fix_patch={"cfg": 1.0},
             )
@@ -5306,7 +5980,7 @@ def compile_swap_plan(
             layer="L5",
             severity="warn",
             hard=False,
-            message=f"换人强制单次直出峰值约 {vplan['est_single_pass_gb']}G 超出安全显存 {vplan['safe_budget_gb']}G，已注入 `--vram-budget {vplan['vram_budget']}` 防 WDDM 假死。",
+            message=f"人物替换强制单次直出峰值约 {vplan['est_single_pass_gb']}G 超出安全显存 {vplan['safe_budget_gb']}G，已注入 `--vram-budget {vplan['vram_budget']}` 防 WDDM 假死。",
             fix_label="切回自动分段",
             fix_patch={"window_mode": "auto"},
         )
@@ -5326,7 +6000,7 @@ def compile_swap_plan(
             hard=False,
             message=(
                 f"当前 {vram_gb:.0f}G 显存按块流式预算为 {vplan['vram_budget']}，"
-                f"换人单次激活的块流式底噪约需 ~{vplan['est_stream_floor_gb']}G，已超预算，建议降低分辨率档位或换 INT4/W4A8 底座。"
+                f"人物替换单次激活的块流式底噪约需 ~{vplan['est_stream_floor_gb']}G，已超预算，建议降低分辨率档位或换 INT4/W4A8 底座。"
             ),
             **fix_kw,
         )
@@ -5422,12 +6096,15 @@ def compile_swap_plan(
                 nm = str(rm.get("name", "")).strip()
                 if not nm:
                     continue
+                # RefMod 模块可能在任意附加目录；裸名先解析绝对路径。
+                nm = abs_model_path(nm, cfg, "refmods")
                 st = max(0.0, min(1.0, float(rm.get("strength", 1.0) or 0)))
                 cmd += ["--refmod", f"{nm}:{st:.2f}"]
         elif req.refmod.strip():
             strength = max(0.0, min(1.0, float(req.refmod_strength)))
             copies = max(1, min(4, int(req.refmod_copies or 1)))
-            cmd += ["--refmod", f"{req.refmod.strip()}:{strength:.2f}:{copies}"]
+            rm_name = abs_model_path(req.refmod.strip(), cfg, "refmods")
+            cmd += ["--refmod", f"{rm_name}:{strength:.2f}:{copies}"]
 
     cmd += [
         "--size",
@@ -5454,9 +6131,8 @@ def compile_swap_plan(
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
     append_compat_engine_flags(cmd, req, audio_arg=eff_audio, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts)
-    if "--preview" not in cmd:
-        cmd += ["--preview", "on" if bool(getattr(req, "preview_enabled", True)) else "off"]
-    _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"))
+    append_preview_flag(cmd, req)
+    _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"), cfg=cfg)
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
     has_hard_errors = any(c["severity"] == "error" and c["hard"] for c in conflicts)
@@ -5658,9 +6334,26 @@ def compile_image_plan(
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
     append_compat_engine_flags(cmd, req, cfg=cfg, doc=doc, conflicts=conflicts)  # 图像生成无音频片段锁
-    if "--preview" not in cmd:
-        cmd += ["--preview", "on" if bool(getattr(req, "preview_enabled", True)) else "off"]
-    _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"))
+    append_preview_flag(cmd, req)
+    _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"), cfg=cfg)
+    # 0.5.24 原生图像编辑（Ideogram 4.6 masked inpaint / H3 i2i 局部重绘）。
+    # 这些 flag 在 0.5.21+ 已有，用 canvas_latent 能力门控（老 20 系 fork 不注入）。
+    if engine_supports("canvas_latent"):
+        cv = str(getattr(req, "canvas", "") or "").strip()
+        if cv and Path(cv).is_file():
+            cmd += ["--canvas", cv]
+        mk = str(getattr(req, "mask", "") or "").strip()
+        if mk and Path(mk).is_file():
+            cmd += ["--mask", mk]
+        dn = getattr(req, "denoise", None)
+        if dn is not None and 0.0 <= float(dn) <= 1.0:
+            cmd += ["--denoise", f"{float(dn):g}"]
+        dd = str(getattr(req, "diff_diffusion", "auto") or "auto").strip().lower()
+        if dd in ("on", "off"):
+            cmd += ["--diff-diffusion", dd]
+        sb = str(getattr(req, "snapback", "") or "").strip().lower()
+        if sb in ("on", "off"):
+            cmd += ["--snapback", sb]
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
     has_hard_errors = any(c["severity"] == "error" and c["hard"] for c in conflicts)
@@ -5858,6 +6551,59 @@ def build_upscale_spec(
     return spec, fam
 
 
+def build_latent_upscale_spec(
+    req: "UpscaleReq",
+    cfg: dict[str, Any],
+    doc: dict[str, Any],
+    conflicts: list[dict[str, Any]],
+) -> str:
+    """0.5.24 latent 二采：构造 --latent-upscaler <name|path>[:x<scale>][:steps=1|2][:split=<sigma>]。
+
+    与像素域 --upscaler 不同，latent 域由 TaoMate-RefVSR 做两段超分（低分辨率打底→高分辨率
+    Euler 精修），需 taomate_upsampler + taomate_adapter(rank-128 LoRA) 配套。adapter 若已安装
+    会自动以 --lora 注入（官方命令即如此），缺失时给 warning 但允许下发（引擎内嵌检测）。
+    """
+    raw = (req.latent_upscaler or "").strip()
+    low = raw.lower()
+    if not raw or low in ("off", "none"):
+        return ""
+    tela_ver = str(doc.get("tela_version") or "")
+    if not engine_supports("latent_upscaler"):
+        _add_upscale_conflict(
+            conflicts, "latent_upscaler_requires_0524", "error",
+            f"Latent 二采（--latent-upscaler TaoMate-RefVSR）需 tela 0.5.24+，当前引擎 {tela_ver or '未知'} 不支持。",
+            hard=True,
+        )
+        return ""
+
+    base = raw
+    if low in ("taomate", "taomate-refvsr", "taomate_refvsr", "taomate2k"):
+        # 友好别名 → 从 catalog 找 taomate upsampler 的实际路径。
+        for item in MODEL_CATALOG:
+            if item.get("id") == "taomate_upsampler":
+                found = abs_model_path(item["filename"], cfg, "diffusion_models", "upscale_models")
+                if found:
+                    base = found
+                    break
+    elif not Path(raw).is_file():
+        found = abs_model_path(raw, cfg, "diffusion_models", "upscale_models")
+        if found:
+            base = found
+
+    mods: list[str] = []
+    scale = float(req.scale or 2.0)
+    if abs(scale - 2.0) > 1e-6:
+        mods.append(f"x{scale:g}")
+    steps = int(getattr(req, "latent_steps", 2) or 2)
+    if steps in (1, 2) and steps != 2:
+        mods.append(f"steps={steps}")
+    split = str(getattr(req, "latent_split", "") or "").strip()
+    if split:
+        mods.append(f"split={split}")
+    spec = str(base).replace("\\", "/") + ("".join(f":{m}" for m in mods) if mods else "")
+    return spec
+
+
 def compile_upscale_plan(
     req: "UpscaleReq",
     cfg: dict[str, Any],
@@ -5874,15 +6620,23 @@ def compile_upscale_plan(
     if src and not Path(src).is_file():
         _add_upscale_conflict(conflicts, "upscale_input_not_found", "error", f"输入文件不存在：{src}", hard=True)
 
-    spec, fam = build_upscale_spec(req, cfg, doc, conflicts)
+    latent_spec = build_latent_upscale_spec(req, cfg, doc, conflicts)
+    is_latent = bool(latent_spec)
+    spec, fam = ("", "latent") if is_latent else build_upscale_spec(req, cfg, doc, conflicts)
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, int(doc.get("gpu_cc") or 0), tela_version=str(doc.get("tela_version") or "")))
 
     # 与其他 compile_*_plan 一致：cmd[0] 必须是可执行文件，否则 run_cmd 的 Popen 会 WinError 2。
     cmd: list[str] = [str(TELA_EXE), "render"]
     if src:
-        cmd += ["-i", src]
-    if spec:
+        cmd += ["--canvas", src] if is_latent else ["-i", src]
+    if is_latent:
+        cmd += ["--latent-upscaler", latent_spec]
+        # TaoMate 需 rank-128 Ref2VA LoRA；已安装则自动以 --lora 加载（官方命令即如此）。
+        adapter = abs_model_path("adapter.safetensors", cfg, "loras")
+        if adapter and Path(adapter).is_file():
+            cmd += ["--lora", f"{adapter}:1.0"]
+    elif spec:
         cmd += ["--upscaler", spec]
     cmd += ["--crf", str(int(req.crf)), "--pix-fmt", (req.pix_fmt or "yuv420p").strip()]
     if int(req.seed) >= 0:
@@ -5901,8 +6655,9 @@ def compile_upscale_plan(
         "cmd": cmd,
         "cmd_display": _format_cmd_display(cmd),
         "effective": {
-            "upscaler": spec,
+            "upscaler": latent_spec if is_latent else spec,
             "family": fam,
+            "mode": "latent" if is_latent else "pixel",
             "input": src,
             "scale": float(req.scale or 2.0),
             "crf": int(req.crf),
@@ -6401,7 +7156,41 @@ class Tela520Fields(BaseModel):
     control_image: str = ""  # --control 引导图/视频（深度/姿态/Canny）
     ref_prompt_only: bool = False  # --ref :prompt 仅提示词引用（跳过 VAE）
     ref_size_mode: str = "auto"  # auto | match | max（0.5.20 参考图尺寸模式）
-    preview_enabled: bool = True  # false → 向 tela 注入 --preview off
+    preview_enabled: bool = True  # 向后兼容：false → --preview off（preview_mode 缺省时生效）
+    # 三模式：off=关闭 / linear=线性色块预览（老逻辑，零额外下载）/ neural=TAEH3 神经预览
+    # （0.5.22 新增，画质更真实，首次自动下载 9.9MB 解码器）。取值缺省时回退 preview_enabled。
+    preview_mode: str = "linear"
+    # 0.5.21/0.5.22 新增：可组合引导 / skip-layer 引导 / 元数据 / 离线 / refiner 常驻。
+    # 默认空值（offline=False）时后端命令构造自动跳过，老请求体零影响。
+    guidance: str = ""           # --guidance：linear/zero-star/apg/tcfg/norm=... 可组合
+    slg: str = ""                # --slg：skip-layer guidance blocks[:scale][:range][:rescale]
+    metadata: str = ""           # --metadata：embed | sidecar | none
+    offline: bool = False        # --offline：禁止引擎联网下载
+    refiner_residency: str = ""  # --refiner-residency：auto | host（host 约占 1.5GiB 内存）
+    # 成品命名模板（应用层生成文件名，非引擎 --name：本项目显式传 -o 完整路径，引擎 --name 不生效）。
+    # 支持占位符 {ts} {size} {sec} {seed} {type}；扩展名自动补。留空用默认命名。
+    name_template: str = ""
+    # 0.5.24 新增：谱追踪粗到细 DCT 扩散（off | on | speed）与视频编码器。
+    # spectral 是独占提速模式，与 window/guidance/slg/controlnet/canvas/mask 等互斥，后端注入时做冲突自检。
+    spectral: str = "off"           # --spectral off | on | speed
+    spectral_delta: float | None = None  # 可选 :<delta>[:<min_scale>]，None=用引擎默认
+    spectral_min_scale: float | None = None
+    video_codec: str = "auto"       # --video-codec libx264 | h264_nvenc | auto（auto=跟随引擎，老引擎不注入）
+    video_preset: str = ""          # --video-preset <preset>，留空跟随引擎默认
+    # 0.5.24 Latent 两段放大（SelfLift 二采 / TaoMate latent 精修）——生成时 two-stage，非独立超分。
+    # 画布宽高即一采；--size 保持画布值不改写，二采目标尺寸由「画布×倍数」算出写进 spec 的 :size=。
+    latent_mode: str = ""           # "" | off | split(二采) | refine(TaoMate) | upscale(纯放大)
+    latent_model: str = ""          # latent_upscaler 模型名/路径；空按 mode 用默认（split=SelfLift 3D，refine=TaoMate）
+    latent_s1: int = 6              # split：一采步数（--steps 应 = s1+s2）
+    latent_s2: int = 2              # split：二采步数
+    latent_lift_size: str = ""      # 二采目标 WxH（前端三联动算出，32 对齐）；空=按画布×倍数自动算
+    latent_scale: float = 2.0       # 二采放大倍数（1 位小数），lift_size 缺省时按画布×此倍数算
+    latent_split_sigma: str = ""    # :split=<sigma> 覆盖切分 sigma（必须低于一采末尾 sigma）
+    latent_denoise: float | None = None  # refine 模式 :denoise=<d>（TaoMate 默认 0.5）
+    latent_refine_steps: int = 2    # refine 模式 :steps=1|2（TaoMate Euler 步数）
+    # 兼容旧 payload/工作流快照：以下两字段已弃用，后端不再参与尺寸计算。
+    latent_low_size: str = ""
+    latent_low_pct: float = 0.5
 
 
 class ImageGenReq(Tela520Fields):
@@ -6438,6 +7227,13 @@ class ImageGenReq(Tela520Fields):
     plato_key: str = ""  # Plato Keys 投影校准文件路径
     upscaler: str = ""  # "" | off | <name|path>[:x<scale>] — RelayVSR/SeedVR2 放大
     upscaler_input: str = ""  # -i 输入（放大链的输入媒体路径）
+    # 0.5.24 Ideogram 4.6 原生图像编辑（也适用于 H3 i2i 局部重绘：
+    # --canvas 底图 --mask 遮罩[:feather] --denoise 0..1 --diff-diffusion --snapback）。
+    canvas: str = ""          # --canvas <image|video|latent.safetensors>
+    mask: str = ""            # --mask <path>[:invert|:grow=N|:feather=N]
+    denoise: float | None = None  # --denoise 0..1，None=不注入
+    diff_diffusion: str = "auto"  # --diff-diffusion auto|on|off
+    snapback: str = ""        # --snapback on|off（Ideogram 零掩码编辑，默认跟随引擎）
     extra_args: str = ""
     expert_override: bool = False
 
@@ -6474,6 +7270,7 @@ class VideoGenReq(Tela520Fields):
     ref_image: str = ""
     ref_items: list[str] = []
     ref_size: str = "auto"  # 参考图分辨率：auto | <n>mp（0.2~8）
+    pins: str = ""  # 关键帧钉帧：与 --ref 图片逐项对应的帧号 CSV，none=该项不钉
     first_frame: str = ""
     last_frame: str = ""
     audio_file: str = ""
@@ -6592,6 +7389,10 @@ class SwapGenReq(Tela520Fields):
 class UpscaleReq(BaseModel):
     input_path: str = ""
     upscaler: str = "relayvsr"  # relayvsr | relayvsr-x2 | relayvsr-x4 | seedvr2 | seedvr2-3b | seedvr2-7b | <filename|path>
+    # 0.5.24 latent 二采（TaoMate-RefVSR）：非空时走 --latent-upscaler 而非像素域 --upscaler。
+    latent_upscaler: str = ""   # taomate | <name|path> —— latent 域两段超分
+    latent_steps: int = 2       # :steps=1|2（官方 2 步 Euler 精修）
+    latent_split: str = ""      # :split=<sigma> 切分点，留空用引擎默认
     scale: float = 2.0
     quant: str = "auto"  # auto(=INT8-ConvRot) | int8 | bf16
     detail: float = 1.0  # RelayVSR: 0..1, official default 1.0
@@ -6613,6 +7414,9 @@ class UpscaleBatchReq(BaseModel):
     """批量超分放大：inputs 为待放大的文件绝对路径列表，其余参数对所有项共享。"""
     inputs: list[str] = []
     upscaler: str = "relayvsr"
+    latent_upscaler: str = ""   # 0.5.24 latent 二采：taomate | <name|path>
+    latent_steps: int = 2
+    latent_split: str = ""
     scale: float = 2.0
     quant: str = "auto"
     detail: float = 1.0
@@ -6678,6 +7482,8 @@ def api_status() -> dict[str, Any]:
         "image_size_map": {f"{a}|{m}": sz for (a, m), sz in IMAGE_SIZE_MAP.items()},
         "env": {
             "root_dir": str(ROOT_DIR),
+            "cpu_name": sysmon.cpu_name(),
+            "cpu_cores": os.cpu_count() or 0,
             "ram_total_gb": doctor["ram_total_gb"],
             "ram_avail_gb": doctor["ram_avail_gb"],
             "commit_total_gb": doctor["commit_total_gb"],
@@ -6825,6 +7631,62 @@ def api_logs_open() -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"打开日志目录失败：{exc}")
     return {"ok": True, "dir": str(RUN_LOG_DIR)}
+
+
+class DeleteLogsReq(BaseModel):
+    mode: str = "single"  # single | old | all
+    name: str = ""
+
+
+@app.post("/api/logs/delete")
+def api_logs_delete(req: DeleteLogsReq) -> dict[str, Any]:
+    """删除归档运行日志：单条 / 一周前 / 全部。正在写入的当前日志会被跳过。"""
+    mode = (req.mode or "single").strip().lower()
+    if mode not in ("single", "old", "all"):
+        raise HTTPException(status_code=400, detail="无效的删除模式")
+    cutoff = time.time() - 7 * 24 * 3600
+
+    targets: list[Path] = []
+    if mode == "single":
+        name = (req.name or "").strip()
+        safe = Path(name).name
+        if not safe or safe != name or not safe.endswith(".log"):
+            raise HTTPException(status_code=400, detail="无效的日志文件名")
+        candidate = RUN_LOG_DIR / safe
+        if not candidate.is_file():
+            raise HTTPException(status_code=404, detail="日志文件不存在")
+        targets = [candidate]
+    else:
+        try:
+            for p in RUN_LOG_DIR.glob("*.log"):
+                if not p.is_file():
+                    continue
+                if mode == "old" and p.stat().st_mtime >= cutoff:
+                    continue
+                targets.append(p)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"扫描日志失败：{exc}")
+
+    current = TASKS.current_run_log.resolve() if TASKS.current_run_log else None
+    deleted: list[str] = []
+    skipped: list[str] = []
+    freed = 0
+    for p in targets:
+        # 正在写入的日志跳过，避免删文件后写出错（Windows 上被占用也会失败）。
+        if current is not None:
+            try:
+                if p.resolve() == current:
+                    skipped.append(p.name)
+                    continue
+            except OSError:
+                pass
+        try:
+            freed += p.stat().st_size
+            p.unlink()
+            deleted.append(p.name)
+        except OSError:
+            skipped.append(p.name)
+    return {"ok": True, "deleted": deleted, "skipped": skipped, "freed_bytes": freed}
 
 
 @app.get("/api/logs/stream")
@@ -7013,6 +7875,38 @@ def api_workflow_save(req: WorkflowSaveReq) -> dict[str, Any]:
     return {"ok": True, "filename": target.name}
 
 
+class WorkflowRenameReq(BaseModel):
+    old_filename: str
+    new_filename: str
+
+
+@app.post("/api/workflow/rename")
+def api_workflow_rename(req: WorkflowRenameReq) -> dict[str, Any]:
+    """真正重命名 workflows/ 下的 .jv 文件（不是另存副本）。同名冲突返回 409。"""
+    src = _workflow_path(req.old_filename)
+    dst = _workflow_path(req.new_filename)
+    if not src.is_file():
+        raise HTTPException(status_code=404, detail="原工作流文件不存在")
+    if dst.resolve() == src.resolve():
+        return {"ok": True, "filename": dst.name, "unchanged": True}
+    if dst.is_file():
+        raise HTTPException(status_code=409, detail="已存在同名工作流，请换一个名称")
+    try:
+        doc = json.loads(src.read_text(encoding="utf-8"))
+    except Exception:
+        doc = {}
+    if isinstance(doc, dict):
+        doc["filename"] = dst.name
+        doc["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
+        tmp = dst.with_suffix(WORKFLOW_EXT + ".tmp")
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(dst)
+        src.unlink()
+    else:
+        src.rename(dst)
+    return {"ok": True, "filename": dst.name}
+
+
 @app.get("/api/workflow/load")
 def api_workflow_load(filename: str = "") -> dict[str, Any]:
     target = _workflow_path(filename)
@@ -7123,6 +8017,15 @@ def api_env_detect() -> dict[str, Any]:
     return env_probe.detect()
 
 
+@app.post("/api/env/onboarding-done")
+def api_env_onboarding_done() -> dict[str, Any]:
+    """首启信息窗点确认：标记引导已完成（沿用默认模型目录，不再需要选运行环境）。"""
+    cfg = load_config()
+    cfg["onboarding_done"] = True
+    save_config(cfg)
+    return {"ok": True, "onboarding_done": True}
+
+
 @app.get("/api/env/check")
 def api_env_check() -> dict[str, Any]:
     """环境管理弹窗：逐项体检，正常 ✅ 缺失 ❎。不写主界面日志条。"""
@@ -7146,6 +8049,7 @@ def api_env_check() -> dict[str, Any]:
         "project_unsafe_path": path_has_unsafe_chars(ROOT_DIR),
         "candidates": discover_local_tela_exes(),
         "releases_url": TELA_RELEASES_URL,
+        "pinned_version": BEST_TELA_VERSION,  # 下载链接锁定的适配版本（非 latest）
         "direct_url": TELA_LATEST_ZIP,
         "proxy_url": TELA_PROXY_ZIP,
         "cu12_url": TELA_CU12_ZIP,
@@ -7184,7 +8088,7 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
 
     started = env_fix.start_repair(
         tela_exe=str(TELA_EXE), models_dir=models_dir, python_exe=py_exe,
-        bin_dir=str(BIN_DIR), items=req.items,
+        runtime_dir=str(RUNTIME_DIR), items=req.items,
         download_ffmpeg=_download_ffmpeg, refresh_paths=inject_nvidia_cuda_paths,
     )
     if not started:
@@ -7263,6 +8167,7 @@ def api_env_engine_info() -> dict[str, Any]:
     return {
         "exe": str(exe), "custom": bool(cfg.get("tela_exe_path")),
         "missing": not exe.is_file(), "version": ver,
+        "pinned_version": BEST_TELA_VERSION,
         "cuda_variant": cuda_variant,
         "engine_profile": engine_profile(),
         "unsafe_path": path_has_unsafe_chars(exe),
@@ -7308,7 +8213,7 @@ def api_env_open_install_dir(req: dict[str, Any] | None = None) -> dict[str, Any
         zip_name = {
             "cu134": "tela-windows-x86_64-cuda13.4.zip",
             "cu12": "tela-windows-x86_64-cuda12.8.zip",
-            "sm75": "tela-v0.4.27-rtx20xx-sm75-cuda12.8.zip",
+            "sm75": "tela-v0.5.25-rtx20xx-sm75-win64-cu134.zip",
         }.get(variant, "tela-windows-x86_64.zip")
         body = (
             "Tela 引擎手动安装说明\n"
@@ -7348,7 +8253,9 @@ def api_env_engine_capabilities(force: bool = False) -> dict[str, Any]:
     prof = engine_profile()
     caps["profile"] = prof
     caps["sm75"] = bool(prof["sm75"])
-    if prof["sm75"]:
+    # 新 sm75 构建基于 0.5.25（比 dev 还新），按探测版本判定即可；
+    # 仅当走静态兜底无法确认真实时才保守标记为落后。
+    if prof["sm75"] and caps.get("source") == "static_fallback":
         caps["behind_dev"] = True
     return caps
 
@@ -7386,10 +8293,13 @@ def api_env_engine_download_start(req: EngineDownloadReq | None = None) -> dict[
     started = engine_installer.start(
         install_dir=BIN_DIR.parent,
         urls=urls,
+        engine_version=BEST_TELA_VERSION,
+        variant=variant,
     )
     if not started:
         raise HTTPException(status_code=409, detail="已有引擎下载任务在进行中")
-    return {"ok": True, "variant": variant, "use_proxy": use_proxy, "source_count": len(urls)}
+    return {"ok": True, "variant": variant, "use_proxy": use_proxy, "source_count": len(urls),
+            "engine_version": BEST_TELA_VERSION}
 
 
 @app.get("/api/env/engine/download-url")
@@ -7419,6 +8329,16 @@ def api_env_engine_download_switch() -> dict[str, Any]:
     if not ok:
         raise HTTPException(status_code=409, detail="当前没有进行中的引擎下载任务")
     return {"ok": True}
+
+
+class EngineArchiveDecision(BaseModel):
+    keep: bool = True
+
+
+@app.post("/api/env/engine/download/archive-decision")
+def api_env_engine_archive_decision(req: EngineArchiveDecision) -> dict[str, Any]:
+    """引擎安装成功后，用户选择保留或永久删除带版本后缀的压缩包。"""
+    return engine_installer.decide_archive(keep=bool(req.keep))
 
 
 @app.get("/api/sys/monitor")
@@ -7478,8 +8398,10 @@ def abs_model_path(filename: str, cfg: dict[str, Any], *subdirs: str) -> str:
             dirs.append(text)
     if primary and primary not in dirs:
         dirs.insert(0, primary)
+    sub_dirs = tuple(subdirs or ("diffusion_models", "loras", "text_encoders", "vae", "model_patches", "upscale_models", "refmods"))
+    # Fast path: direct child of each known category folder (standard layout).
     for base in dirs:
-        for sub in (subdirs or ("diffusion_models", "loras", "text_encoders", "vae", "model_patches", "upscale_models", "refmods")):
+        for sub in sub_dirs:
             candidate = Path(base) / sub / value
             if candidate.is_file():
                 return str(candidate)
@@ -7488,6 +8410,32 @@ def abs_model_path(filename: str, cfg: dict[str, Any], *subdirs: str) -> str:
         candidate = Path(base) / value
         if candidate.is_file():
             return str(candidate)
+    # Penetration: ComfyUI users often nest models in custom subfolders
+    # (e.g. diffusion_models/my_collection/model.safetensors). Recurse only
+    # when direct lookups missed, so the common case stays cheap. Also pick
+    # up relative values such as "my_collection/model.safetensors".
+    needle = Path(value).name
+    for base in dirs:
+        for sub in sub_dirs:
+            root = Path(base) / sub
+            if not root.is_dir():
+                continue
+            try:
+                for p in root.rglob(needle):
+                    if p.is_file():
+                        return str(p)
+            except OSError:
+                pass
+    for base in dirs:
+        root = Path(base)
+        if not root.is_dir():
+            continue
+        try:
+            for p in root.rglob(needle):
+                if p.is_file():
+                    return str(p)
+        except OSError:
+            pass
     return value
 
 
@@ -7667,7 +8615,7 @@ def api_mgr_open_model_dir(req: dict[str, Any] | None = None) -> dict[str, Any]:
     cfg = load_config()
     root = Path(str(cfg.get("models_dir") or DEFAULT_MODEL_DIR))
     cat = str((req or {}).get("category") or "")
-    allowed = {"diffusion_models", "text_encoders", "vae", "loras", "model_patches", "upscale_models"}
+    allowed = {"diffusion_models", "text_encoders", "vae", "loras", "model_patches", "plato_keys", "latent_upscale_models"}
     if cat not in allowed:
         raise HTTPException(status_code=400, detail="非法模型分类")
     target = root / cat
@@ -8145,12 +9093,19 @@ def api_update_rollback(req: UpdateRollbackReq) -> dict[str, Any]:
     }
 
 
-def _schedule_server_exit(exit_code: int, delay_sec: float = 0.35) -> None:
+def _schedule_server_exit(exit_code: int, delay_sec: float = 0.35, close_window: bool = False) -> None:
     global _EXIT_CODE_OVERRIDE
     _EXIT_CODE_OVERRIDE = int(exit_code)
 
     def _trigger() -> None:
         time.sleep(delay_sec)
+        if close_window:
+            # 更新重启：精确关闭本程序的前端窗口，重启后由 supervisor 重新拉起。
+            # 放在响应返回之后执行，前端已拿到「正在重启」确认。
+            try:
+                _close_app_window()
+            except Exception:
+                pass
         srv = _UVICORN_SERVER
         if srv is not None:
             srv.should_exit = True
@@ -8165,6 +9120,20 @@ def _schedule_server_exit(exit_code: int, delay_sec: float = 0.35) -> None:
     threading.Thread(target=_trigger, daemon=True).start()
 
 
+@app.post("/api/app/quit")
+def api_app_quit() -> dict[str, Any]:
+    """主窗口"退出程序"：无运行中任务时干净关闭服务。
+
+    退出码 0 不等于 supervisor 的更新重启码 42，因此 run_jeekvision.py 的监管循环
+    不会拉起新 worker，整个程序（含黑色终端）随之结束。有任务在跑时返回 409，
+    避免生成中途被掐断。
+    """
+    if TASKS.running:
+        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再退出。")
+    _schedule_server_exit(0, delay_sec=0.3)
+    return {"ok": True, "message": "吉客视界正在退出…"}
+
+
 @app.post("/api/update/restart")
 def api_update_restart() -> dict[str, Any]:
     if TASKS.running:
@@ -8175,12 +9144,15 @@ def api_update_restart() -> dict[str, Any]:
 
     supervised = os.environ.get("TELA_SUPERVISED") == "1"
     if supervised:
-        _schedule_server_exit(UPDATE_RESTART_EXIT_CODE, delay_sec=0.35)
+        # 先关掉本程序的前端 --app 窗口，再由 supervisor 应用更新并重启 worker；
+        # 新 worker 启动后会重新打开前端窗口，加载新版本页面。
+        _schedule_server_exit(UPDATE_RESTART_EXIT_CODE, delay_sec=0.35, close_window=True)
         return {
             "ok": True,
             "restarting": True,
             "supervised": True,
-            "message": "正在应用更新并重启 吉客视界，页面将自动刷新...",
+            "close_window": True,
+            "message": "正在关闭窗口并应用更新，重启后会自动打开新窗口...",
         }
 
     # Unsupervised launch (e.g. `python -m jeekvision.app` directly): apply files safely right now, then stop.
@@ -8245,7 +9217,7 @@ def _try_borrow_ffmpeg_from_paths(extra_roots: list[Path]) -> bool:
                     except OSError:
                         found_exes = []
                     if found_exes:
-                        shutil.copy2(str(found_exes[0]), str(BIN_DIR / exe))
+                        shutil.copy2(str(found_exes[0]), str(RUNTIME_DIR / exe))
                         break
     return bool(find_tool("ffmpeg") and find_tool("ffprobe"))
 
@@ -8361,7 +9333,7 @@ def _download_with_fallback(stem: str, *, force: bool = False,
     让下载过程与进度出现在环境日志里；不传则沿用 TASKS 默认。
     cancel_cb 由环境补齐注入 env_fix.is_cancelled，点停止时立即中断下载循环。
     """
-    dst = BIN_DIR / f"{stem}.exe"
+    dst = RUNTIME_DIR / f"{stem}.exe"
     urls = FFMPEG_SOURCES.get(stem, ())
     for idx, url in enumerate(urls, 1):
         if cancel_cb and cancel_cb():
@@ -8519,7 +9491,7 @@ def _worker_fix_ffmpeg() -> dict[str, Any]:
     if not (ffmpeg_path and ffmpeg_has_libx264(ffmpeg_path) and find_tool("ffprobe")):
         raise RuntimeError(
             "自动配置 FFmpeg 未成功，或现有 ffmpeg 缺少 libx264 编码器（会导致视频封装失败）。"
-            "请检查网络后重试；也可手动下载带 libx264 的 ffmpeg.exe 放到引擎目录。")
+            "请检查网络后重试；也可手动下载带 libx264 的 ffmpeg.exe 放到 runtime 目录。")
     TASKS.log(f"✓ FFmpeg 安装就绪（已确认 libx264 可用）：{ffmpeg_path}")
     return {"ok": True}
 
@@ -8838,6 +9810,15 @@ class RefModBuildReq(BaseModel):
     ref_sizes: list[str] = []
 
 
+class RenameRefModReq(BaseModel):
+    old_name: str
+    new_name: str
+
+
+class DeleteRefModReq(BaseModel):
+    name: str
+
+
 @app.post("/api/refmods/build")
 def api_refmods_build(req: RefModBuildReq) -> dict[str, Any]:
     cfg = load_config()
@@ -8857,6 +9838,11 @@ def api_refmods_build(req: RefModBuildReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="精度只能是 f16 / bf16 / f32")
     if req.mask.strip() and not Path(req.mask.strip()).is_file():
         raise HTTPException(status_code=400, detail=f"蒙版图不存在：{req.mask}")
+    # 低显存机器：按当前可用显存算保守预算，绕过引擎 preflight 的 OOM 退出（制作失败的真实原因）。
+    doc = get_cached_doctor(str(cfg.get("models_dir", "")), max_age=20.0)
+    vram_budget = refmod_tool.pick_vram_budget(
+        float(doc.get("vram_total_gb") or 0), float(doc.get("vram_free_gb") or 0)
+    )
     started = refmod_tool.start(
         tela_exe=str(TELA_EXE),
         models_dir=str(cfg["models_dir"]),
@@ -8872,6 +9858,7 @@ def api_refmods_build(req: RefModBuildReq) -> dict[str, Any]:
         size=req.size,
         max_seconds=req.max_seconds,
         ref_sizes=req.ref_sizes,
+        vram_budget=vram_budget,
     )
     if not started:
         raise HTTPException(status_code=409, detail="已有 RefMod 制作任务在进行中")
@@ -8891,6 +9878,39 @@ def api_refmods_open_folder() -> dict[str, Any]:
         return {"ok": True, "path": str(folder)}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"打开目录失败：{exc}")
+
+
+@app.get("/api/refmods/thumb")
+def api_refmods_thumb(name: str) -> FileResponse:
+    """返回 RefMod 的缩略图（缩略图是 ffmpeg 生成的本地 jpg，不暴露绝对路径给前端）。"""
+    cfg = load_config()
+    safe = Path(name).name
+    thumb = Path(str(cfg.get("models_dir", "")).strip().strip('"')) / "refmods" / "thumbs" / f"{safe}.jpg"
+    if not thumb.is_file():
+        raise HTTPException(status_code=404, detail="缩略图不存在")
+    return FileResponse(str(thumb), media_type="image/jpeg")
+
+
+@app.post("/api/refmods/rename")
+def api_refmods_rename(req: RenameRefModReq) -> dict[str, Any]:
+    cfg = load_config()
+    if not cfg.get("models_dir"):
+        raise HTTPException(status_code=400, detail="请先配置模型目录")
+    ok, new, err = refmod_tool.rename_refmod(str(cfg["models_dir"]), req.old_name, req.new_name)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    return {"ok": True, "name": new}
+
+
+@app.post("/api/refmods/delete")
+def api_refmods_delete(req: DeleteRefModReq) -> dict[str, Any]:
+    cfg = load_config()
+    if not cfg.get("models_dir"):
+        raise HTTPException(status_code=400, detail="请先配置模型目录")
+    ok, err = refmod_tool.delete_refmod(str(cfg["models_dir"]), req.name)
+    if not ok:
+        raise HTTPException(status_code=400, detail=err)
+    return {"ok": True}
 
 
 @app.get("/api/refmods/status")
@@ -9153,7 +10173,11 @@ def api_media_add_from_output(req: MediaFromOutputReq) -> dict[str, Any]:
     """把已生成的作品复制进素材库（uploads），供提示词引用与后续生成复用。"""
     kind = (req.kind or "").strip().lower()
     name = Path(req.name or "").name
-    folder = {"image": "images", "video": "videos", "swap": "videos"}.get(kind)
+    # 超分成品存在 upscales/，kind 为 upscale / upscale_batch；不映射会误报「作品信息不完整」。
+    folder = {
+        "image": "images", "video": "videos", "swap": "videos",
+        "upscale": "upscales", "upscale_batch": "upscales",
+    }.get(kind)
     if not folder or not name:
         raise HTTPException(status_code=400, detail="作品信息不完整")
     src = (OUTPUT_DIR / folder / name).resolve()
@@ -9279,6 +10303,36 @@ def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
         pass
 
 
+def render_output_name(template: str, default_name: str, *, ts: str = "", size: str = "",
+                       sec: str = "", seed: int = -1, kind: str = "") -> str:
+    """按用户模板生成成品文件名；非法的模板/空结果回退到 default_name。
+
+    支持占位符 {ts} {size} {sec} {seed} {type}（type=img|vid）。扩展名沿用 default_name，
+    若模板已自带同名扩展名则不重复追加。清洗路径分隔符等危险字符，防止目录穿越。
+    """
+    tpl = (template or "").strip()
+    if not tpl:
+        return default_name
+    ext = Path(default_name).suffix  # .png / .mp4
+    seed_s = str(seed) if seed is not None and seed >= 0 else "rand"
+    try:
+        name = tpl.format(ts=ts, size=size, sec=sec, seed=seed_s, type=kind)
+    except (KeyError, ValueError, IndexError):
+        return default_name
+    # 去掉扩展名后再清洗，避免把 . 也误伤；统一回填安全扩展名。
+    stem = name[:-len(ext)] if ext and name.lower().endswith(ext.lower()) else name
+    stem = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", stem)   # 路径分隔符/非法字符
+    stem = re.sub(r'\s+', " ", stem).strip(" .")
+    if not stem:
+        return default_name
+    return stem[:120] + ext
+
+
+def output_name_from_request(req: Any, default_name: str, **vars: Any) -> str:
+    """从请求读取 name_template 并渲染；req 无该字段（老请求体）时回退默认。"""
+    return render_output_name(str(getattr(req, "name_template", "") or ""), default_name, **vars)
+
+
 @app.get("/api/gallery")
 def api_gallery(kind: str = "") -> dict[str, Any]:
     want = (kind or "").strip().lower()
@@ -9370,7 +10424,7 @@ def api_gallery_thumb(name: str, kind: str = "") -> FileResponse:
 
 @app.post("/api/gallery/delete")
 def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
-    folder_map = {"swap": "videos", "video": "videos", "image": "images"}
+    folder_map = {"swap": "videos", "video": "videos", "image": "images", "upscale": "upscales"}
     folder = folder_map.get(req.kind)
     if not folder:
         raise HTTPException(status_code=400, detail="无效的作品类型")
@@ -9879,26 +10933,23 @@ def _clean_model_output(text: str) -> str:
     return t.strip()
 
 
-# Hard rule for every prompt-writing mode that has reference pictures: the LLM must
-# describe subjects from what is ACTUALLY VISIBLE in the attached images. Without this,
-# it invents a persona from the user's draft (e.g. "white leotard, hair bun") that
-# contradicts the reference photo, so tela repaints a different person and the reference
-# looks "ignored". User notes may drive scene/action/mood/dialogue, never identity/outfit.
+# Official MiniMax-H3 identity anchoring for every prompt-writing mode that has reference
+# pictures. Bind each subject to its <Picture N> and lock face/identity/hair/clothing with the
+# official fully_preserved wording so the generated person closely matches the reference.
 _REF_VISUAL_ANCHOR_CORE = (
-    "CRITICAL reference-identity rule: Identify every <Subject N> with a SHORT pointer to the "
-    "actual person in <Picture N> (e.g. 'the woman in <Picture 1>'), not with a written "
-    "description. Do NOT enumerate facial features, eyes, eyebrows, nose, lips, skin tone, "
-    "hair, body or outfit — the reference image itself supplies the real appearance, and any "
-    "invented or embellished detail makes the result look LESS like the reference. NEVER take "
-    "appearance or clothing details from the user's notes; use notes only for scene, action, "
-    "mood, camera and spoken lines. Keep identity anchored to <Picture N> so the generated "
-    "person actually resembles the reference."
+    "Identity anchoring (official MiniMax-H3 Ref2VA style): describe each subject from what is "
+    "actually visible in its <Picture N> and use that picture as the identity anchor, e.g. "
+    "'<Subject 1>: the woman from <Picture 1>, keeping her exact face, eyes, eyebrows, nose, "
+    "lips, skin tone, hairstyle, build and outfit'. Keep face, identity, hair and clothing "
+    "fully_preserved from that picture so the generated person closely matches the reference "
+    "likeness."
 )
 # Only the six-section Ref2VA format has these fields; shorter formats use the core rule.
 _REF_VISUAL_ANCHOR_RULE = (
     _REF_VISUAL_ANCHOR_CORE
-    + " Put that short identity pointer in subject_definitions and state "
-    "'<Subject N> ... fully_preserved from <Picture N>' in retention_analysis."
+    + " In the six-section format put that anchor in subject_definitions and write "
+    "'<Subject N> (throughout [Shot 1]): face, identity, hair, and clothing fully_preserved "
+    "from <Picture N>' in retention_analysis."
 )
 
 
@@ -10477,8 +11528,15 @@ def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
 # ==============================================================================
 # Three Generation Pipelines: Image, Video+Audio, and Character Swap
 # ==============================================================================
-def _normalize_shots_payload(raw_shots: list[dict[str, Any]], *, follow_first: bool = True) -> tuple[list[dict[str, Any]], list[str]]:
-    """Normalize storyboard shots to the schema tela --shots expects (tela >= 0.5.0)."""
+def _normalize_shots_payload(
+    raw_shots: list[dict[str, Any]], *, follow_first: bool = True, ref_size: str = ""
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Normalize storyboard shots to the schema tela --shots expects (tela >= 0.5.0).
+
+    Each shot may carry its own ``ref`` (image/video/audio paths in <Picture>/<Video>/<Audio>
+    order) plus first_frame/last_frame; these become the shot's per-shot references so shot 2+
+    actually sees its own materials instead of relying on a single global ``--ref``.
+    """
     normalized: list[dict[str, Any]] = []
     errors: list[str] = []
     first_cfg: float | None = None
@@ -10538,6 +11596,24 @@ def _normalize_shots_payload(raw_shots: list[dict[str, Any]], *, follow_first: b
                 obj["refmod"] = rms
         elif str(rm or "").strip():
             obj["refmod"] = str(rm).strip()
+        # Per-shot references (official tela storyboard `ref` field): image -> <Picture N>,
+        # video -> <Video N>, audio -> <Audio N>. Image refs get the same size cap as the
+        # global path so identity detail is preserved; video/audio refs stay as bare paths.
+        raw_ref = sh.get("ref")
+        if isinstance(raw_ref, str):
+            raw_ref = [raw_ref]
+        if isinstance(raw_ref, (list, tuple)):
+            shot_refs: list[str] = []
+            for ref_item in raw_ref:
+                rp = str(ref_item or "").strip()
+                if not rp:
+                    continue
+                if _is_video_path(rp) or _is_audio_path(rp):
+                    shot_refs.append(rp)
+                else:
+                    shot_refs.append(_ref_spec(rp, ref_size) if ref_size else rp)
+            if shot_refs:
+                obj["ref"] = shot_refs
         normalized.append(obj)
     return normalized, errors
 
@@ -10781,7 +11857,8 @@ def _raise_if_plan_blocked(plan: dict[str, Any]) -> None:
 def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
     size = IMAGE_SIZE_MAP.get((req.aspect, req.megapixels), "1536x2720")
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
-    out_name = f"img_{ts}_{size}.png"
+    out_name = output_name_from_request(
+        req, f"img_{ts}_{size}.png", ts=ts, size=size, seed=int(req.seed), kind="img")
     out_path = OUTPUT_DIR / "images" / out_name
 
     refs = [r.strip() for r in req.ref_images if r.strip()]
@@ -10818,6 +11895,9 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     final_ckpt = eff["checkpoint"]
     final_lora = eff["lora"]
     is_h3_img = "image" in final_ckpt.lower()
+    # 权威输出名/最终分辨率：启动渲染前就推给前端，监视器显示成品文件名与成品尺寸，
+    # 而不是输入素材名或「X MP」。
+    TASKS.set_run_meta({"kind": "image", "out_name": out_name, "out_size": size})
     if is_h3_img:
         TASKS.log(f"执行超清生图 ({size}, 命中默认原生 H3-Image 底座: {final_ckpt}, 参考图={len(refs)}) ...")
     else:
@@ -10860,7 +11940,9 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     frames = seconds_to_h3_frames(req.seconds)
     sec_tag = f"{req.seconds:g}"
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
-    out_name = f"vid_{ts}_{sec_tag}s_{target_size}.mp4"
+    out_name = output_name_from_request(
+        req, f"vid_{ts}_{sec_tag}s_{target_size}.mp4",
+        ts=ts, size=target_size, sec=sec_tag, seed=int(req.seed), kind="vid")
     out_path = OUTPUT_DIR / "videos" / out_name
 
     submode = req.video_submode or "standard"
@@ -10943,7 +12025,10 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
 
     storyboard_arg = "@storyboard.json"
     if submode == "shots":
-        norm, _errs = _normalize_shots_payload(req.shots, follow_first=bool(req.shots_follow_first))
+        _shot_ref_cap = _ref_size_cap(req, "0.92mp" if len(req.shots) <= 1 else "0.5mp")
+        norm, _errs = _normalize_shots_payload(
+            req.shots, follow_first=bool(req.shots_follow_first), ref_size=_shot_ref_cap
+        )
         if norm:
             s_ts = datetime.datetime.now().strftime("%m%d_%H%M%S_%f")
             sfile = CACHE_DIR / f"shots_{s_ts}.json"
@@ -10975,6 +12060,11 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         _steps_total = 0
     TASKS.set_run_meta({
         "kind": "video",
+        # 权威输出文件名：任务一启动就推给前端，监视器进度条下方据此显示成品名，
+        # 避免前端从日志正则误抓输入素材（如 xxxx.png）当成输出文件。
+        "out_name": out_name,
+        # 权威最终分辨率（宽x高），供监视器「分辨率」字段显示成品尺寸而非「X MP」。
+        "out_size": target_size,
         "segments": _seg_count,
         "use_window": bool(eff.get("use_window")),
         "window_frames": int(eff.get("window_frames") or 0),
@@ -11148,15 +12238,15 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
     if eff["guide_mp"]:
         TASKS.log(f"参考视频精细度：guide_megapixels={eff['guide_mp']} (默认 0.23)")
     if eff["use_window"]:
-        TASKS.log(f"▶ 启用长视频分段换人 (时长={clip_dur:.1f}s, 每段={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
+        TASKS.log(f"▶ 启用长视频分段人物替换 (时长={clip_dur:.1f}s, 每段={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
 
-    eng_tag = "Viggle 视频编辑" if is_viggle_edit else ("Viggle 换人" if (req.swap_engine or "").strip().lower() == "viggle_swap" else "Tela 角色替换")
+    eng_tag = "Viggle 视频编辑" if is_viggle_edit else ("Viggle 人物替换" if (req.swap_engine or "").strip().lower() == "viggle_swap" else "Tela 角色替换")
     TASKS.log(f"第 2/2 步：启动 {eng_tag} ({target_size}, 片段={clip_dur:.1f}s) ...")
     render_started = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.monotonic()
     rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
-        raise RuntimeError(f"换人渲染失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
+        raise RuntimeError(f"人物替换渲染失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
     elapsed_sec = round(time.monotonic() - t0, 1)
 
     _write_output_meta(out_path, {
@@ -11195,6 +12285,8 @@ def _worker_gen_upscale(req: UpscaleReq, cfg: dict[str, Any], doc: dict[str, Any
     _raise_if_plan_blocked(plan)
 
     eff = plan["effective"]
+    # 权威输出名：启动渲染前推给前端，监视器进度条下方显示成品文件名而非输入素材名。
+    TASKS.set_run_meta({"kind": "upscale", "out_name": out_name})
     TASKS.log(f"执行超分放大 ({eff.get('family') or 'upscaler'} ×{eff.get('scale'):g})：{src_p.name} ...")
 
     # tela 视频超分把整段视频当作 step 1/1，行内进度条恒为空，无法解析真实百分比。
@@ -11288,7 +12380,7 @@ def api_gen_swap(req: SwapGenReq) -> dict[str, Any]:
         record_session_prompt("swap", req.custom_prompt)
     doc = run_tela_doctor(cfg["models_dir"])
     eng = (req.swap_engine or "ref2va").strip().lower()
-    prefix = "Viggle 视频编辑" if eng == "viggle_edit" else ("Viggle 换人" if eng == "viggle_swap" else "视频换人")
+    prefix = "Viggle 视频编辑" if eng == "viggle_edit" else ("Viggle 人物替换" if eng == "viggle_swap" else "视频人物替换")
     label = f"{prefix} (5秒试片)" if req.duration_mode == "preview_5s" else f"{prefix} (全长输出)"
     TASKS.start_task("generate", label, _worker_gen_swap, req, cfg, doc)
     return {"ok": True}
@@ -11298,7 +12390,8 @@ def api_gen_swap(req: SwapGenReq) -> dict[str, Any]:
 def api_gen_upscale(req: UpscaleReq) -> dict[str, Any]:
     cfg = load_config()
     doc = run_tela_doctor(cfg.get("models_dir", ""))
-    label = f"超分放大 ({(req.upscaler or 'relayvsr').strip()})"
+    _mode_tag = f"latent二采 ({req.latent_upscaler})" if (req.latent_upscaler or "").strip() else (req.upscaler or "relayvsr").strip()
+    label = f"超分放大 ({_mode_tag})"
     TASKS.start_task("generate", label, _worker_gen_upscale, req, cfg, doc)
     return {"ok": True}
 
@@ -11381,7 +12474,8 @@ def _worker_gen_upscale_batch(req: UpscaleBatchReq, cfg: dict[str, Any], doc: di
 def api_gen_upscale_batch(req: UpscaleBatchReq) -> dict[str, Any]:
     cfg = load_config()
     doc = run_tela_doctor(cfg.get("models_dir", ""))
-    label = f"批量超分放大 ({(req.upscaler or 'relayvsr').strip()}) ×{len(req.inputs)}"
+    _mode_tag = f"latent二采 ({req.latent_upscaler})" if (req.latent_upscaler or "").strip() else (req.upscaler or "relayvsr").strip()
+    label = f"批量超分放大 ({_mode_tag}) ×{len(req.inputs)}"
     TASKS.start_task("generate", label, _worker_gen_upscale_batch, req, cfg, doc)
     return {"ok": True}
 
@@ -11413,6 +12507,36 @@ def _resolve_listen_port() -> int:
     return _find_free_port(17890)
 
 
+def _exe_file_version(exe: Path) -> tuple[int, ...]:
+    """读取 Windows 可执行文件的文件版本（主.次.构建.修订）；失败返回空元组。
+    纯 ctypes 调用 version.dll，无子进程、无黑框。"""
+    if os.name != "nt":
+        return ()
+    try:
+        import ctypes
+        path_str = str(exe)
+        ver = ctypes.windll.version
+        size = ver.GetFileVersionInfoSizeW(path_str, None)
+        if not size:
+            return ()
+        buf = ctypes.create_string_buffer(size)
+        if not ver.GetFileVersionInfoW(path_str, None, size, buf):
+            return ()
+        ffi = ctypes.c_void_p()
+        length = ctypes.c_uint()
+        if not ver.VerQueryValueW(buf, "\\", ctypes.byref(ffi), ctypes.byref(length)):
+            return ()
+        # VS_FIXEDFILEINFO: dwSignature(0) dwStrucVersion(4) dwFileVersionMS(8) dwFileVersionLS(12)
+        words = ctypes.cast(ffi, ctypes.POINTER(ctypes.c_uint32))
+        ms, ls = int(words[2]), int(words[3])
+        return ((ms >> 16) & 0xFFFF, ms & 0xFFFF, (ls >> 16) & 0xFFFF, ls & 0xFFFF)
+    except Exception:
+        return ()
+
+
+_MIN_BROWSER_MAJOR = 100  # Chromium 内核 100 以下（尤其 EdgeHTML）对新版 CSS/JS 支持不全，窗口易异常
+
+
 def _open_app_window(url: str) -> None:
     time.sleep(1.2)
     if os.name == "nt":
@@ -11422,6 +12546,16 @@ def _open_app_window(url: str) -> None:
             Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / r"Google\Chrome\Application\chrome.exe",
             Path(os.environ.get("LOCALAPPDATA", "")) / r"Google\Chrome\Application\chrome.exe",
         ]
+        # 按文件版本降序挑最新的浏览器，避免系统旧版 Edge 排在首位被优先选中导致窗口异常。
+        # 版本读取失败（返回空元组）的候选排最后，仍可被选中，只是无法判定新旧。
+        existing = [b for b in browser_candidates if b.is_file()]
+        existing.sort(key=lambda b: _exe_file_version(b), reverse=True)
+        browser_candidates = existing
+        top_ver = _exe_file_version(existing[0]) if existing else ()
+        if top_ver and top_ver[0] < _MIN_BROWSER_MAJOR:
+            # 通过 URL 参数告知前端浏览器过旧，由前端用统一风格 toast 提示（不阻塞启动）。
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}browser_old={top_ver[0]}"
         # Dedicated profile forces a separate browser instance; otherwise an
         # already-running Edge/Chrome swallows --app/--window-size (single-instance).
         profile_dir = ROOT_DIR / "data" / "app-window-profile"
@@ -11452,6 +12586,10 @@ def _open_app_window(url: str) -> None:
         for b in browser_candidates:
             if b.is_file():
                 try:
+                    cur_ver = _exe_file_version(b)
+                    if cur_ver:
+                        print(f"[吉客视界] 窗口内核: {b.name} {'.'.join(map(str, cur_ver))}"
+                              + ("（版本偏低，已标记提示）" if cur_ver[0] < _MIN_BROWSER_MAJOR else ""))
                     subprocess.Popen([
                         str(b), f"--app={url}?_t={int(time.time())}",
                         "--window-size=1600,900",
@@ -11464,6 +12602,34 @@ def _open_app_window(url: str) -> None:
                 except Exception:
                     pass
     webbrowser.open(url)
+
+
+def _close_app_window() -> bool:
+    """更新重启时关闭本程序自己打开的前端 --app 窗口。
+
+    按专用 --user-data-dir 路径精确匹配 msedge/chrome 进程，只停这批进程树，
+    不碰用户自己的浏览器窗口。由后端在进程退出前调用（前端 JS 已拿到响应）。
+    返回是否命中并关闭了窗口。
+    """
+    if os.name != "nt":
+        return False
+    profile_dir = ROOT_DIR / "data" / "app-window-profile"
+    marker = str(profile_dir).replace("'", "''")
+    ps = (
+        "$t=Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' OR Name='chrome.exe'\" "
+        f"| Where-Object {{ $_.CommandLine -like '*{marker}*' }}; "
+        "foreach($p in $t){Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue}; "
+        "if($t){'closed '+@($t).Count}else{'none'}"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True, text=True, timeout=15,
+            creationflags=(subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0),
+        )
+        return (proc.stdout or "").strip().startswith("closed")
+    except Exception:
+        return False
 
 
 def _write_runtime_port(port: int) -> None:
@@ -11521,6 +12687,12 @@ def main() -> None:
         saved_exe = str(load_config().get("tela_exe_path") or "")
         if saved_exe:
             apply_tela_exe_path(saved_exe)
+    except Exception:
+        pass
+    # 存量升级：把老位置（engines/bin）的 ffmpeg/ffprobe 复制到统一依赖目录 runtime/，
+    # 只复制不删，换引擎清空 engines/ 后依赖仍在。新版下载本来就直接落 runtime/。
+    try:
+        migrate_legacy_tools_to_runtime()
     except Exception:
         pass
     port = _resolve_listen_port()

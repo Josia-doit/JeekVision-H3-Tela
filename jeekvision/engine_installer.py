@@ -20,6 +20,10 @@ _STATE: dict[str, Any] = {
     "running": False, "phase": "", "done_status": "idle", "logs": [], "tmp_path": "",
     "percent": 0.0, "done_bytes": 0, "total_bytes": 0, "speed": 0.0, "threads": 1,
     "current_file": "", "source_ranking": [], "source_index": 0, "source_total": 0,
+    # 安装成功后，询问用户是否保留带版本后缀的压缩包。
+    "archive_path": "",        # 已落盘的压缩包绝对路径
+    "archive_name": "",        # 文件名（含引擎版本后缀）
+    "await_archive_choice": False,  # True=等待用户在前端选择保留/删除
 }
 _LOCK = threading.Lock()
 _CANCEL = threading.Event()
@@ -307,7 +311,13 @@ def _download_single(url: str, tmp: Path) -> None:
     _set(percent=100.0)
 
 
-def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") -> bool:
+def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe",
+          engine_version: str = "", variant: str = "cu134") -> bool:
+    # 压缩包文件名带引擎版本后缀，如 tela-cu134-v0.5.22.zip，便于辨认与保留。
+    safe_ver = "".join(ch for ch in str(engine_version or "").lstrip("vV")
+                      if ch.isdigit() or ch == ".")
+    safe_var = variant if variant in ("cu134", "cu12", "sm75") else "cu134"
+    archive_name = f"tela-{safe_var}-v{safe_ver}.zip" if safe_ver else f"tela-{safe_var}.zip"
     with _LOCK:
         if _STATE["running"]:
             return False
@@ -315,6 +325,7 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
             "running": True, "phase": "准备下载", "done_status": "running", "logs": [],
             "percent": 0.0, "done_bytes": 0, "total_bytes": 0, "speed": 0.0,
             "threads": ENGINE_THREADS, "current_file": "Tela 引擎包",
+            "archive_path": "", "archive_name": archive_name, "await_archive_choice": False,
         })
     global _SRC_START, _LOW_SINCE
     _SPEED_SAMPLES.clear()
@@ -324,7 +335,7 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
     _LOW_SINCE = 0.0
 
     def run() -> None:
-        target = install_dir.parent / "tela-windows-x86_64.zip"
+        target = install_dir.parent / archive_name
         tmp = target.with_name(target.name + ".part")
         _set(tmp_path=str(tmp))
         try:
@@ -415,21 +426,70 @@ def start(*, install_dir: Path, urls: list[str], exe_rel: str = "bin/tela.exe") 
             if target.exists():
                 target.unlink()
             tmp.replace(target)
+            # 校验压缩包路径安全
             with zipfile.ZipFile(target) as zf:
                 names = zf.namelist()
                 bad = [n for n in names if n.startswith("/") or ".." in Path(n).parts]
                 if bad:
                     raise RuntimeError("压缩包包含非法路径，已拒绝解压")
-                zf.extractall(install_dir)
+
+            # 先解压到暂存目录并校验主程序存在，全部通过后才删除旧版，避免半途失败导致无引擎可用。
+            import shutil
+            stage_dir = install_dir.parent / "_engine_stage_new"
+            if stage_dir.exists():
+                shutil.rmtree(stage_dir, ignore_errors=True)
+            stage_dir.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(target) as zf:
+                zf.extractall(stage_dir)
+            stage_exe = stage_dir / exe_rel
+            if not stage_exe.exists():
+                stage_exe = stage_dir / "bin" / "tela.exe"
+            if not stage_exe.exists():
+                shutil.rmtree(stage_dir, ignore_errors=True)
+                raise RuntimeError(f"解压后未找到引擎主程序：{stage_exe}")
+
+            # 新版本完整可用，永久删除旧引擎目录内容（不进回收站，哥哥明确要求）。
+            had_old = install_dir.exists()
+            if had_old:
+                log(L("→ 正在永久删除旧版引擎文件（不进回收站）…",
+                     "→ Permanently removing old engine files (not to Recycle Bin)..."))
+                for child in list(install_dir.iterdir()):
+                    try:
+                        if child.is_dir() and not child.is_symlink():
+                            shutil.rmtree(child)
+                        else:
+                            child.unlink()
+                    except OSError as exc:
+                        # 旧文件被占用（例如引擎正在运行）时不能强删，中止替换，保留旧版。
+                        shutil.rmtree(stage_dir, ignore_errors=True)
+                        raise RuntimeError(
+                            f"旧引擎文件被占用，无法替换（{child.name}：{exc}）。请确认没有正在运行的生成任务后重试。"
+                        ) from exc
+
+            # 把新版从暂存目录移入 engines/。
+            install_dir.mkdir(parents=True, exist_ok=True)
+            for child in list(stage_dir.iterdir()):
+                dst = install_dir / child.name
+                if dst.exists():
+                    if dst.is_dir() and not dst.is_symlink():
+                        shutil.rmtree(dst)
+                    else:
+                        dst.unlink()
+                shutil.move(str(child), str(dst))
+            shutil.rmtree(stage_dir, ignore_errors=True)
+
             exe = install_dir / exe_rel
             if not exe.exists():
                 exe = install_dir / "bin" / "tela.exe"
             if not exe.exists():
-                raise RuntimeError(f"解压后未找到引擎主程序：{exe}")
+                raise RuntimeError(f"安装后未找到引擎主程序：{exe}")
             log(L(f"✓ 引擎已就绪：{exe}", f"✓ Engine ready: {exe}"))
             log(L("请点「环境检测」确认结果；生成任务运行中时请重启服务后生效。",
              "Click Environment Check to confirm; restart the service to apply during an active generation."))
-            _set(done_status="success")
+            log(L(f"📦 新版压缩包已保留：{archive_name}（请在下方选择保留或删除）",
+                 f"📦 Archive kept: {archive_name} (choose to keep or delete below)"))
+            _set(archive_path=str(target), archive_name=archive_name, await_archive_choice=True,
+                 done_status="success")
         except KeyboardInterrupt:
             log(L("已停止引擎下载", "Engine download stopped"), "WARN")
             _set(done_status="stopped")
@@ -470,7 +530,7 @@ def stop() -> None:
             pass
     # 兜底：扫描 install 目录同级所有 tela 包分片（兼容重启后残留的旧分片）。
     try:
-        for p in Path(tmp_path).parent.glob("tela-windows-x86_64*.part*"):
+        for p in Path(tmp_path).parent.glob("tela-*.part*"):
             if p.is_file():
                 p.unlink()
                 removed += 1
@@ -485,3 +545,31 @@ def stop() -> None:
         _STATE["phase"] = ""
     log(L("已停止引擎下载" + (f"（清理 {removed} 个碎片）" if removed else ""),
              "Engine download stopped" + (f" ({removed} fragments removed)" if removed else "")), "WARN")
+
+
+def decide_archive(keep: bool) -> dict[str, Any]:
+    """安装成功后由用户决定保留/删除带版本后缀的压缩包。删除为永久删除（不进回收站）。"""
+    with _LOCK:
+        if not _STATE.get("await_archive_choice"):
+            return {"ok": False, "error": "当前没有待确认的引擎压缩包"}
+        archive_path = str(_STATE.get("archive_path") or "")
+        archive_name = str(_STATE.get("archive_name") or "")
+    removed = False
+    if not keep and archive_path:
+        try:
+            p = Path(archive_path)
+            if p.is_file():
+                size_mb = p.stat().st_size / (1024 * 1024)
+                p.unlink()
+                removed = True
+                log(L(f"已永久删除安装包：{p.name}（{size_mb:.0f} MB，未进回收站）",
+                     f"Permanently removed installer: {p.name} ({size_mb:.0f} MB, not to Recycle Bin)"))
+        except OSError as exc:
+            log(L(f"删除安装包失败：{exc}", f"Failed to remove installer: {exc}"), "ERROR")
+    else:
+        log(L(f"已保留安装包：{archive_name}", f"Kept installer: {archive_name}"))
+    with _LOCK:
+        _STATE["await_archive_choice"] = False
+        _STATE["archive_path"] = ""
+        _STATE["archive_name"] = ""
+    return {"ok": True, "kept": bool(keep), "removed": removed, "archive_name": archive_name}

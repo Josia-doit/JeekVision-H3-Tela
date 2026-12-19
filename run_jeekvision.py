@@ -67,12 +67,11 @@ def _run_supervisor(extra_args: list[str]) -> int:
         env["TELA_PORT"] = str(_pick_free_port(17890))
 
     restart_timestamps: list[float] = []
-    first_launch = True
 
     while True:
+        # 每次拉起 worker 都允许它打开前端窗口：更新重启时旧窗口已被后端关闭，
+        # 新 worker 需要重新开一个窗口加载新版本页面。
         child_env = env.copy()
-        if not first_launch:
-            child_env["TELA_NO_BROWSER"] = "1"
         cmd = [sys.executable, os.path.abspath(__file__), "--worker", *extra_args]
         try:
             proc = subprocess.run(cmd, cwd=ROOT, env=child_env)
@@ -89,7 +88,6 @@ def _run_supervisor(extra_args: list[str]) -> int:
                 return 1
             print("\n[吉客视界] Applying verified update and restarting service...")
             _apply_staged_update()
-            first_launch = False
             time.sleep(0.4)
             continue
 

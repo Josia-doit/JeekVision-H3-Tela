@@ -50,6 +50,19 @@ ALLOWED_DIR_PREFIXES: tuple[str, ...] = (
     "docs/",
 )
 
+# Release 资产里被认作「更新包」的文件名前缀（小写比较，命中任意一个即可）。
+# 0.1.0 及更早版本把 "jeekvision-" 写死在检查逻辑里；从本版起放宽到下列前缀。
+# 注意：已发布用户跑的是各自内嵌的旧规则，新增前缀只对升级到本版及之后的用户生效。
+UPDATE_ASSET_PREFIXES: tuple[str, ...] = (
+    "jeekvision-",
+    "jv-update-",
+    "jv_update-",
+    "jeekvision_update-",
+    "jeekvision_update_",
+    "update-",
+    "update_",
+)
+
 REQUIRED_CORE_FILES: frozenset[str] = frozenset({
     "run_jeekvision.py",
     "jeekvision/__init__.py",
@@ -507,17 +520,23 @@ def check_remote_release(
         zip_asset = None
         manifest_asset = None
         sums_asset = None
+        zip_candidates: list[dict] = []
         for a in assets:
             if not isinstance(a, dict):
                 continue
             name = str(a.get("name") or "")
             low = name.lower()
-            if low.startswith("jeekvision-") and low.endswith(".zip"):
-                zip_asset = a
+            if low.endswith(".zip") and any(low.startswith(p) for p in UPDATE_ASSET_PREFIXES):
+                zip_candidates.append(a)
             elif low == "update-manifest.json":
                 manifest_asset = a
             elif low in ("sha256sums.txt", "sha256sums"):
                 sums_asset = a
+        # 多个候选时优先历史标准的 jeekvision- 前缀，保持旧行为稳定；否则取名字排序第一个。
+        if zip_candidates:
+            zip_candidates.sort(key=lambda a: (0 if str(a.get("name") or "").lower().startswith("jeekvision-") else 1,
+                                               str(a.get("name") or "").lower()))
+            zip_asset = zip_candidates[0]
 
         if zip_asset:
             asset_name = str(zip_asset.get("name") or "")
@@ -819,7 +838,7 @@ def download_release_archive(
             if log_cb:
                 log_cb(f"  ⚠ {src_label} 下载失败：{exc}")
 
-    raise RuntimeError(f"无法下载更新包（{last_err}），请检查网络代理或在设置中填写 GitHub 加速前缀。")
+    raise RuntimeError(f"无法下载更新包（{last_err}），请检查网络或代理后重试。")
 
 
 def stage_archive_for_apply(

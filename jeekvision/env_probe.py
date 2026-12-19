@@ -7,9 +7,11 @@ by the existing setup APIs.
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -72,8 +74,8 @@ def find_pythons() -> list[dict[str, Any]]:
         info["deps"] = _deps_python(info)
         found[key] = info
 
-    # 1. Built-in embedded Python shipped alongside the tela workspace.
-    add(WORKSPACE_DIR / "tela" / "runtime" / "python_embeded" / "python.exe", "内置环境 (tela runtime)")
+    # 1. Built-in embedded Python shipped inside the project directory.
+    add(ROOT_DIR / "runtime" / "python_embeded" / "python.exe", "runtime 内置 python_embeded")
     add(ROOT_DIR / "python_embeded" / "python.exe", "项目内置 python_embeded")
 
     # 2. Windows py.exe launcher (works even when python is not on PATH).
@@ -279,10 +281,25 @@ def detect() -> dict[str, Any]:
             cfg = {}
     pythons = find_pythons()
     comfy = find_comfyui()
+    # 当前真正在跑本程序的解释器（绿色版=程序自带 python_embeded，系统版=PATH/注册表）。
+    # 绿色版展示本程序路径（ROOT_DIR），系统版展示解释器安装目录（sys.prefix）。
+    cur_exe = Path(sys.executable).resolve()
+    try:
+        cur_exe.relative_to(ROOT_DIR)
+        is_portable = True
+    except ValueError:
+        is_portable = False
+    active_python = {
+        "path": str(cur_exe),
+        "version": platform.python_version(),
+        "portable": is_portable,
+        "display_path": str(ROOT_DIR) if is_portable else (sys.prefix or str(cur_exe.parent)),
+    }
     return {
         "onboarding_done": bool(cfg.get("onboarding_done", False)),
         "user_mode": cfg.get("user_mode", ""),
         "configured_models_dir": cfg.get("models_dir", ""),
+        "active_python": active_python,
         "comfyui": comfy,
         "pythons": pythons,
         "recommended": {

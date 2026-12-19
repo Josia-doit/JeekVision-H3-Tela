@@ -129,11 +129,20 @@ def _recalc_speed() -> None:
         # This also survives a segment retry without double counting.
         if _ACTIVE_SEGMENTS and _STATE["running"]:
             dst, ranges = _ACTIVE_SEGMENTS
-            done = sum(min(_file_size(Path(str(dst) + f".part.{i}")), e - s + 1)
-                       for i, (s, e) in enumerate(ranges))
-            _STATE["done_bytes"] = done
-            total = int(_STATE["total_bytes"] or 0)
-            _STATE["percent"] = round(min(100.0, done * 100 / total), 1) if total > 0 else 0.0
+            # 分段合并/清理期间 .part.N 会被删除并替换为最终文件；此时若仍按缺失
+            # 的分段求和，会把已到 100% 的进度错误地拉回某个残值（典型约 1/3）。
+            # 最终文件一旦落盘，说明当前项已完成，直接锁定 100%，不再重算。
+            final_dst = Path(dst)
+            if final_dst.is_file():
+                total = int(_STATE["total_bytes"] or 0)
+                _STATE["done_bytes"] = total or _STATE["done_bytes"]
+                _STATE["percent"] = 100.0 if total > 0 else _STATE["percent"]
+            else:
+                done = sum(min(_file_size(Path(str(dst) + f".part.{i}")), e - s + 1)
+                           for i, (s, e) in enumerate(ranges))
+                _STATE["done_bytes"] = done
+                total = int(_STATE["total_bytes"] or 0)
+                _STATE["percent"] = round(min(100.0, done * 100 / total), 1) if total > 0 else 0.0
 
 
 def _speed_ticker() -> None:
@@ -420,6 +429,9 @@ def _multi_thread(url: str, dst: Path, total: int, threads: int = THREADS) -> st
                         digest.update(block)
         _set(percent=100.0)
         os.replace(str(part), str(dst))
+        # 先把活动分段置空再清理 .part.N，避免测速线程在删除窗口内把 100% 拉回残值。
+        # （_ACTIVE_SEGMENTS 为模块级全局，_multi_thread 开头已声明 global）
+        _ACTIVE_SEGMENTS = None
         _cleanup_segments(dst)
         return digest.hexdigest().lower()
     finally:
@@ -639,6 +651,10 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
             log(L("✓ 全部下载完成" if not failed else f"完成，{len(failed)} 项失败，可点恢复下载续传或勾选失败项重试",
                  "✓ All downloads complete" if not failed else f"Done, {len(failed)} failed; use resume or retry the failed items"),
                 "INFO" if not failed else "WARN")
+            # 全部成功时锁死 100%：最后一项若是「已存在跳过」或走单线程，
+            # 不会经过 assemble 的 percent=100，进度条会停在上一项的残值（约 1/3）。
+            if status == "success":
+                _set(percent=100.0)
             _set(done_status=status)
         except DownloadPause:
             log(L("⏸ 已暂停下载，已下载部分已保留，点「恢复下载」可从断点续传",
