@@ -52,9 +52,9 @@ ALLOWED_DIR_PREFIXES: tuple[str, ...] = (
     "docs/",
 )
 
-# Release 资产里被认作「更新包」的文件名前缀（小写比较，命中任意一个即可）。
-# 0.1.0 及更早版本把 "jeekvision-" 写死在检查逻辑里；从本版起放宽到下列前缀。
-# 注意：已发布用户跑的是各自内嵌的旧规则，新增前缀只对升级到本版及之后的用户生效。
+# Release 资产优先级：源码单包最高，历史标准更新包次之，其余任意 .zip 作兜底候选。
+# 自 v0.1.8 起不再要求资产名带 Source- / update- 前缀，只要是程序源码压缩包且通过
+# 白名单与结构校验即可安装；已发布版本仍用各自内嵌的旧规则。
 UPDATE_ASSET_PREFIXES: tuple[str, ...] = (
     "source-",
     "jeekvision-",
@@ -65,6 +65,23 @@ UPDATE_ASSET_PREFIXES: tuple[str, ...] = (
     "update-",
     "update_",
 )
+# 明显不是程序源码包的 zip 不参与自动选择（便携整合包、引擎包、模型包、旧名备份）。
+# 产品名本身含 "H3-Tela-"，所以引擎包只按文件名开头排除，避免误伤源码包。
+UPDATE_ASSET_EXCLUDE_KEYWORDS: tuple[str, ...] = (
+    "portable", "engine-", "-engine", "model-", "-model",
+    "-old", "_old", "backup", "-bak", "_bak", "备份", "旧",
+)
+UPDATE_ASSET_EXCLUDE_STARTS: tuple[str, ...] = ("tela-", "tela_")
+
+
+def is_update_asset_candidate(name: str) -> bool:
+    """判断 Release 资产是否可作为程序更新包候选（不依赖文件名前缀）。"""
+    low = name.lower()
+    if not low.endswith(".zip"):
+        return False
+    if low.startswith(UPDATE_ASSET_EXCLUDE_STARTS):
+        return False
+    return not any(kw in low for kw in UPDATE_ASSET_EXCLUDE_KEYWORDS)
 
 # 纯净源码包解压后的固定顶层文件夹名；更新器可剥离该层，让同一份源码包
 # 既供手动下载安装，也供旧版一键自更新（不再需要额外发一份专用更新包）。
@@ -615,18 +632,35 @@ def check_remote_release(
                 continue
             name = str(a.get("name") or "")
             low = name.lower()
-            if low.endswith(".zip") and any(low.startswith(p) for p in UPDATE_ASSET_PREFIXES):
+            if is_update_asset_candidate(name):
                 zip_candidates.append(a)
             elif low == "update-manifest.json":
                 manifest_asset = a
             elif low in ("sha256sums.txt", "sha256sums"):
                 sums_asset = a
-        # 优先单包模式的 Source- 纯净源码包；过渡期如同时存在旧版专用更新包，
-        # 新版本选 Source-，旧版本（不认识 Source- 前缀）仍选 jeekvision- 更新包。
+
+        # Fetch update-manifest.json asset when available (contains asset_name & min/best tela version)
+        if manifest_asset and manifest_asset.get("browser_download_url"):
+            m_url = str(manifest_asset["browser_download_url"])
+            try:
+                manifest_data = _http_get_json(
+                    apply_mirror_url(m_url, norm_mirror) if norm_mirror else m_url,
+                    timeout=timeout,
+                )
+            except Exception:
+                if norm_mirror:
+                    try:
+                        manifest_data = _http_get_json(m_url, timeout=timeout)
+                    except Exception:
+                        pass
+
+        # manifest 指定的资产优先级最高，其次 Source- 纯净源码包、历史 jeekvision- 包、其余任意 zip。
         if zip_candidates:
+            m_asset = str((manifest_data or {}).get("asset_name") or "").strip().lower()
             zip_candidates.sort(key=lambda a: (
-                0 if str(a.get("name") or "").lower().startswith("source-")
-                else 1 if str(a.get("name") or "").lower().startswith("jeekvision-") else 2,
+                0 if m_asset and str(a.get("name") or "").lower() == m_asset
+                else 1 if str(a.get("name") or "").lower().startswith("source-")
+                else 2 if str(a.get("name") or "").lower().startswith("jeekvision-") else 3,
                 str(a.get("name") or "").lower(),
             ))
             zip_asset = zip_candidates[0]
@@ -642,21 +676,6 @@ def check_remote_release(
                 if re.fullmatch(r"[0-9a-f]{64}", cand):
                     expected_sha256 = cand
                     sha256_source = "github_api_digest"
-
-        # Fetch update-manifest.json asset when available (contains min_tela_version & best_tela_version)
-        if manifest_asset and manifest_asset.get("browser_download_url"):
-            m_url = str(manifest_asset["browser_download_url"])
-            try:
-                manifest_data = _http_get_json(
-                    apply_mirror_url(m_url, norm_mirror) if norm_mirror else m_url,
-                    timeout=timeout,
-                )
-            except Exception:
-                if norm_mirror:
-                    try:
-                        manifest_data = _http_get_json(m_url, timeout=timeout)
-                    except Exception:
-                        pass
 
         # Fetch SHA256SUMS.txt if we still don't have a pinned SHA-256
         if not expected_sha256 and sums_asset and sums_asset.get("browser_download_url"):
