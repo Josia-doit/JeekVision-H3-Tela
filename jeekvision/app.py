@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""吉客视界 v0.1.5 —— 可视化创作工作台与出片后端。"""
+"""吉客视界 v0.1.7 —— 可视化创作工作台与出片后端。"""
 
 from __future__ import annotations
 
@@ -16,8 +16,10 @@ import math
 import mimetypes
 import os
 from pathlib import Path
+import platform
 import queue
 import re
+import secrets
 import shlex
 import shutil
 import site
@@ -46,6 +48,8 @@ from jeekvision import prompt_system
 from jeekvision import refmod_tool
 from jeekvision import env_fix
 from jeekvision import engine_installer
+from jeekvision import serve_client
+from jeekvision import memclean
 from jeekvision.model_match import find_sets, scan_extra_models
 
 from jeekvision.model_registry import (
@@ -63,6 +67,7 @@ from jeekvision.updater import (
     GITHUB_RELEASES_URL,
     TELA_RELEASES_URL,
     UPDATE_RESTART_EXIT_CODE,
+    PLAIN_RESTART_EXIT_CODE,
     apply_pending_update,
     check_remote_release,
     create_backup,
@@ -80,10 +85,13 @@ from jeekvision.updater import (
     validate_update_archive,
 )
 
-APP_VERSION = "0.1.5"
+APP_VERSION = "0.1.7"
+# 前端每次 API 请求通过 X-JeekVision-Frontend-Version 上报实际加载的页面版本，
+# 写进运行日志；与 APP_VERSION 不一致时可直接暴露「浏览器缓存了旧页面」类问题。
+_LAST_FRONTEND_VERSION = ""
 # 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随 0.5.25 新功能上调。
 RECOMMENDED_TELA_VERSION = "0.5.19"
-BEST_TELA_VERSION = "0.5.25"
+BEST_TELA_VERSION = "0.5.26"
 # 引擎约 600MB，默认引导手动下载；gh-proxy 为国内加速镜像。
 TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
 # 官方每个版本同时发布 cu134 / cu128 两个构建，两版功能同版本、只差 CUDA 运行库：
@@ -136,6 +144,9 @@ TELA_EXE = BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
 OUTPUT_DIR = ROOT_DIR / "outputs"
 # 临时文件与缓存统一放根目录 cache/，outputs 只留正式作品与上传素材。
 CACHE_DIR = ROOT_DIR / "cache"
+# 内存溢出（--spill-dir）默认目录：放程序目录 cache/spill，避免落到 C 盘用户目录
+# （~/.cache/tela/spill）导致 C 盘空间不足。纯英文路径，满足引擎要求。
+DEFAULT_SPILL_DIR = CACHE_DIR / "spill"
 # 运行日志：每次任务独立归档到 logs/runs/，含参数快照 + 引擎命令 + 全程输出。
 LOG_DIR = ROOT_DIR / "logs"
 RUN_LOG_DIR = LOG_DIR / "runs"
@@ -243,7 +254,7 @@ RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
 _prepend_path(RUNTIME_DIR)  # 目录建好后再注入 PATH，确保首次安装也生效
 for sub in ("images", "videos", "upscales", "uploads"):
     (OUTPUT_DIR / sub).mkdir(parents=True, exist_ok=True)
-for sub in ("thumbs", "prepared"):
+for sub in ("thumbs", "prepared", "spill"):
     (CACHE_DIR / sub).mkdir(parents=True, exist_ok=True)
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 WORKFLOWS_DIR.mkdir(parents=True, exist_ok=True)
@@ -448,7 +459,10 @@ BUILTIN_RECIPES: list[dict[str, Any]] = [
 # Config & Environment Helpers
 # ==============================================================================
 def load_config() -> dict[str, Any]:
-    default_models = os.environ.get("TELA_MODELS") or os.environ.get("H3_MODELS") or str(DEFAULT_MODEL_DIR)
+    # Never infer the model dir from TELA_MODELS / H3_MODELS: a stale user-level
+    # variable can point at another install or drive. Only the project dir and
+    # dirs explicitly added in Model Manager are authoritative.
+    default_models = str(DEFAULT_MODEL_DIR)
     cfg: dict[str, Any] = {
         "onboarding_done": False,
         "user_mode": "",
@@ -459,11 +473,10 @@ def load_config() -> dict[str, Any]:
         "vram_policy": "auto",  # auto | quality | speed | low_vram
         "vram_budget_mode": "off",     # off | recommended | low | high | custom — 默认交给引擎判断
         "vram_budget_custom_gb": 0.0,
-        "ram_budget_mode": "off",      # off | auto | custom — 默认不注入主机内存预算
-        "ram_budget_auto": False,      # 兼容旧配置：true 等同 auto
-        "ram_budget_custom_gb": 0.0,   # 手动上限（GB），custom 档生效
-        "spill_dir": "",               # 内存溢出磁盘目录（--spill-dir）：留空交给引擎默认
-        "text_int4": False,
+        "ram_budget_mode": "off",      # off | auto | custom — 默认不设上限，由引擎按真实物理内存决定
+        "ram_budget_auto": False,      # 兼容旧配置：true 等同 auto（同样不注入预算）
+        "ram_budget_custom_gb": 0.0,   # 手动上限（GB），仅 custom 档生效
+        "spill_dir": str(DEFAULT_SPILL_DIR),  # 内存溢出磁盘目录（--spill-dir）：默认程序目录 cache/spill
         "llm_api_base": "",
         "llm_api_key": "",
         "llm_model": "deepseek-chat",
@@ -481,6 +494,13 @@ def load_config() -> dict[str, Any]:
         "download_prefix_enabled": False,
         "tela_exe_path": "",
         "skipped_update_version": "",
+        # 引擎运行模式：render=每次新进程（默认，稳）；serve=常驻服务（秒级启动，需灰度验证）。
+        "engine_mode": "render",
+        "serve_idle_unload": 600,  # serve 空闲多少秒卸载模型（进程仍在）
+        # v0.1.7 B42：两阶段 latent 兜底与「从 Latent 解码」入口已彻底移除。
+        # 下面两个键仅为兼容旧配置文件保留，逻辑上恒不启用（见 _video_latent_opts）。
+        "latent_twopass": "off",
+        "latent_denoise": 0.35,
     }
     if CONFIG_FILE.is_file():
         try:
@@ -493,6 +513,20 @@ def load_config() -> dict[str, Any]:
     if not isinstance(dirs, list) or not dirs:
         dirs = [cfg.get("models_dir") or str(default_models)]
     cfg["model_dirs"] = [str(p) for p in dirs if str(p).strip()]
+    # 老配置里 spill_dir 留空（旧版交给引擎默认的 ~/.cache/tela/spill，常落在 C 盘）
+    # 统一迁移到程序目录 cache/spill，避免 C 盘空间不足；用户显式填的路径保留不动。
+    if not str(cfg.get("spill_dir") or "").strip():
+        cfg["spill_dir"] = str(DEFAULT_SPILL_DIR)
+    # 不设上限与"引擎自动"语义相同（都不注入 --ram-budget），统一归到 off，
+    # 避免老配置里的 auto 标签让人误以为程序会自行截断主机内存。
+    if str(cfg.get("ram_budget_mode") or "") == "auto" or cfg.get("ram_budget_auto") is True:
+        cfg["ram_budget_mode"] = "off"
+        cfg["ram_budget_auto"] = False
+    # Keep the in-process environment locked to the project too, so auxiliary
+    # probes (env_probe / doctor) never see an inherited TELA_MODELS from D:.
+    os.environ["TELA_MODELS"] = cfg["model_dirs"][0] if cfg["model_dirs"] else str(DEFAULT_MODEL_DIR)
+    for _k in ("H3_MODELS", "COMFYUI_MODELS", "COMFYUI_PATH", "COMFYUI_DIR"):
+        os.environ.pop(_k, None)
     return cfg
 
 
@@ -656,15 +690,12 @@ def refresh_windows_path() -> None:
 
 
 def set_persistent_env_models(models_dir: str) -> None:
-    os.environ["TELA_MODELS"] = models_dir
-    if os.name == "nt":
-        try:
-            import winreg  # type: ignore
+    """Update the in-process model root only.
 
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
-                winreg.SetValueEx(key, "TELA_MODELS", 0, winreg.REG_SZ, models_dir)
-        except Exception:
-            pass
+    Never write HKCU\\Environment: a user-level TELA_MODELS leaks into every
+    tela process and can pin the engine to an old install on another drive.
+    """
+    os.environ["TELA_MODELS"] = models_dir
 
 
 def find_tool(name: str) -> str:
@@ -710,7 +741,14 @@ def migrate_legacy_tools_to_runtime() -> dict[str, list[str]]:
     return {"migrated": migrated}
 
 
-REQUIRED_CUDA_DLLS = ("cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll")
+# 引擎自带 CUDA 运行库：cu134/cu128 构建分别带 cudart64_13+cublasLt64_13 / _12。
+# 按「cudart 与 cublasLt 各有一个版本」判定即可，不写死单一版本号；引擎目录里自带的就算就绪，
+# tela 是 C++ CLI 直接用这些 DLL，不需要 pip 的 nvidia-* Python 轮子（那会白白下载数百 MB）。
+CUDA_DLL_GROUPS = (
+    ("cudart", ("cudart64_13.dll", "cudart64_12.dll")),
+    ("cublasLt", ("cublasLt64_13.dll", "cublasLt64_12.dll")),
+)
+REQUIRED_CUDA_DLLS = ("cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll")  # 仅兼容旧引用
 
 
 def discover_nvidia_cuda_bin_dirs() -> list[Path]:
@@ -785,13 +823,12 @@ def check_cuda_runtime_details() -> dict[str, Any]:
         return {"ok": True, "missing_dlls": []}
     inject_nvidia_cuda_paths()
     path_dirs = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    search_dirs = [BIN_DIR] + path_dirs
     missing: list[str] = []
-    for dll_name in REQUIRED_CUDA_DLLS:
-        if (BIN_DIR / dll_name).is_file():
-            continue
-        if any((d / dll_name).is_file() for d in path_dirs):
-            continue
-        missing.append(dll_name)
+    # 每组（cudart / cublasLt）任一个版本在引擎目录或 PATH 里即算就绪。
+    for _group, names in CUDA_DLL_GROUPS:
+        if not any((d / n).is_file() for d in search_dirs for n in names):
+            missing.append(names[0])
     return {"ok": len(missing) == 0, "missing_dlls": missing}
 
 
@@ -843,41 +880,68 @@ def _parse_compute_cap(raw: str) -> int:
 MODEL_BRIDGE_DIR = CACHE_DIR / "model_bridge"
 
 
+# 附加目录里 tela 可能按裸名查找的所有模型类别（VAE 无 CLI 路径参数，必须落在模型根下）。
+BRIDGE_CATEGORIES = (
+    "vae", "vae_approx", "diffusion_models", "text_encoders", "loras",
+    "model_patches", "controlnet", "refmods", "dials", "plato_keys",
+    "latent_upscale_models", "upscale_models",
+)
+# 跨卷时只允许体积较小的 VAE 复制；大模型跨卷只做同卷硬链接，避免隐式复制几十 GB。
+BRIDGE_COPY_CATEGORIES = {"vae", "vae_approx"}
+
+
 def _vae_files_in(directory: str | Path) -> list[Path]:
-    """List safetensors files in <directory>/vae/ (the folder tela reads VAEs from)."""
+    """List safetensors files under <directory>/vae/ (including nested subfolders)."""
     try:
         vdir = Path(directory) / "vae"
         if not vdir.is_dir():
             return []
-        return [p for p in vdir.iterdir() if p.is_file() and p.suffix.lower() == ".safetensors"]
+        return [p for p in vdir.rglob("*.safetensors") if p.is_file()]
     except OSError:
         return []
 
 
 def _build_vae_bridge(vae_dirs: list[str]) -> str:
-    """Merge VAE files from several dirs into one root tela can read as COMFYUI_MODELS.
-    Same-volume files use hardlinks (zero extra disk); cross-volume falls back to copy.
-    Returns the bridge root path, or "" if it could not be prepared.
+    """Expose all attached dirs as one read-only root tela can read as COMFYUI_MODELS.
+
+    VAEs (including nested ones) are always bridged, cross-volume via copy; other
+    model categories are hardlinked on the same volume so bare-name lookups (refmod,
+    dial, controlnet, LoRA, text encoder, ...) also resolve in extra dirs without
+    extra disk usage. Returns the bridge root path, or "" if it could not be prepared.
     """
     bridge_root = MODEL_BRIDGE_DIR
-    bridge_vae = bridge_root / "vae"
     try:
-        bridge_vae.mkdir(parents=True, exist_ok=True)
+        bridge_root.mkdir(parents=True, exist_ok=True)
     except OSError:
         return ""
-    wanted: dict[str, Path] = {}
+    wanted: dict[tuple[str, str], Path] = {}
     for d in vae_dirs:
-        for src in _vae_files_in(d):
-            wanted.setdefault(src.name.lower(), src)
-    # Drop stale bridge files whose source is gone (VAE replaced/removed).
+        for cat in BRIDGE_CATEGORIES:
+            cdir = Path(d) / cat
+            if not cdir.is_dir():
+                continue
+            for src in cdir.rglob("*.safetensors"):
+                if src.is_file():
+                    wanted.setdefault((cat, src.name.lower()), src)
+    # Drop stale bridge files whose source is gone (model replaced/removed).
     try:
-        for dst in list(bridge_vae.iterdir()):
-            if dst.is_file() and dst.name.lower() not in wanted:
-                dst.unlink()
+        for cat in BRIDGE_CATEGORIES:
+            dcat = bridge_root / cat
+            if not dcat.is_dir():
+                continue
+            keep = {name for (c, name) in wanted if c == cat}
+            for dst in list(dcat.rglob("*.safetensors")):
+                if dst.is_file() and dst.name.lower() not in keep:
+                    dst.unlink()
     except OSError:
         pass
-    for name, src in wanted.items():
-        dst = bridge_vae / src.name
+    for (cat, _name), src in wanted.items():
+        dcat = bridge_root / cat
+        try:
+            dcat.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            continue
+        dst = dcat / src.name
         try:
             if dst.exists() and dst.stat().st_size == src.stat().st_size:
                 continue  # already bridged (same file/size)
@@ -888,10 +952,11 @@ def _build_vae_bridge(vae_dirs: list[str]) -> str:
         try:
             os.link(src, dst)  # same volume: hardlink, no extra space
         except OSError:
-            try:
-                shutil.copy2(src, dst)  # cross volume: fall back to copy
-            except OSError:
-                pass
+            if cat in BRIDGE_COPY_CATEGORIES:
+                try:
+                    shutil.copy2(src, dst)  # cross volume: VAEs are small, safe to copy
+                except OSError:
+                    pass
     return str(bridge_root)
 
 
@@ -911,11 +976,11 @@ def resolve_comfyui_models_root(cfg: dict[str, Any] | None = None) -> str:
     if len(dirs) < 2:
         return ""
     try:
-        primary = os.path.normcase(os.path.abspath(dirs[0]))
+        primary = os.path.normcase(os.path.abspath(str(mc.get("models_dir", "") or dirs[0])))
     except Exception:
-        primary = str(dirs[0]).lower()
+        primary = str(mc.get("models_dir", "") or dirs[0]).lower()
     extras = [
-        p for p in dirs[1:]
+        p for p in dirs
         if Path(p).is_dir() and os.path.normcase(os.path.abspath(p)) != primary
     ]
     if not extras:
@@ -927,6 +992,50 @@ def resolve_comfyui_models_root(cfg: dict[str, Any] | None = None) -> str:
     return bridge or vae_dirs[0]
 
 
+# External env vars that can redirect tela model / cache resolution outside the
+# program directory (stale installs on D:, Windows %LOCALAPPDATA%, HF cache, ...).
+_STRAY_ENGINE_ENV_KEYS = (
+    "TELA_MODELS", "COMFYUI_MODELS", "H3_MODELS", "COMFYUI_PATH", "COMFYUI_DIR",
+    "TELA_CACHE", "TELA_SPILL_DIR", "TELA_WORK_DIR", "TELA_ASSETS_DIR",
+    "HF_HOME", "HF_HUB_CACHE", "XDG_CACHE_HOME",
+)
+
+
+def _inject_engine_model_env(env: dict[str, str], cfg: dict[str, Any] | None = None) -> dict[str, str]:
+    """Lock every tela subprocess to project-local model and cache roots.
+
+    Models may come from exactly two places: the program's own models dir and
+    extra dirs explicitly added in Model Manager. All inherited model/cache
+    variables are stripped first, then replaced with paths rooted inside the
+    program directory. TELA_OFFLINE=1 prevents the engine from fetching models
+    into any Windows cache directory. Never pass --models: tela disables the
+    COMFYUI_MODELS fallback root when --models is present.
+    """
+    for _k in _STRAY_ENGINE_ENV_KEYS:
+        env.pop(_k, None)
+    try:
+        _mc = cfg if isinstance(cfg, dict) else load_config()
+        _primary = str(_mc.get("models_dir", "") or "").strip()
+        _dirs = [str(p) for p in (_mc.get("model_dirs") or [_primary]) if str(p).strip()]
+        if not _dirs:
+            _dirs = [str(DEFAULT_MODEL_DIR)]
+        env["TELA_MODELS"] = _primary or _dirs[0]
+        _comfy_root = resolve_comfyui_models_root(_mc)
+        if _comfy_root:
+            env["COMFYUI_MODELS"] = _comfy_root
+        env["TELA_SPILL_DIR"] = str(_mc.get("spill_dir") or "").strip() or str(DEFAULT_SPILL_DIR)
+    except Exception:
+        env["TELA_MODELS"] = str(DEFAULT_MODEL_DIR)
+        env["TELA_SPILL_DIR"] = str(DEFAULT_SPILL_DIR)
+    env["TELA_CACHE"] = str(CACHE_DIR / "tela")
+    env["TELA_WORK_DIR"] = str(CACHE_DIR / "serve")
+    env["HF_HOME"] = str(CACHE_DIR / "hf")
+    env["HF_HUB_CACHE"] = str(CACHE_DIR / "hf" / "hub")
+    env["XDG_CACHE_HOME"] = str(CACHE_DIR / "xdg")
+    env["TELA_OFFLINE"] = "1"
+    return env
+
+
 def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict[str, Any] | None, str]:
     if not (TELA_EXE.is_file() and check_cublas_installed()):
         return None, ""
@@ -934,23 +1043,7 @@ def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict
     env = dict(os.environ)
     env["NO_COLOR"] = "1"
     # 不传 --models：它会禁用 COMFYUI_MODELS 只读回退目录，附加目录里的模型列不出来。
-    try:
-        _mc = load_config()
-        _dirs = [str(p) for p in (_mc.get("model_dirs") or [_mc.get("models_dir", "")]) if str(p).strip()]
-        if not _dirs and models_dir:
-            _dirs = [str(models_dir)]
-        if _dirs:
-            env["TELA_MODELS"] = _dirs[0]
-        # 单一只读回退根：含 VAE 的附加目录优先，多个则聚合成桥接目录，
-        # 覆盖“VAE 分散在任意多附加目录”的场景（VAE 无路径参数，只能靠根找）。
-        _comfy_root = resolve_comfyui_models_root(_mc)
-        if _comfy_root:
-            env["COMFYUI_MODELS"] = _comfy_root
-        else:
-            env.pop("COMFYUI_MODELS", None)
-    except Exception:
-        if models_dir:
-            env["TELA_MODELS"] = models_dir
+    _inject_engine_model_env(env)
     try:
         proc = subprocess.run(
             cmd,
@@ -1229,9 +1322,12 @@ def compute_vram_budget_flags(
     explicit_budget: str = "",
     disabled: bool = False,
 ) -> list[str]:
-    """Computes exact --vram-budget, --qkv-chunk and small-VRAM --preload-codecs flags for 6GB~32GB+ GPUs."""
-    small_gpu = vram_policy == "low_vram" or (0 < vram_total_gb <= 13.5)
-    tail = ["--qkv-chunk", "auto"] + (["--preload-codecs", "off"] if small_gpu else [])
+    """Computes exact --vram-budget and --qkv-chunk flags for 6GB~32GB+ GPUs."""
+    # 仅启用 --qkv-chunk auto；--preload-codecs 保持引擎 CLI 默认 off。
+    # 该选项要求 host RAM > 40GB(text=int4)/36GB(text=int8) 且显存预算 > 12GB；
+    # 8G 显存 + 32G 内存下开启会把 Qwen3-VL/VAE 挤进磁盘常驻、把 DiT resident 压到 0/50，
+    # 触发整块权重流式读盘（100% 硬盘活动、加载与文本编码显著变慢）。
+    tail = ["--qkv-chunk", "auto"]
     # "Not set" mode: never inject a VRAM budget; let the engine decide by itself.
     if disabled:
         return tail
@@ -1326,7 +1422,9 @@ def _engine_subprocess_env(exe: Path) -> dict[str, str]:
     if bindir.lower() not in [p.lower() for p in parts]:
         parts.insert(0, bindir)
     env["PATH"] = ";".join(parts)
-    return env
+    # Every tela subprocess (version/help/doctor/render/serve) inherits this
+    # environment, so lock model and cache roots here once for all callers.
+    return _inject_engine_model_env(env)
 
 
 def get_tela_version() -> str:
@@ -1435,7 +1533,7 @@ _CAP_PROBE_CACHE: dict[str, Any] = {"key": "", "data": None}
 
 # --help 文本里出现这些 flag 即视为引擎支持；键是能力名，值是 help 里的确切 token。
 _CAP_FLAG_TOKENS: dict[str, str] = {
-    "frame_pins": "--pins <csv>",
+    "frame_pins": "--pins",  # 0.5.26 写成 --pins <""|f0,none,...>，不再有 <csv>
     "swiglu_quant": "--swiglu-quant",
     "upscaler": "--upscaler",
     "plato_key": "--plato-key",
@@ -1460,10 +1558,11 @@ _CAP_FLAG_TOKENS: dict[str, str] = {
     "offline": "--offline",
     "refiner_residency": "--refiner-residency",
     "preview_neural": "|linear|vae|path",
+    "preview_fps": "[:fps=<N>]",  # 0.5.26 新增 --preview <mode>[:fps=N]
     "quant_w4a16": "w4a16",
     "spectral": "--spectral [off|on",
     "video_codec": "--video-codec libx264|h264_nvenc|auto",
-    "latent_upscaler": "--latent-upscaler <name|path|off>",
+    "latent_upscaler": "--latent-upscaler <name|path|",  # 0.5.26 用 none 替代 off，取公共前缀兼容两版
 }
 
 
@@ -1473,6 +1572,40 @@ def _cap_probe_key(exe: Path) -> str:
         return f"{str(exe).lower()}|{st.st_mtime_ns}|{st.st_size}"
     except Exception:
         return str(exe).lower()
+
+
+_PREVIEW_ENDPOINT_CACHE: dict[str, str] = {}
+
+
+def detect_preview_endpoint(exe: Path | None = None) -> str:
+    """识别引擎二进制里编译进的预览端点类型，供 HTTP 预览后备方案判断。
+
+    official_png = 官方 0.5.26 (GET /v1/videos/{id}/preview 返回 image/png + X-Tela-Preview-Step)；
+    none = 老版本无端点。按 exe 的 mtime/size 缓存，分块读取避免整文件入内存。
+    """
+    target = exe or TELA_EXE
+    key = _cap_probe_key(target)
+    cached = _PREVIEW_ENDPOINT_CACHE.get(key)
+    if cached is not None:
+        return cached
+    result = "none"
+    if target.is_file():
+        try:
+            with open(target, "rb") as fh:
+                tail = b""
+                while True:
+                    chunk = fh.read(1 << 20)
+                    if not chunk:
+                        break
+                    buf = tail + chunk
+                    if b"X-Tela-Preview-Step" in buf or b"preview_not_ready" in buf:
+                        result = "official_png"
+                        break
+                    tail = buf[-64:]
+        except OSError:
+            result = "none"
+    _PREVIEW_ENDPOINT_CACHE[key] = result
+    return result
 
 
 def parse_engine_help(help_text: str, version: str = "") -> dict[str, Any]:
@@ -1555,6 +1688,7 @@ def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dic
                     "spectral", "video_codec", "latent_upscaler"):
             feats[cap] = False
         data["features"] = feats
+    data["preview_endpoint"] = detect_preview_endpoint(target)
     _CAP_PROBE_CACHE["key"] = key
     _CAP_PROBE_CACHE["data"] = data
     return dict(data)
@@ -1890,6 +2024,38 @@ def _reference_diagnostics(req: Any) -> dict[str, Any]:
     }
 
 
+def _collect_system_profile(doc: dict[str, Any] | None = None) -> dict[str, Any]:
+    """采集用户电脑配置写入运行日志头，便于用户反馈日志时辅助推断环境问题。
+
+    纯静态信息（系统/CPU/内存/GPU/驱动/Python），调用极轻量；GPU 优先复用 doctor
+    已采集的结果，缺失时再落到 sysmon 静态查询。任何一项失败都不影响日志写入。
+    """
+    prof: dict[str, Any] = {
+        "os": platform.platform(),
+        "os_version": platform.version(),
+        "cpu": sysmon.cpu_name(),
+        "cpu_cores": os.cpu_count() or 0,
+        "python_version": platform.python_version(),
+    }
+    try:
+        prof["ram_total_gb"] = sysmon.memory_info().get("total_gb", 0)
+    except Exception:
+        prof["ram_total_gb"] = 0
+    d = doc or {}
+    prof["gpu"] = str(d.get("gpu_name") or "")
+    prof["vram_total_gb"] = d.get("vram_total_gb", 0)
+    prof["cuda_driver"] = d.get("cuda_driver_version", 0)
+    prof["tela_version"] = str(d.get("tela_version") or "")
+    if not prof["gpu"]:
+        try:
+            g = sysmon.gpu_info()
+            prof["gpu"] = str(g.get("name") or "")
+            prof["vram_total_gb"] = g.get("vram_total_gb", 0)
+        except Exception:
+            pass
+    return prof
+
+
 def _write_param_snapshot(log_path: Path, task_type: str, title: str, args: tuple[Any, ...]) -> None:
     """Write a full parameter snapshot header into a per-run log file."""
     header: dict[str, Any] = {
@@ -1898,7 +2064,9 @@ def _write_param_snapshot(log_path: Path, task_type: str, title: str, args: tupl
         "title": title,
         "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "app_version": APP_VERSION,
+        "frontend_version": _LAST_FRONTEND_VERSION,
         "python": sys.executable,
+        "python_version": platform.python_version(),
         "workdir": str(ROOT_DIR),
     }
     # Convention: start_task(type, title, fn, req, cfg, doc, ...)
@@ -1913,6 +2081,17 @@ def _write_param_snapshot(log_path: Path, task_type: str, title: str, args: tupl
                 header["reference_diagnostics"] = diag
         except Exception:
             pass
+    # 用户电脑配置随日志落盘：反馈日志时据此还原环境辅助推断。
+    try:
+        header["system"] = _collect_system_profile(header.get("doctor"))
+    except Exception:
+        pass
+    header["tela_version"] = str(
+        (header.get("doctor") or {}).get("tela_version")
+        or (header.get("config") or {}).get("tela_version")
+        or (header.get("system") or {}).get("tela_version")
+        or ""
+    )
     try:
         with open(log_path, "a", encoding="utf-8") as lf:
             lf.write("=== PARAMETER SNAPSHOT (JSON) ===\n")
@@ -1922,20 +2101,88 @@ def _write_param_snapshot(log_path: Path, task_type: str, title: str, args: tupl
         pass
 
 
+_RUN_PARAM_KEYS = (
+    "mode", "submode", "checkpoint", "ckpt", "text_encoder", "dit_quant", "attn_quant",
+    "vae_dec", "quant", "steps", "width", "height", "size", "frames", "seconds",
+    "duration", "fps", "seed", "cfg", "sampler", "shift", "lora", "lora_strength",
+    "audio", "crf", "pix_fmt", "spark", "window_mode", "window_frames", "window_overlap",
+    "ref_size", "preview_enabled", "ram_budget", "scale", "upscale_model",
+)
+_MODEL_BANNER_KEYS = (
+    "checkpoint", "ckpt", "text_encoder", "plato_key", "lora", "lora2",
+    "dwd_adapter", "latent_model", "upscaler",
+)
+
+
+def _format_run_banner(task_type: str, title: str, args: tuple[Any, ...]) -> list[str]:
+    """人眼可读的版本/完整设备/完整模型/关键参数摘要，随运行日志落盘并推到前端日志面板。"""
+    # start_task 约定 args=(req, cfg, doc, ...)：合并 cfg 与 doctor，优先拿 doctor 的完整设备字段。
+    d: dict[str, Any] = {}
+    for a in args[1:4]:
+        if isinstance(a, dict):
+            d.update(a)
+    try:
+        sysp = _collect_system_profile(d)
+    except Exception:
+        sysp = {}
+    fv = _LAST_FRONTEND_VERSION
+    tela_v = str(d.get("tela_version") or sysp.get("tela_version") or "")
+    lines = [
+        f"[版本] 后端 v{APP_VERSION} | 前端 {('v' + fv) if fv else '未知'}"
+        f" | Python {platform.python_version()}"
+        + (f" | tela {tela_v}" if tela_v else ""),
+        f"[设备] {sysp.get('os') or '?'} · "
+        f"CPU {sysp.get('cpu') or '?'} ({sysp.get('cpu_cores') or 0}核) · "
+        f"内存 {float(sysp.get('ram_total_gb') or 0):.1f}G · "
+        f"GPU {sysp.get('gpu') or '?'} {float(sysp.get('vram_total_gb') or 0):.1f}G"
+        + (f" · 驱动 {sysp.get('cuda_driver')}" if sysp.get("cuda_driver") else ""),
+    ]
+    req = args[0] if args else None
+    data: dict[str, Any] = {}
+    if isinstance(req, dict):
+        data = req
+    elif req is not None:
+        try:
+            data = req.model_dump() if hasattr(req, "model_dump") else dict(vars(req))
+        except Exception:
+            data = {}
+    # 完整模型信息：逐项列出实际参与本次任务的模型文件，不截断，便于从日志直接还原组合。
+    model_kv: list[str] = []
+    for key in _MODEL_BANNER_KEYS:
+        val = data.get(key)
+        if val is None or val == "" or val == "auto" or isinstance(val, (dict, list)):
+            continue
+        model_kv.append(f"{key}={val}")
+    if model_kv:
+        lines.append("[模型] " + " · ".join(model_kv))
+    kv: list[str] = []
+    for key in _RUN_PARAM_KEYS:
+        if key in _MODEL_BANNER_KEYS or key not in data:
+            continue
+        val = data[key]
+        if val is None or val == "" or val is False or isinstance(val, (dict, list)):
+            continue
+        s = str(val)
+        if len(s) > 60:
+            s = "…" + s[-48:]
+        kv.append(f"{key}={s}")
+        if len(kv) >= 14:
+            break
+    if kv:
+        lines.append("[参数] " + " · ".join(kv))
+    return lines
+
+
 def fmt_elapsed(sec: float) -> str:
-    """Formats elapsed duration in seconds cleanly (e.g. 48.2 秒 / 5 分 12 秒 / 1 小时 04 分)."""
+    """Independent wall-clock duration as HH:MM:SS (whole seconds)."""
     try:
         sec = max(0.0, float(sec))
     except (TypeError, ValueError):
-        return "-"
-    if sec < 60:
-        return f"{sec:.1f} 秒"
-    total = int(round(sec))
+        return "00:00:00"
+    total = int(sec)
     h, rem = divmod(total, 3600)
     m, s = divmod(rem, 60)
-    if h:
-        return f"{h} 小时 {m:02d} 分"
-    return f"{m} 分 {s:02d} 秒"
+    return f"{h:02d}:{m:02d}:{s:02d}"
 
 
 class TelaHudParser:
@@ -2195,10 +2442,51 @@ def _hud_bar_ratio(plain: str) -> float:
     return max(0.0, min(1.0, sum(_HUD_BAR_CHARS.get(ch, 0.0) for ch in bar) / max(1, len(bar))))
 
 
+_HUD_STEP_LINE_RE = re.compile(r"\b(step|done)\s+(\d+)\s*/\s*(\d+)\b", re.IGNORECASE)
+_HUD_BLOCKS_LINE_RE = re.compile(r"\b(\d+)\s*/\s*(\d+)\s*blocks?\b", re.IGNORECASE)
+_HUD_SECONDS_RE = re.compile(r"([\d.]+)\s*s\b", re.IGNORECASE)
+_HUD_ETA_RE = re.compile(r"~\s*([\d.]+)\s*s", re.IGNORECASE)
+
+
+def _hud_line_score(plain: str) -> tuple[int, int, int, float, float]:
+    """按信息量给 HUD 行打分：done > step > 阶段行 > 加载块计数。
+
+    同类取步数更大、行内进度条更满、累计秒更久的一条，避免拿帧内残留旧行。
+    """
+    p = plain or ""
+    sec_m = _HUD_SECONDS_RE.search(p)
+    sec = float(sec_m.group(1)) if sec_m else 0.0
+    m = _HUD_STEP_LINE_RE.search(p)
+    if m:
+        return (4 if m.group(1).lower() == "done" else 3,
+                int(m.group(2)), int(m.group(3)), _hud_bar_ratio(p), sec)
+    if re.search(r"\b(encode|decode)\b", p, re.IGNORECASE):
+        return (2, 0, 0, _hud_bar_ratio(p), sec)
+    bm = _HUD_BLOCKS_LINE_RE.search(p)
+    if bm:
+        return (1, int(bm.group(1)), int(bm.group(2)), _hud_bar_ratio(p), sec)
+    if _HUD_MILESTONE_RE.search(p):
+        return (0, 0, 0, _hud_bar_ratio(p), sec)
+    return (-1, 0, 0, 0.0, 0.0)
+
+
+def _pick_best_hud_line(lines: list[str]) -> str:
+    """从一帧 HUD 快照的多行里择优选一行（去 ANSI 与装饰块）用于日志/进度解析。"""
+    best = ""
+    best_score = (-1, 0, 0, 0.0, 0.0)
+    for raw_ln in lines or []:
+        plain = ANSI_RE.sub("", raw_ln).replace("▀", "").strip()
+        if plain and _hud_line_score(plain) > best_score:
+            best_score = _hud_line_score(plain)
+            best = plain
+    return best
+
+
 class TaskManager:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.running = False
+        self.run_seq = 0
         self.task_type = ""
         self.title = ""
         self.progress_text = ""
@@ -2224,6 +2512,14 @@ class TaskManager:
         # 否则 self.log() 会把心跳本身写成阶段，导致每条日志越滚越长。
         self.engine_stage: str = ""
         self._last_hud_milestone: str = ""
+        self._last_step_key: tuple[int, int] | None = None
+        # encode/decode 的 HUD 行是「原地刷新的字符动画 + 累计秒数」，不是进度条。
+        # 动画字符来回滚动，秒数是全任务时钟；中间帧没有信息量。日志只记两条：
+        # 进入阶段记「开始文本编码/解码」+ 起始单调时钟，离开阶段记「完成，用时 X 秒」。
+        self._phase_started_at: float = 0.0
+        # Independent wall-clock timer for the current generation stage.
+        self.phase_label: str = "加载模型"
+        self.phase_started_at: float = 0.0
         self.current_run_log: Path | None = None
         self.subscribers: list[queue.Queue[dict[str, Any]]] = []
 
@@ -2234,14 +2530,90 @@ class TaskManager:
         cleaned = re.sub(r"^[\s▀░▒▓█→·.]+", "", cleaned)
         if not cleaned:
             return
+        sm = _HUD_STEP_LINE_RE.search(cleaned)
+        if sm:
+            # 采样/完成行按 (类型, 已步数, 总步数) 去重：逐步记录真实进度，
+            # 不再因 base_key 恒为 "step" 而永久停在第一步；同一步的高频重绘不刷屏。
+            kind = sm.group(1).lower()
+            step, total = int(sm.group(2)), max(1, int(sm.group(3)))
+            base_key = "done" if kind == "done" else "step"
+            # done N/M 与 step N/M 视为同一进度点，避免收尾时重复打两条 N/M。
+            step_key = (step, total)
+            if step_key == self._last_step_key:
+                return
+            self._last_step_key = step_key
+            self.engine_stage = cleaned[:70]
+            if base_key != self._last_hud_milestone:
+                _PHASE_LABELS = {"loading": "加载模型", "encode": "文本编码", "step": "采样",
+                                 "decode": "解码", "done": "封装输出"}
+                self.phase_label = _PHASE_LABELS.get(base_key, self.phase_label)
+                self.phase_started_at = time.monotonic()
+            if self._last_hud_milestone in ("encode", "decode"):
+                self._close_phase_log()
+            self._last_hud_milestone = base_key
+            sec_m = _HUD_SECONDS_RE.search(cleaned)
+            eta_m = _HUD_ETA_RE.search(cleaned)
+            suffix = f" · 累计 {sec_m.group(1)} s" if sec_m else ""
+            if eta_m:
+                suffix += f" · 预计 ~{eta_m.group(1)} s"
+            self.log(f"[Tela] {'采样完成' if kind == 'done' else '采样'} {step}/{total} 步{suffix}")
+            # 实测驱动：Viggle Remake 等引擎即使未下发 --window-frames，也可能按内部窗口上限
+            # 自动切段（如 10s 片段报 12 步 = 2 段 × 6 步）。首次看到真实总步数时如实补日志
+            # 并修正 run_meta，避免界面继续显示「整段直出 / 1 段」。
+            rm = self.run_meta if isinstance(self.run_meta, dict) else {}
+            if rm.get("engine_split_detect") and step == 1:
+                planned = int(rm.get("planned_steps") or 0)
+                if planned > 0 and total > planned and total % planned == 0:
+                    detected = total // planned
+                    if int(rm.get("segments") or 1) != detected:
+                        self.log(
+                            f"⚠ 引擎实际分段：{detected} 段 × {planned} 步 = {total} 次采样"
+                            f"（未下发 --window-frames，由引擎内部自动切窗，片段 {rm.get('clip_dur', '—')}s）"
+                        )
+                        patched = dict(rm)
+                        patched.update({
+                            "segments": detected,
+                            "steps_total": planned,
+                            "use_window": True,
+                            "segment_source": "engine",
+                        })
+                        self.set_run_meta(patched)
+            return
         m = _HUD_MILESTONE_RE.search(cleaned)
         if not m:
             return
         key = m.group(1).lower()
+        # step/done 里程碑带步数（如 "step 1/4"），阶段名只取首个词，
+        # 否则 "step 1/4" 查不到阶段标签、且每一步都会误判成阶段切换。
+        base_key = key.split()[0]
         self.engine_stage = cleaned[:70]
-        if key != self._last_hud_milestone:
-            self._last_hud_milestone = key
+        if base_key != self._last_hud_milestone:
+            _PHASE_LABELS = {"loading": "加载模型", "encode": "文本编码", "step": "采样",
+                             "decode": "解码", "done": "封装输出"}
+            self.phase_label = _PHASE_LABELS.get(base_key, self.phase_label)
+            self.phase_started_at = time.monotonic()
+        if base_key in ("encode", "decode"):
+            # 字符动画是原地刷新，秒数是全任务累计时间，中间帧没有信息量。
+            # 只记首尾两条：首次进入记开始，离开/结束时记用时。
+            if base_key != self._last_hud_milestone:
+                self._last_hud_milestone = base_key
+                self._phase_started_at = time.monotonic()
+                self.log(f"[Tela] 开始{'文本编码' if base_key == 'encode' else '解码'}")
+            return
+        # 切到非编码/解码阶段：先把上一个长阶段收尾记用时。
+        if self._last_hud_milestone in ("encode", "decode"):
+            self._close_phase_log()
+        if base_key != self._last_hud_milestone:
+            self._last_hud_milestone = base_key
             self.log(f"[Tela] {cleaned[:160]}")
+
+    def _close_phase_log(self) -> None:
+        """任务结束/阶段切换时，给 encode/decode 补一条用时日志。"""
+        phase = self._last_hud_milestone
+        if phase in ("encode", "decode") and self._phase_started_at > 0:
+            dur = max(0.0, time.monotonic() - self._phase_started_at)
+            self.log(f"[Tela] {'文本编码' if phase == 'encode' else '解码'}完成，用时 {dur:.1f} 秒")
+        self._phase_started_at = 0.0
 
     def _broadcast(self, payload: dict[str, Any]) -> None:
         for q in list(self.subscribers):
@@ -2311,13 +2683,13 @@ class TaskManager:
 
     def update_hud(self, lines: list[str]) -> None:
         self.hud_lines = list(lines)
-        for raw_ln in lines:
-            plain = ANSI_RE.sub("", raw_ln).replace("▀", "").strip()
-            if plain and _HUD_MILESTONE_RE.search(plain):
-                self.progress_text = plain[:140]
-                self._record_hud_milestone(plain)
-                self._record_progress(plain)
-                break
+        # 一帧 HUD 快照常同时含加载/采样/汇总多行，择优取信息量最大的一行，
+        # 避免旧帧残留的 step 1/8 抢过最新的 step 8/8。
+        plain = _pick_best_hud_line(lines)
+        if plain:
+            self.progress_text = plain[:140]
+            self._record_hud_milestone(plain)
+            self._record_progress(plain)
         self._broadcast({"hud_lines": self.hud_lines})
 
     def update_hud_status(self, raw_line: str) -> None:
@@ -2369,6 +2741,7 @@ class TaskManager:
             if self.running:
                 raise HTTPException(status_code=409, detail=f"当前正在执行任务：{self.title}，请等待完成或先点击停止。")
             self.running = True
+            self.run_seq += 1
             self.task_type = task_type
             self.title = title
             self.progress_text = "正在启动..."
@@ -2387,6 +2760,10 @@ class TaskManager:
             self.hud_status = ""
             self.run_meta = {}
             self._last_hud_milestone = ""
+            self._last_step_key = None
+            self._phase_started_at = 0.0
+            self.phase_label = "加载模型"
+            self.phase_started_at = self.started_at
             self._broadcast({"clear_hud": True})
             try:
                 DEBUG_LOG_FILE.write_text(
@@ -2411,6 +2788,8 @@ class TaskManager:
             self.log(f"▶ 开始任务：{title} (类型={task_type})")
             if self.current_run_log is not None:
                 self.log(f"📄 完整运行日志：{self.current_run_log}")
+            for _banner_line in _format_run_banner(task_type, title, args):
+                self.log(_banner_line)
             self.log(f"[调试信息] Python={sys.executable} | 工作目录={ROOT_DIR}")
             try:
                 res = target_fn(*args)
@@ -2421,21 +2800,36 @@ class TaskManager:
                     self.last_result = res or {"ok": True}
                     self.log(f"✅ 任务完成：{title}")
             except RuntimeError as exc:
-                self.last_error = str(exc)
-                self.log(f"❌ 任务未完成：{exc}")
+                if self.cancel_flag:
+                    self.last_error = "任务已手动取消"
+                    self.log("⏹ 任务已由用户手动取消。")
+                else:
+                    self.last_error = str(exc)
+                    self.log(f"❌ 任务未完成：{exc}")
             except Exception as exc:
-                self.last_error = str(exc)
-                self.log(f"❌ 程序内部异常：{exc}")
+                if self.cancel_flag:
+                    self.last_error = "任务已手动取消"
+                    self.log("⏹ 任务已由用户手动取消。")
+                else:
+                    self.last_error = str(exc)
+                    self.log(f"❌ 程序内部异常：{exc}")
                 for tb_line in traceback.format_exc().splitlines():
                     if tb_line.strip():
                         self.log(f"  [Traceback] {tb_line}")
             finally:
+                # 若任务在编码/解码阶段被中断或失败，补一条用时收尾日志。
+                try:
+                    self._close_phase_log()
+                except Exception:
+                    pass
                 with self.lock:
                     self.proc = None
                     self.running = False
                     if self.started_at:
                         self.elapsed_sec = round(time.monotonic() - self.started_at, 1)
-                    if self.last_error:
+                    if self.cancel_flag:
+                        self.progress_text = f"总耗时 {fmt_elapsed(self.elapsed_sec)} · 已手动取消"
+                    elif self.last_error:
                         self.progress_text = f"总耗时 {fmt_elapsed(self.elapsed_sec)} · 已中止"
                     else:
                         self.progress_text = f"总耗时 {fmt_elapsed(self.elapsed_sec)}"
@@ -2453,7 +2847,13 @@ class TaskManager:
         sec = self.elapsed_sec
         if self.running and self.started_at:
             sec = max(0.0, time.monotonic() - self.started_at)
-        return round(sec, 1), (fmt_elapsed(sec) if sec else "")
+        return round(sec, 1), fmt_elapsed(sec)
+
+    def phase_elapsed(self) -> tuple[str, str]:
+        """Current stage label and its independent wall-clock duration (HH:MM:SS)."""
+        if not self.running or not self.phase_started_at:
+            return self.phase_label, "00:00:00"
+        return self.phase_label, fmt_elapsed(time.monotonic() - self.phase_started_at)
 
     def _write_run_summary(self) -> None:
         """Append a final result block to the per-run log file."""
@@ -2466,6 +2866,7 @@ class TaskManager:
             "ended_at": datetime.datetime.now().isoformat(timespec="seconds"),
             "elapsed_sec": self.elapsed_sec,
             "ok": not bool(self.last_error),
+            "cancelled": bool(self.cancel_flag),
             "error": self.last_error or None,
             "result": _serialize_log_params(self.last_result) if self.last_result is not None else None,
         }
@@ -2501,23 +2902,8 @@ class TaskManager:
         merged_env["NO_COLOR"] = "1"
         merged_env["PIP_PROGRESS_BAR"] = "on"
         merged_env["TQDM_MININTERVAL"] = "1.0"
-        # 模型根目录统一走环境变量：tela 一旦看到 --models，就会禁用 COMFYUI_MODELS
-        # 只读回退根目录，导致附加目录里的 video VAE 等资源找不到。
-        # TELA_MODELS = 主目录（可写）；COMFYUI_MODELS = 单一只读回退根，
-        # 由 resolve_comfyui_models_root 挑选含 VAE 的附加目录（多个则桥接聚合），
-        # 让分布在任意多附加目录的 VAE 都能被引擎找到。
-        try:
-            _mc = load_config()
-            _dirs = [str(p) for p in (_mc.get("model_dirs") or [_mc.get("models_dir", "")]) if str(p).strip()]
-            if _dirs:
-                merged_env["TELA_MODELS"] = _dirs[0]
-            _comfy_root = resolve_comfyui_models_root(_mc)
-            if _comfy_root:
-                merged_env["COMFYUI_MODELS"] = _comfy_root
-            else:
-                merged_env.pop("COMFYUI_MODELS", None)
-        except Exception:
-            pass
+        # 与 serve / doctor 共用同一套模型根注入，避免系统残留 TELA_MODELS 干扰。
+        _inject_engine_model_env(merged_env)
         if env:
             for k, v in env.items():
                 if v == "":
@@ -2571,11 +2957,9 @@ class TaskManager:
                     if proc.poll() is not None or self.cancel_flag:
                         break
                     elapsed = time.monotonic() - t0
-                    # 只报运行时长和真实 HUD 阶段；不再展示不可靠的推算百分比。
-                    # 视频超分时 tela 恒为 step 1/1，推算值会长期停在 96%，反而误导用户。
-                    stage = (self.engine_stage or "").strip()
-                    detail = f" · {stage}" if stage else ""
-                    self.log(f"引擎运行中 · 已用 {fmt_elapsed(elapsed)}{detail}")
+                    # 独立墙钟计时：总用时 + 当前阶段用时，均为 HH:MM:SS。
+                    phase_label, phase_text = self.phase_elapsed()
+                    self.log(f"引擎运行中 · 已用 {fmt_elapsed(elapsed)} · {phase_label} {phase_text}")
 
             threading.Thread(target=_heartbeat, name="jv-engine-heartbeat", daemon=True).start()
 
@@ -2634,6 +3018,8 @@ class TaskManager:
                         pass
 
         rc = proc.wait()
+        if self.cancel_flag:
+            self.log("[CANCEL] 子进程已按用户手动终止退出")
         self.log(f"[EXIT] 子进程退出码: {rc}")
         with self.lock:
             self.proc = None
@@ -2651,6 +3037,7 @@ class TaskManager:
 
     def cancel(self) -> None:
         self.cancel_flag = True
+        self.log("⏹ 收到手动终止请求，正在停止子进程…")
         with self.lock:
             if self.proc and self.proc.poll() is None:
                 try:
@@ -2660,6 +3047,387 @@ class TaskManager:
 
 
 TASKS = TaskManager()
+
+
+# ---------------------------------------------------------------------------
+# 引擎运行模式分派（v0.1.6 B30）：render=每次新进程（默认）；serve=常驻服务。
+# 只有 engine_mode=serve 才走 serve 链路；任何异常都记录并回退，不影响 render。
+# ---------------------------------------------------------------------------
+def _serve_enabled(cfg: dict[str, Any] | None = None) -> bool:
+    """Generation always uses the one-shot render process."""
+    return False
+
+
+def _serve_fingerprint(boot_args: list[str]) -> str:
+    """serve 启动时绑定模型/精度/显存；这些参数变化才需要重启。"""
+    joined = "|".join(str(x) for x in boot_args)
+    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+
+def _serve_preview_mode(req: Any, cfg: dict[str, Any] | None = None) -> str:
+    """serve 端预览模式：off / linear / vae，与前端「采样预览」选择一致。
+
+    serve 用请求级 preview 字段，引擎按 TELA_MODELS/vae_approx/ 查找 TAEH3；
+    安装了解码器时下发 vae，HTTP 预览帧为带纹理细节的真彩 PNG；缺解码器时
+    降级 linear，避免预览失败拖垮生成。
+    """
+    mode = str(getattr(req, "preview_mode", "neural") or "neural").strip().lower()
+    if mode == "off":
+        return "off"
+    if mode == "neural" and _taeh3_preview_installed(cfg):
+        return "vae"
+    return "linear"
+
+
+def _run_serve_generation(
+    cmd: list[str],
+    out_path: Path,
+    req: Any,
+    cfg: dict[str, Any],
+) -> int:
+    """用常驻 serve 执行生成，把成品写到 out_path。成功返回 0，失败返回非 0。
+
+    进度写 TASKS.progress_pct；预览 PNG 走 TASKS 广播（若前端已接）；取消由
+    TASKS.cancel_flag 驱动、转 DELETE /v1/videos/{id}。失败时抛 serve 错误由上层兜底。
+    """
+    from jeekvision.serve_client import build_video_spec, parse_cli_plan, ServeError
+
+    boot_args, _top, _opts = parse_cli_plan(cmd)
+    fp = _serve_fingerprint(boot_args)
+    mgr = serve_client.init_serve_manager(
+        TELA_EXE, bin_dir=BIN_DIR, log=TASKS.log,
+        base_env=_inject_engine_model_env(_engine_subprocess_env(TELA_EXE), cfg),
+    )
+    mgr.ensure(boot_args, fp, timeout=1800.0)
+
+    spec = build_video_spec(cmd, preview=_serve_preview_mode(req, cfg))
+    # --start-free 下模型在首次渲染时才加载，首条任务仍需等待一次冷加载（后续秒级）。
+    if mgr.fingerprint and not getattr(mgr, "_first_run_done", False):
+        TASKS.log("[serve] 首次任务：常驻服务将加载模型（约一次冷加载），后续任务秒级启动。")
+    job_id = mgr.submit(spec)
+    mgr._first_run_done = True
+    TASKS.log(f"[serve] 任务已提交 id={job_id}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    last_step = ""
+    have_preview = ""
+    poll = 0.0
+    while True:
+        # 取消：DELETE 单个任务，不影响常驻进程
+        if TASKS.cancel_flag:
+            TASKS.log("[serve] 收到取消，停止当前任务…")
+            try:
+                mgr.cancel(job_id)
+            except Exception:
+                pass
+            return 130
+
+        state = mgr.status(job_id)
+        status = str(state.get("status") or "").lower()
+        prog = state.get("progress")
+        if isinstance(prog, (int, float)):
+            TASKS.progress_pct = round(min(99.0, max(0.0, float(prog))), 1)
+
+        if status == "completed":
+            TASKS.progress_pct = 100.0
+            break
+        if status in ("failed", "cancelled", "canceled"):
+            err = state.get("error") or ""
+            if isinstance(err, dict):
+                err = err.get("message") or str(err)
+            raise ServeError(f"serve 生成失败: {err or status}")
+
+        # 预览轮询（每 2.5 秒），PNG 字节广播给前端；失败静默忽略
+        if status == "in_progress" and time.monotonic() - poll >= 2.5:
+            poll = time.monotonic()
+            got = mgr.preview(job_id)
+            if got:
+                png, step = got
+                if step and step != have_preview:
+                    have_preview = step
+                    try:
+                        TASKS._broadcast({"type": "serve_preview", "png": base64.b64encode(png).decode("ascii"), "step": step})
+                        TASKS.log(f"[serve] 预览已更新 step={step}")
+                    except Exception:
+                        pass
+        time.sleep(1.0)
+
+    data = mgr.content(job_id)
+    out_path.write_bytes(data)
+    # 常驻模式：任务完成后保留模型与显存驻留，下次任务秒级启动。
+    # 不再主动 free_vram——那会每次把模型卸掉，等于常驻失效；
+    # 显存由引擎的 --idle-unload-seconds 空闲策略自行管理，用户也可手动「释放模型和缓存」。
+    return 0
+
+
+# ===== v0.1.7 B34：分段视频两阶段 latent 兜底（先采样存 latent，再单独解码）=====
+# 官方 two-pass latent handoff：
+#   阶段1  -o <latent>.safetensors  → 引擎自动 --decode=off，只采样不解码，落盘完整 latent。
+#   阶段2  --canvas <latent>.safetensors --denoise 0.35 --sampler euler --steps 4 -o <out>.mp4
+# 注意：阶段2 并非纯 VAE 解码——它重新加载模型+文本编码+DiT 4步重绘+VAE 解码，
+#      耗时接近重采样一遍。默认已关闭（latent_twopass=off），仅在用户手动开启时启用。
+#      价值仅在于阶段1 采样结果先落盘；阶段2 失败时 latent 仍在，可重试不必重跑采样。
+LATENT_DIR = CACHE_DIR / "latents"
+
+
+def _latent_dir() -> Path:
+    LATENT_DIR.mkdir(parents=True, exist_ok=True)
+    return LATENT_DIR
+
+
+def _latent_paths_for(out_path: Path) -> tuple[Path, Path]:
+    """返回 (latent.safetensors, sidecar.json)。文件名与成品同名，便于对应。"""
+    stem = re.sub(r"[^A-Za-z0-9_-]", "_", out_path.stem) or "latent"
+    ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
+    base = _latent_dir() / f"{stem}_{ts}"
+    return base.with_suffix(".safetensors"), base.with_suffix(".json")
+
+
+def _cmd_has_flag(cmd: list[str], *names: str) -> bool:
+    return any(n in cmd for n in names)
+
+
+def _cmd_take_value(cmd: list[str], flag: str) -> str:
+    """取 --flag 后的值；不存在返回空串。"""
+    try:
+        i = cmd.index(flag)
+        return str(cmd[i + 1]) if i + 1 < len(cmd) else ""
+    except (ValueError, IndexError):
+        return ""
+
+
+def _build_latent_pass_cmd(cmd: list[str], latent_path: Path) -> list[str]:
+    """阶段1：把 -o 改指向 .safetensors，并显式 --decode off。
+    保留 window / prompt / ref / LoRA / 采样参数等全部采样期配置，只改输出与解码开关。
+    """
+    c = list(cmd)
+    # 精确删除 --decode 及其取值，避免误删别处的 on/off 文本（.safetensors 后缀本就自动 off，显式更稳）。
+    while "--decode" in c:
+        i = c.index("--decode")
+        del c[i : i + 2]
+    if "-o" in c:
+        i = c.index("-o")
+        c[i + 1] = str(latent_path)
+    else:
+        c += ["-o", str(latent_path)]
+    c += ["--decode", "off"]
+    return c
+
+
+def _build_decode_pass_cmd(
+    cmd: list[str], latent_path: Path, out_path: Path, denoise: float = 0.35
+) -> list[str]:
+    """阶段2：从 latent 重新解码出片。
+    以原命令为底，只保留"解码所需"的骨架：exe/device/checkpoint/quant/LoRA/尺寸/帧数/
+    audio/crf/pix-fmt/seed — 去掉 window(用 latent 的几何，无需二次分窗)、
+    ref、采样步数/采样器（解码只需少量 refine 步）、预览、以及阶段1 的 decode off。
+
+    v0.1.7 B41 修复：--prompt 必须保留。tela 0.5.26 的 render 子命令即使走
+    --canvas <latent> --denoise <d> 也强制要求 --prompt（用法首行即 --prompt <text|@file>），
+    缺了会直接报 "--prompt is missing" 退出码 1。保留原提示词既满足校验，
+    也使 4 步 Euler 精修与原采样条件一致。
+    """
+    c = list(cmd)
+    # 删除阶段1 专属与采样期参数（解码阶段不需要，留着反而触发 window 采样）。
+    drop_flags = {
+        "--decode", "--window-frames", "--window-overlap", "--window-rope",
+        "--window-blend", "--prefix-noise-aug", "--prompt-neg",
+        "--ref", "--refmod", "--pins", "--keyframe-until", "--first-frame",
+        "--last-frame", "--shots", "--dwd-adapter", "--latent-upscaler",
+        "--upscaler", "--step-cache", "--step-cache-thresh", "--step-cache-alpha",
+        "--preview", "--preview-scale", "--stop-after-step", "--stop-preview",
+        "--resume-step", "--remake", "--facefix", "--mask", "--diff-diffusion",
+        "--controlnet", "--control", "--dub", "--extend", "--spectral",
+        "--guidance", "--slg", "--cfg", "--shift", "--knots", "--sampler",
+        "--steps", "--save-request", "--request", "--dry-run", "--explain",
+        "--denoise", "--spark-reblock-reuse",
+        # 注意：--spark / --spark-topk 等画质参数刻意保留，官方 handoff 阶段2 一样带 spark，
+        # 去掉会改变画面风格一致性；只删采样编排与 window 相关参数。
+    }
+    result: list[str] = []
+    i = 0
+    while i < len(c):
+        tok = c[i]
+        if tok in drop_flags:
+            # 该 flag 是否带值：这里统一吞掉下一个非 flag token（tela 参数均为 --k v 形式）。
+            if i + 1 < len(c) and not str(c[i + 1]).startswith("--"):
+                i += 2
+            else:
+                i += 1
+            continue
+        if tok == "-o":
+            if i + 1 < len(c):
+                i += 2
+            else:
+                i += 1
+            continue
+        result.append(tok)
+        i += 1
+    # --canvas 指向阶段1 的 latent；denoise 走官方 handoff 的 0.35；euler + 4 步精修。
+    result += [
+        "--canvas", str(latent_path),
+        "--denoise", f"{denoise:.2f}",
+        "--sampler", "euler",
+        "--steps", "4",
+        "--spark-reblock-reuse", "off",   # 官方建议：windowed/少步 refine 时关闭块复用
+        "-o", str(out_path),
+    ]
+    return result
+
+
+def _ensure_decode_prompt(cmd: list[str], src_cmd: list[str] | None = None) -> list[str]:
+    """v0.1.7 B41：补齐解码命令的 --prompt（兼容 B34 旧 sidecar 缺 prompt 的记录）。
+
+    tela 0.5.26 render 即使 --canvas latent 也强制要求 --prompt；
+    旧记录 decode_cmd 里没带，优先从 src_cmd 还原原提示词，避免重跑采样。
+    """
+    if "--prompt" in cmd:
+        return cmd
+    prompt_val = _cmd_take_value(src_cmd or [], "--prompt")
+    if not prompt_val:
+        prompt_val = "consistent video continuation"
+    return list(cmd) + ["--prompt", prompt_val]
+
+
+def _write_latent_sidecar(
+    sidecar: Path, *, latent_path: Path, out_path: Path, decode_cmd: list[str],
+    src_cmd: list[str], meta: dict[str, Any] | None = None,
+) -> None:
+    """写 .json 侧车：记录重建解码命令所需信息，供「从 Latent 解码」复用。"""
+    payload = {
+        "version": 1,
+        "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "latent": str(latent_path),
+        "out": str(out_path),
+        "decode_cmd": decode_cmd,
+        "src_cmd": src_cmd,
+        "meta": meta or {},
+    }
+    try:
+        sidecar.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        TASKS.log(f"[latent] 侧车写入失败（不影响主流程）: {exc}")
+
+
+def _save_latent_meta(out_path: Path, payload: dict[str, Any]) -> None:
+    """成品 .meta.json 里追加 latent 路径，前端可显示"可重新解码"。"""
+    try:
+        meta_path = out_path.with_suffix(".meta.json")
+        data: dict[str, Any] = {}
+        if meta_path.is_file():
+            try:
+                data = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = {}
+        data.update(payload)
+        meta_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _video_latent_opts(cfg: dict[str, Any], eff: dict[str, Any], submode: str) -> dict[str, Any] | None:
+    """v0.1.7 B42：两阶段 latent 兜底已彻底移除，恒返回 None。
+
+    历史：两阶段第二段的 --canvas --denoise 会重新加载模型+编码+跑 DiT 4 步重绘，
+    工作量接近再采样一遍，并非纯 VAE 解码；已按用户要求删除该功能与所有用户入口。
+    底层 latent 存盘/解码函数保留，待官方 tela decode 纯 VAE 子命令发布后再接入。
+    """
+    return None
+
+
+def run_generation(
+    cmd: list[str],
+    out_path: Path,
+    req: Any,
+    cfg: dict[str, Any],
+    *,
+    env: dict[str, str] | None = None,
+    capture_tela_hud: bool = True,
+    heartbeat: bool = False,
+    latent_opts: dict[str, Any] | None = None,
+) -> int:
+    """生成入口统一分派：serve 模式走常驻链路，否则原样走 run_cmd。
+
+    latent_opts（v0.1.7 B34）：传入时启用两阶段 latent 兜底：
+      - 阶段1 采样存 latent；阶段2 从 latent 解码出片。
+      - 阶段2 失败时 latent 保留，可用「从 Latent 解码」重试。
+    仅 render 模式支持；serve 常驻模式忽略该参数（保持原链路）。
+    """
+    if _serve_enabled(cfg):
+        try:
+            return _run_serve_generation(cmd, out_path, req, cfg)
+        except Exception as exc:
+            TASKS.log(f"[serve] 常驻链路失败，尝试回退 render: {exc}")
+            # 关键：serve 失败时它可能已经把 14GB 文本编码器 + checkpoint 加载进内存。
+            # 不关进程就回退 render 会再加载一份 → 内存翻倍 → spill 磁盘 → 编码从几秒
+            # 拖到数百秒、硬盘 100% 随机读。必须先关常驻进程释放内存，再按 render 重跑。
+            try:
+                mgr = serve_client.get_serve_manager()
+                if mgr is not None:
+                    mgr.stop()
+                    TASKS.log("[serve] 已关闭失败的常驻进程，释放其占用的模型内存后再回退。")
+            except Exception:
+                pass
+            # 回退：重置取消标志（serve 已单独处理），按 render 重跑
+            TASKS.cancel_flag = False
+    if latent_opts:
+        return _run_two_pass_generation(
+            cmd, out_path, req, cfg, latent_opts,
+            env=env, capture_tela_hud=capture_tela_hud, heartbeat=heartbeat,
+        )
+    return TASKS.run_cmd(
+        cmd, env=env, capture_tela_hud=capture_tela_hud, heartbeat=heartbeat
+    )
+
+
+def _run_two_pass_generation(
+    cmd: list[str], out_path: Path, req: Any, cfg: dict[str, Any],
+    latent_opts: dict[str, Any], *,
+    env: dict[str, str] | None = None,
+    capture_tela_hud: bool = True,
+    heartbeat: bool = False,
+) -> int:
+    """分段视频两阶段：阶段1 采样存 latent → 阶段2 从 latent 解码。返回最终退出码。"""
+    denoise = float(latent_opts.get("denoise") or 0.35)
+    denoise = max(0.05, min(1.0, denoise))
+    latent_path, sidecar = _latent_paths_for(out_path)
+    decode_cmd = _build_decode_pass_cmd(cmd, latent_path, out_path, denoise=denoise)
+    pass1_cmd = _build_latent_pass_cmd(cmd, latent_path)
+    _write_latent_sidecar(
+        sidecar, latent_path=latent_path, out_path=out_path,
+        decode_cmd=decode_cmd, src_cmd=list(cmd),
+        meta={"denoise": denoise, "src_stem": out_path.stem},
+    )
+
+    TASKS.log("🧊 分两阶段出片：先采样并保存 Latent，再单独解码。注意解码步骤会重新加载模型、重新编码并跑 DiT 4 步，耗时接近再采样一遍。")
+    TASKS.log(f"[latent] 阶段1/2 采样 → {latent_path.name}")
+    rc1 = TASKS.run_cmd(
+        pass1_cmd, env=env, capture_tela_hud=capture_tela_hud, heartbeat=heartbeat
+    )
+    if TASKS.cancel_flag:
+        return rc1 or 130
+    if rc1 != 0 or not latent_path.is_file():
+        TASKS.log(f"[latent] 阶段1 采样失败（rc={rc1}），无 Latent 可兜底。")
+        return rc1 if rc1 != 0 else 1
+
+    size_mb = latent_path.stat().st_size / (1024 * 1024)
+    TASKS.log(f"[latent] ✅ 采样结果已落盘：{latent_path.name}（{size_mb:.1f} MB）")
+    TASKS.log(f"[latent] 阶段2/2 从 Latent 解码（denoise={denoise:.2f}，将重新加载模型+编码+DiT 4步，耗时接近重采样）…")
+    rc2 = TASKS.run_cmd(
+        decode_cmd, env=env, capture_tela_hud=capture_tela_hud, heartbeat=heartbeat
+    )
+    if rc2 == 0 and out_path.is_file():
+        _save_latent_meta(out_path, {
+            "latent": str(latent_path),
+            "latent_sidecar": str(sidecar),
+            "latent_denoise": denoise,
+        })
+    else:
+        TASKS.log(
+            f"[latent] ⚠️ 阶段2 解码失败（rc={rc2}），但采样结果已安全保存："
+            f"{latent_path.name}。可到『从 Latent 解码』重试，无需重跑 24 分钟采样。"
+        )
+    return rc2
 
 
 @asynccontextmanager
@@ -2683,6 +3451,13 @@ async def _app_lifespan(app):
 
     loop.set_exception_handler(_handle)
     yield
+    # 应用关闭：停掉常驻 serve，避免子进程残留占用显存/内存。
+    try:
+        mgr = serve_client.get_serve_manager()
+        if mgr:
+            mgr.stop()
+    except Exception:
+        pass
 
 
 app = FastAPI(title="吉客视界", version=APP_VERSION, lifespan=_app_lifespan)
@@ -2690,6 +3465,10 @@ app = FastAPI(title="吉客视界", version=APP_VERSION, lifespan=_app_lifespan)
 
 @app.middleware("http")
 async def _no_cache_web_assets(request, call_next):
+    global _LAST_FRONTEND_VERSION
+    fv = request.headers.get("x-jeekvision-frontend-version", "").strip()
+    if fv:
+        _LAST_FRONTEND_VERSION = fv[:64]
     response = await call_next(request)
     path = request.url.path
     if path == "/" or path.startswith("/static/"):
@@ -2706,6 +3485,28 @@ app.mount("/static", StaticFiles(directory=str(PACKAGE_DIR / "web")), name="stat
 # ==============================================================================
 # Media Probing, Frame/Size Grid & CLI Flag Resolution
 # ==============================================================================
+def _probe_image_size(file_path: Path) -> dict[str, Any]:
+    """用内置 ffprobe 读取图片宽高，供上传后立即显示分辨率。"""
+    ffprobe = find_tool("ffprobe")
+    res: dict[str, Any] = {"width": 0, "height": 0}
+    if not ffprobe or not file_path.is_file():
+        return res
+    try:
+        proc = subprocess.run(
+            [ffprobe, "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height", "-of", "json", str(file_path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        streams = json.loads(proc.stdout or "{}").get("streams") or []
+        if streams:
+            res["width"] = int(streams[0].get("width") or 0)
+            res["height"] = int(streams[0].get("height") or 0)
+    except Exception:
+        pass
+    return res
+
+
 def probe_media_file(file_path: Path) -> dict[str, Any]:
     ffprobe = find_tool("ffprobe")
     res: dict[str, Any] = {
@@ -2968,11 +3769,34 @@ def infer_lora_family(lora: str) -> str:
 
 
 _ACCEL_LORA_FAMILIES = {"lightx2v", "pika", "pika_8step"}
+# 加速/蒸馏 LoRA 的文件名特征（含 4step/8step turbo）。用于红线拦截：
+# 凡是走蒸馏步数的加速 LoRA，都不允许挂在原生 H3-Image（内置 6 步 PDD）上。
+# 注意：不把裸 "turbo" 当特征——Z-Image-Turbo 等风格 LoRA 名字里也有 turbo。
+# 加速 LoRA 必带 4step/8step，或家族已是 lightx2v/pika，或 turbo 与 h3/fl2v/ref2v 同现。
+_DISTILL_LORA_TOKENS = ("4step", "4_step", "8step", "8_step")
 
 
 def is_accel_lora(name: str) -> bool:
     """Only distilled/acceleration LoRAs may be auto-selected; style LoRAs are never auto-attached."""
     return infer_lora_family(name) in _ACCEL_LORA_FAMILIES
+
+
+def is_distill_accel_lora(name: str) -> bool:
+    """True for any distilled/acceleration LoRA, including fl2v/ref2v turbo 4step.
+
+    Unlike ``infer_lora_family`` (which drives sampler/step inference and must keep
+    the 4step→4-step semantic), this is a permissive detector used only by guardrails:
+    a 4step turbo must never be attached to the native H3-Image base.
+    """
+    low = (name or "").strip().lower()
+    if low in ("", "none", "auto"):
+        return False
+    if infer_lora_family(low) in _ACCEL_LORA_FAMILIES:
+        return True
+    if any(t in low for t in _DISTILL_LORA_TOKENS):
+        return True
+    # turbo + H3 加速上下文（fl2v/ref2v/anyflow/h3），排除 Z-Image-Turbo 之类风格 LoRA。
+    return "turbo" in low and any(x in low for x in ("h3", "fl2v", "ref2v", "anyflow"))
 
 
 def infer_lora_role(lora: str) -> str:
@@ -3271,25 +4095,56 @@ def resolve_chain_upscaler_spec(
     return resolved + text[len(base):]
 
 
-def append_preview_flag(cmd: list[str], req: Any) -> list[str]:
+def _taeh3_preview_installed(cfg: dict[str, Any] | None = None) -> bool:
+    """本机是否已装 TAEH3 神经预览解码器（引擎从 vae_approx/ 或 vae/ 找）。"""
+    mc = cfg if isinstance(cfg, dict) else load_config()
+    dirs = [str(p) for p in (mc.get("model_dirs") or [mc.get("models_dir", "")]) if str(p).strip()]
+    names = ("taeh3_decoder_int8.safetensors", "taeh3.safetensors")
+    for d in dirs:
+        for sub in ("vae_approx", "vae"):
+            for n in names:
+                if (Path(d) / sub / n).is_file():
+                    return True
+    return False
+
+
+def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = None) -> list[str]:
     """注入 --preview 模式（三选一），兼容旧请求只有 preview_enabled 的情况。
 
     linear = 经典色块预览（0.5.20 老逻辑、零额外下载、最稳）；
-    neural = TAEH3 神经预览（0.5.22 新增，需引擎支持且首次自动下载 9.9MB 解码器）；
-    off = 关闭。引擎不支持神经预览或缺模型时降级为 linear，避免下发无法渲染的模式。
+    neural = TAEH3 神经预览（0.5.22 新增，需引擎支持且本机已装 9.9MB 解码器）；
+    off = 关闭。引擎不支持或缺解码器时降级为 linear，避免下发后引擎联网下载失败报错。
     """
     if "--preview" in cmd:
         return cmd
     mode = str(getattr(req, "preview_mode", "") or "").strip().lower()
     if mode not in ("linear", "neural", "off"):
-        # 旧请求体：只有 preview_enabled 布尔值。
-        mode = "linear" if bool(getattr(req, "preview_enabled", True)) else "off"
+        # 旧请求体：只有 preview_enabled 布尔值。缺省按神经预览（装了解码器时生效）。
+        mode = "neural" if bool(getattr(req, "preview_enabled", True)) else "off"
+    supports = engine_supports("preview_neural")
+
+    # 0.5.26：--preview <mode>[:fps=<N>] 控制预览解码频率，降低开销。
+    # 仅当引擎支持且值合法（1..24）时追加，老引擎/缺省值不下发。
+    fps_suffix = ""
+    try:
+        _fps = int(getattr(req, "preview_fps", 0) or 0)
+    except (TypeError, ValueError):
+        _fps = 0
+    if 1 <= _fps <= 24 and engine_supports("preview_fps"):
+        fps_suffix = f":fps={_fps}"
+
     if mode == "off":
         cmd += ["--preview", "off"]
-    elif mode == "neural" and engine_supports("preview_neural"):
-        cmd += ["--preview", "vae"]
+    elif mode == "neural" and supports:
+        if _taeh3_preview_installed(cfg):
+            cmd += ["--preview", "vae" + fps_suffix]
+        else:
+            # 缺解码器时引擎会尝试联网下载，国内网络易失败并刷报错；提前降级。
+            if getattr(TASKS, "log", None):
+                TASKS.log("神经预览解码器未安装，已自动降级为线性预览。请在模型管理下载 TAEH3 神经预览解码器。")
+            cmd += ["--preview", "linear" + fps_suffix]
     else:
-        cmd += ["--preview", "linear" if engine_supports("preview_neural") else "on"]
+        cmd += ["--preview", ("linear" if supports else "on") + fps_suffix]
     return cmd
 
 
@@ -3302,6 +4157,7 @@ def append_compat_engine_flags(
     cfg: dict[str, Any] | None = None,
     doc: dict[str, Any] | None = None,
     conflicts: list[dict[str, Any]] | None = None,
+    segmented: bool = False,
 ) -> list[str]:
     """注入 0.5.19 新增引擎参数：swiglu-quant / preview-scale / ram-budget /
     spill-dir / plato-key / upscaler / 音频片段锁。
@@ -3311,7 +4167,7 @@ def append_compat_engine_flags(
     保证旧请求体 / 单元测试 mock 不受影响。
     """
     # SwiGLU 量化开关：auto 不注入（跟随引擎默认），on/off 显式下发。
-    sq = str(getattr(req, "swiglu_quant", "auto") or "auto").strip().lower()
+    sq = str(getattr(req, "swiglu_quant", "on") or "on").strip().lower()
     if sq in ("on", "off") and engine_supports("swiglu_quant"):
         cmd += ["--swiglu-quant", sq]
 
@@ -3323,12 +4179,14 @@ def append_compat_engine_flags(
     if 0.5 <= ps <= 4.0 and abs(ps - 1.0) > 1e-6 and engine_supports("preview_scale"):
         cmd += ["--preview-scale", f"{ps:g}"]
 
-    # 主机内存预算 / spill 目录：仅当引擎支持且值合法时注入。
+    # 主机内存预算 / spill 目录：仅用户显式指定数值时注入 --ram-budget。
+    # 不设置 / auto 一律不注入：引擎按真实物理内存判定 host_pinned/host_pageable/disk，
+    # 人为压低上限会截断可用内存并推高换页，实测同参数任务慢约 42%。
     rb = str(getattr(req, "ram_budget", "") or "").strip().lower()
     if rb and rb != "auto" and engine_supports("ram_budget") and re.fullmatch(r"\d+(?:\.\d+)?(gb|mb)", rb):
         cmd += ["--ram-budget", rb]
-    elif rb == "auto" and engine_supports("ram_budget"):
-        cmd += ["--ram-budget", "auto"]
+        if getattr(TASKS, "log", None):
+            TASKS.log(f"🧠 已按手动设置限定主机内存预算 {rb}（低于物理内存会截断可用内存，可能变慢）。")
     # spill 目录取全局配置优先（设置面板持久化），payload 值仅作旧请求兜底。
     spill = str((cfg or {}).get("spill_dir", "") or "").strip()
     if not spill:
@@ -3336,8 +4194,26 @@ def append_compat_engine_flags(
     if spill and not path_has_unsafe_chars(spill) and engine_supports("spill_dir"):
         cmd += ["--spill-dir", spill]
 
-    # Plato Keys 校准文件：文件存在才注入，避免引擎加载失败。
+    # Plato Keys 校准模型：auto 时从所有模型目录的 plato_keys/ 自动挑一个可用校准模型；
+    # 指定文件名/绝对路径时按所有模型目录解析，存在才注入。
     pk = str(getattr(req, "plato_key", "") or "").strip()
+    if pk.lower() == "auto":
+        pk = ""
+        # Plato Key 的 source hidden dim 与文本编码器绑定：2B 校准文件 (2048)
+        # 注入 32B 编码器 (5120) 会直接报 "PlatoKey source hidden dim 2048 != encoder hidden dim 5120"。
+        # 仅当本次选用小型文本编码器（2B/4B）时才自动匹配，32B 一律不注入。
+        te_auto = str(getattr(req, "text_encoder", "") or "").strip().lower()
+        if re.search(r"(?<![0-9])(?:2b|4b)(?![0-9])", te_auto):
+            for raw in ((cfg or {}).get("model_dirs") or [(cfg or {}).get("models_dir", "")]):
+                d = Path(str(raw or "").strip().strip('"')) / "plato_keys"
+                if not d.is_dir():
+                    continue
+                found = sorted(p for p in d.glob("*.safetensors") if p.is_file() and p.stat().st_size > 1024)
+                if found:
+                    pk = str(found[0])
+                    break
+    if pk and cfg and not Path(pk).is_file():
+        pk = abs_model_path(pk, cfg, "plato_keys")
     if pk and Path(pk).is_file() and engine_supports("plato_key"):
         cmd += ["--plato-key", pk]
 
@@ -3731,7 +4607,6 @@ def select_quant_and_lora_flags(
     vram_policy: str,
     *,
     gpu_cc: int = 0,
-    text_int4: bool = False,
     dit_quant: str = "auto",
     attn_quant: str = "auto",
     vae_enc_quant: str = "auto",
@@ -3815,8 +4690,6 @@ def select_quant_and_lora_flags(
         flags += ["--quant", "attn=fp4"]
     elif aq in ("fp8", "int8"):
         flags += ["--quant", f"attn={aq}"]
-    if text_int4:
-        flags += ["--quant", "text=int4"]
 
     cg = (cuda_graph or "auto").strip().lower()
     if cg in ("on", "off"):
@@ -4121,6 +4994,8 @@ def evaluate_vram_and_window(
     commit_avail_gb: float,
     ckpt_precision: str,
     dit_quant: str,
+    ram_total_gb: float = 0.0,
+    ram_avail_gb: float = 0.0,
     width: int,
     height: int,
     frames: int,
@@ -4136,7 +5011,7 @@ def evaluate_vram_and_window(
     window_frames: int,
     window_overlap: int | None,
     vram_policy: str,
-    text_int4: bool,
+    te_file: str = "",
     prompt_beats: int = 1,
     vram_budget_mode: str = "recommended",
     vram_budget_custom_gb: float = 0.0,
@@ -4182,9 +5057,9 @@ def evaluate_vram_and_window(
                     use_window = True
                     auto_windowed = True
             else:
-                # 智能模式：只有提示词明确写了 '||' 多段剧情时才切窗；单段剧情一律整段一次直出。
-                # 长视频靠 --vram-budget 按块流式护航，绝不主动切窗——否则 tela 会把同一段
-                # 提示词套进每个窗口重演，出现「前半段剧情结束后后半段又演一遍」的重复视频。
+                # 智能模式：段数由 predict_auto_beats 按时长/显存预测后经 prompt_beats 传入；
+                # 预测 >=2 段才切窗，单段剧情一律整段一次直出（用户提示词里的 || 已被屏蔽，不参与决策）。
+                # 长视频靠 --vram-budget 按块流式护航，绝不主动切窗重复同一段剧情。
                 if n_beats >= 2 and not has_dwd and frames > 73:
                     wf, wo = compute_window_for_beats(frames, n_beats, wo)
                     use_window = True
@@ -4242,36 +5117,33 @@ def evaluate_vram_and_window(
     # 峰值仅 2.69~2.82GiB），不能沿用 bf16 的 0.42*MP*秒 上界系数，否则 0.97MP 会被
     # 误判超预算。按精度分支取系数：INT4/NVFP4 → 实测档（低）；INT8 → 中间档；
     # bf16 → 保留原保守上界。人物替换多参考仍叠加 ref_m，维持保守。
+    # 块流式底噪按「实际单段时长」估算：分段后每个窗口独立跑，底噪只跟单段相关，
+    # 绝不能拿整段 dur 估——否则 15s 分 3 段（每段约 5s）却按 15s 算出虚高底噪，
+    # 明明已分段还误报「超预算」。未分段时才用整段 dur。
+    _stream_seg_dur = win_dur if use_window else dur
     _stream_coef = {"int4": 0.12, "nvfp4": 0.12, "int8": 0.22, "bf16": 0.42}.get(eff_prec, 0.42)
-    _stream_dense = bool(spark_off or (spark_warmup is not None and spark_warmup >= 0.1 and mp_val * max(1.0, dur) >= 5.0))
+    _stream_dense = bool(spark_off or (spark_warmup is not None and spark_warmup >= 0.1 and mp_val * max(1.0, _stream_seg_dur) >= 5.0))
     if _stream_dense:  # Spark 关闭 / warmup 走稠密段 → 退回保守上界
         _stream_coef = 0.42
     _stream_ref_m = 1.25 if (is_swap or has_video_ref or ref_img_count >= 3) else (1.10 if ref_img_count >= 1 else 1.0)
-    est_stream_act_gb = round((0.45 + _stream_coef * mp_val * max(1.0, dur)) * _stream_ref_m, 2)
+    est_stream_act_gb = round((0.45 + _stream_coef * mp_val * max(1.0, _stream_seg_dur)) * _stream_ref_m, 2)
     est_stream_floor_gb = round(keep_ring_gb + est_stream_act_gb, 1)
     stream_floor_tight = bool(
         not is_image and vram_budget and vram_budget_gb > 0 and est_stream_floor_gb > vram_budget_gb + 0.3
     )
 
-    is_int8_like = ckpt_precision in ("int8", "bf16")
-    need_commit_gb = (16 if text_int4 else 28) + (22 if is_int8_like else 13)
-    commit_tight = bool(commit_avail_gb > 0 and commit_avail_gb < need_commit_gb)
-
     mode_cn = {"off": "不设置", "low": "最低保守", "recommended": "推荐安全", "high": "最高激进", "custom": "手动自定义"}.get(resolved_bmode, "推荐安全")
 
-    if commit_tight:
-        level = "err"
-        summary = f"提交内存偏紧：当前可用提交 {commit_avail_gb} GB（预计需 ~{need_commit_gb} GB），建议在设置开启 text=int4 或调大虚拟内存。"
-    elif stream_floor_tight:
+    if stream_floor_tight:
         level = "warn"
-        summary = f"流式预算预警：当前安全线 ({mode_cn}) = {vram_budget}，块流式工作底噪约 ~{est_stream_floor_gb}G 已超预算（可降分辨率 / 换 INT4 / 用 || 分段，或显存富余时直接继续）。"
+        summary = f"流式预算预警：当前安全线 ({mode_cn}) = {vram_budget}，单段工作底噪约 ~{est_stream_floor_gb}G 已超预算。可在「视频时长」卡片把分段帧数调小（多分几段），或降低分辨率档位；若显存实际富余，点「继续生成」即可。"
     elif custom_near_ceiling:
         level = "warn"
         summary = f"自定义安全线偏高：已设定 --vram-budget {vram_budget}（接近 {vram_total_gb:.0f}G 物理上限，若开浏览器等可能触碰共享内存）。"
     elif not is_image and not is_swap and auto_windowed:
         level = "ok"
         b_note = f" + 按块流式 --vram-budget {vram_budget}({mode_cn})" if vram_budget else ""
-        summary = f"按 || 提示词自动分段：检测到 {n_beats} 段剧情，对齐 {actual_windows} 段（每段 {wf}f≈{win_dur:.1f}s，重叠 {wo}f）{b_note}。"
+        summary = f"智能自动分段：按时长与显存拆成 {actual_windows} 段（每段 {wf}f≈{win_dur:.1f}s，重叠 {wo}f）{b_note}。"
     elif anti_wddm_triggered:
         if not use_window and not is_swap and dur <= 22.0:
             level = "ok"
@@ -4309,8 +5181,6 @@ def evaluate_vram_and_window(
         "stream_floor_tight": stream_floor_tight,
         "custom_near_ceiling": custom_near_ceiling,
         "commit_avail_gb": commit_avail_gb,
-        "need_commit_gb": need_commit_gb,
-        "commit_tight": commit_tight,
         "use_window": use_window,
         "auto_windowed": auto_windowed,
         "single_pass_lock_wf": single_pass_lock_wf,
@@ -4474,6 +5344,18 @@ def resolve_effective_sampler_steps(
     }
 
 
+# 特殊玩法专用模型/适配器跨模式使用：只做友好提醒，允许用户尝试，绝不阻断生成。
+TRIAL_ALLOWED_CONFLICT_IDS = frozenset({
+    "remake_ckpt_wrong_task",       # Viggle Remake 底座用于普通视频/生图
+    "image_ckpt_in_video",          # H3-Image 生图底座用于视频/人物替换
+    "remake_requires_viggle_ckpt",  # Viggle Remake 模式选了普通 H3 底座
+    "ref2va_mode_with_remake_ckpt", # 人物替换 Ref2VA 模式选了 Viggle 底座
+    "video_lora_on_image_ckpt",     # 生图底座叠加视频加速 LoRA
+    "special_adapter_as_main_lora", # CodecOPSD / DWD 专用适配器放在主 LoRA 槽
+    "dwd_requires_fl2va_int8",      # DWD 适配器与底座路线/精度不匹配
+})
+
+
 def _add_conflict(
     conflicts: list[dict[str, Any]],
     *,
@@ -4487,13 +5369,19 @@ def _add_conflict(
     expert_override: bool = False,
 ) -> None:
     eff_sev = severity
-    if severity == "error" and not hard and expert_override:
+    eff_hard = hard
+    allow_try = cid in TRIAL_ALLOWED_CONFLICT_IDS
+    if allow_try:
+        eff_sev = "warn"
+        eff_hard = False
+    elif severity == "error" and not hard and expert_override:
         eff_sev = "warn"
     conflicts.append({
         "id": cid,
         "layer": layer,
         "severity": eff_sev,
-        "hard": hard,
+        "hard": eff_hard,
+        "allow_try": allow_try,
         "message": message,
         "fix_label": fix_label,
         "fix_patch": fix_patch or {},
@@ -4676,7 +5564,7 @@ def _validate_l0_l2_l3_common(
             layer="L1",
             severity="error",
             hard=True,
-            message=f"主模型 `{effective_ckpt}` 属于 Viggle Remake 专用底座，请在「视频人物替换」页的 Viggle Remake 模式中使用。",
+            message=f"主模型 `{effective_ckpt}` 是 Viggle Remake 专用底座，当前模式下效果可能异常，仍可直接尝试；想发挥该底座完整能力，建议到「视频人物替换」页的 Viggle Remake 模式使用。",
             fix_label="切回自动底座",
             fix_patch={"checkpoint": "auto"},
         )
@@ -4687,7 +5575,7 @@ def _validate_l0_l2_l3_common(
             layer="L1",
             severity="error",
             hard=True,
-            message=f"主模型 `{effective_ckpt}` 是纯静态生图底座 (H3-Image)，无音频/视频流，在视频/人物替换模式下会直接崩溃。",
+            message=f"主模型 `{effective_ckpt}` 是 H3-Image 生图底座，在视频/人物替换模式下可能没有音频/视频流；仍可直接尝试，若出片异常建议切回自动视频底座。",
             fix_label="切回自动视频底座",
             fix_patch={"checkpoint": "auto"},
         )
@@ -4721,7 +5609,7 @@ def _validate_l0_l2_l3_common(
                 layer="L1",
                 severity="error",
                 hard=True,
-                message=f"Viggle Remake 模式必须使用 Viggle Remake 底座，当前所选 `{effective_ckpt}` 为普通 H3 底座。",
+                message=f"Viggle Remake 模式推荐搭配 Viggle Remake 底座（自动配置 6 步曲线与 `--remake on`），当前所选 `{effective_ckpt}` 为普通 H3 底座；仍可直接尝试，若画面异常建议自动匹配。",
                 fix_label="自动匹配 Viggle 底座",
                 fix_patch={"checkpoint": "auto"},
             )
@@ -4755,7 +5643,7 @@ def _validate_l0_l2_l3_common(
             layer="L1",
             severity="error",
             hard=False,
-            message=f"所选 `{effective_ckpt}` 是 Viggle Remake 专用底座，需开启对应的 Viggle Remake 引擎模式（自动配置 6 步曲线与 `--remake on`）。",
+            message=f"所选 `{effective_ckpt}` 是 Viggle Remake 专用底座，当前为 Ref2VA 人物替换模式，仍可直接尝试；若要启用 6 步曲线与 `--remake on`，建议切至 Viggle Remake 模式。",
             fix_label="切换至 Viggle Remake 模式",
             fix_patch={"swap_engine": target_eng},
             expert_override=expert_override,
@@ -4851,7 +5739,7 @@ def _validate_l0_l2_l3_common(
                 layer="L2",
                 severity="error",
                 hard=True,
-                message="pi-H3 1.5 DWD 适配器仅支持非低比特的 FL2VA INT8/BF16 底座（不能与 NVFP4/INT4 或 Ref2VA 混用）。",
+                message="pi-H3 1.5 DWD 适配器推荐搭配非低比特 FL2VA INT8/BF16 底座（与 NVFP4/INT4 或 Ref2VA 混用可能异常）；仍可直接尝试，若报错建议换底座或关闭 DWD。",
                 fix_label=fix_l,
                 fix_patch=fix_p,
             )
@@ -4885,14 +5773,17 @@ def _validate_l0_l2_l3_common(
     samp_low = (sampler or "auto").strip().lower()
     sc_low = (step_cache or "off").strip().lower()
 
-    if task_kind == "image" and ckpt_role == "image" and lora_fam in ("pika", "pika_8step", "lightx2v", "codecopsd", "dwd"):
+    if task_kind == "image" and ckpt_role == "image" and (
+        lora_fam in ("pika", "pika_8step", "lightx2v", "codecopsd", "dwd")
+        or is_distill_accel_lora(effective_lora)
+    ):
         _add_conflict(
             conflicts,
             cid="video_lora_on_image_ckpt",
             layer="L3",
             severity="error",
             hard=False,
-            message=f"原生 H3-Image 生图底座已内置 6 步 PDD，不能挂视频加速 LoRA (`{effective_lora}`)。",
+            message=f"原生 H3-Image 生图底座已内置 6 步 PDD，与视频加速 LoRA (`{effective_lora}`) 叠加可能冲突；仍可直接尝试，若异常建议不使用 LoRA。",
             fix_label="切为不使用 LoRA",
             fix_patch={"lora": "none"},
             expert_override=expert_override,
@@ -4905,7 +5796,7 @@ def _validate_l0_l2_l3_common(
             layer="L3",
             severity="error",
             hard=True,
-            message=f"`{effective_lora}` 属于专用适配器（CodecOPSD / DWD），请勿放在「主 LoRA」槽位。",
+            message=f"`{effective_lora}` 是专用适配器（CodecOPSD / DWD），放在「主 LoRA」槽位可能效果异常；仍可直接尝试，若异常建议主 LoRA 切回自动。",
             fix_label="主 LoRA 切回自动",
             fix_patch={"lora": "auto"},
         )
@@ -5086,7 +5977,6 @@ def compile_video_plan(
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
     commit_avail_gb = float(doc.get("commit_avail_gb") or 0.0)
     policy = cfg.get("vram_policy", "auto")
-    text_int4 = bool(cfg.get("text_int4", False))
 
     submode = req.video_submode or "standard"
     items = [x.strip() for x in req.ref_items if x.strip()]
@@ -5096,9 +5986,9 @@ def compile_video_plan(
     has_any_ref = bool(items) or bool((req.ref_image or "").strip()) or bool((req.first_frame or "").strip()) or bool((req.last_frame or "").strip())
     if not has_any_ref and submode in ("multiref", "fl2va", "standard"):
         submode = "standard"
-    img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:9] if submode == "multiref" else ([req.ref_image.strip()] if submode == "standard" and req.ref_image.strip() else [])
-    vid_refs = [x for x in items if _is_video_path(x)][:3] if submode == "multiref" else []
-    aud_refs = [x for x in items if _is_audio_path(x)][:3] if submode == "multiref" else []
+    img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:27] if submode == "multiref" else ([req.ref_image.strip()] if submode == "standard" and req.ref_image.strip() else [])
+    vid_refs = [x for x in items if _is_video_path(x)][:16] if submode == "multiref" else []
+    aud_refs = [x for x in items if _is_audio_path(x)][:16] if submode == "multiref" else []
 
     is_pure_t2v = submode == "standard" and not img_refs and not items
     prefer_role = "fl2va" if (submode == "fl2va" or is_pure_t2v) else "ref2va"
@@ -5173,17 +6063,6 @@ def compile_video_plan(
                     fix_label="清空关键帧钉帧",
                     fix_patch={"pins": ""},
                 )
-            elif vid_refs or aud_refs:
-                _add_conflict(
-                    conflicts,
-                    cid="pins_image_refs_only",
-                    layer="L3",
-                    severity="error",
-                    hard=True,
-                    message="关键帧钉帧只支持纯图像参考：请先移除参考视频/音频，或清空关键帧钉帧。",
-                    fix_label="清空关键帧钉帧",
-                    fix_patch={"pins": ""},
-                )
             elif len(pins_list) != len(img_refs):
                 _add_conflict(
                     conflicts,
@@ -5251,7 +6130,7 @@ def compile_video_plan(
                           message=f"分镜连拍 (--shots) 需 tela v0.5.0+（当前为 tela {tela_ver or '未知'}）。")
         _shot_ref_cap = _ref_size_cap(req, "0.92mp" if len(req.shots) <= 1 else "0.5mp")
         norm_shots, shot_errs = _normalize_shots_payload(
-            req.shots, follow_first=bool(req.shots_follow_first), ref_size=_shot_ref_cap
+            req.shots, follow_first=bool(req.shots_follow_first), ref_size=_shot_ref_cap,
         )
         if shot_errs:
             _add_conflict(conflicts, cid="invalid_shots", layer="L1", severity="error", hard=True,
@@ -5289,24 +6168,31 @@ def compile_video_plan(
     raw_wf = int(req.window_frames or 141)
     raw_wo = int(req.window_overlap or default_h3_overlap(raw_wf))
     prompt_beats = count_prompt_window_beats(req.prompt)
-    # 配置页实时预告：preview 阶段预演生成时的自动节拍编排判据（纯判据，不调 LLM），
-    # 让用户改分辨率/时长时时间轴就显示真实会分几段，而不是等生成时才静默分段。
-    # 生成路径在 worker 里另行编排；这里只影响 preview 的 effective 显示，不改执行。
+    # 分段决策只由时长/显存/分辨率/模型决定，与提示词内容（含是否填写、写了几个 ||）无关。
+    # preview 与生成两条路径共用同一套 predict_auto_beats 判据，保证所见即所得：
+    # - preview 阶段屏蔽用户手写的 ||，彻底以预测为准，让时间轴实时显示真实会分几段；
+    # - 生成阶段取 max(编排后 || 段数, 预测段数)，空提示词也能按预测切窗，有 || 时不被削弱。
     auto_seg_note = ""
-    if is_preview and prompt_beats <= 1:
-        _mp_val = (tw * th) / 1_000_000.0
-        _pred_beats, _pred_reason = predict_auto_beats(
-            prompt=req.prompt, seconds=req.seconds, frames=frames, mp_val=_mp_val,
-            ref_img_count=len(img_refs), has_video_ref=bool(vid_refs),
-            submode=submode, window_mode=req.window_mode, has_dwd=has_dwd, doc=doc,
-        )
-        if _pred_beats >= 2:
-            prompt_beats = _pred_beats
-            auto_seg_note = f"自动编排预测：{_pred_reason}，预计 {_pred_beats} 段（生成时按此分段，原文不变）"
+    _mp_val = (tw * th) / 1_000_000.0
+    _pred_beats, _pred_reason = predict_auto_beats(
+        prompt=req.prompt, seconds=req.seconds, frames=frames, mp_val=_mp_val,
+        ref_img_count=len(img_refs), has_video_ref=bool(vid_refs),
+        submode=submode, window_mode=req.window_mode, has_dwd=has_dwd, doc=doc,
+        dit_quant=str(getattr(req, "dit_quant", "") or ""),
+    )
+    if is_preview:
+        prompt_beats = 1  # 屏蔽用户手写的 ||，不让其参与段数决策
+    if _pred_beats >= 2:
+        prompt_beats = max(prompt_beats, _pred_beats) if not is_preview else _pred_beats
+        auto_seg_note = f"自动编排预测：{_pred_reason}（生成时按此分段，原文不变）"
+    elif req.window_mode == "auto" and _pred_reason:
+        auto_seg_note = f"自动编排预测：{_pred_reason}"
     vplan = evaluate_vram_and_window(
         vram_total_gb=vram_gb,
         vram_free_gb=vram_free_gb,
         commit_avail_gb=commit_avail_gb,
+        ram_total_gb=float(doc.get("ram_total_gb") or 0.0),
+        ram_avail_gb=float(doc.get("ram_avail_gb") or 0.0),
         ckpt_precision=infer_ckpt_precision(effective_ckpt),
         dit_quant=req.dit_quant,
         width=tw,
@@ -5324,7 +6210,7 @@ def compile_video_plan(
         window_frames=raw_wf,
         window_overlap=raw_wo,
         vram_policy=policy,
-        text_int4=text_int4,
+        te_file=str(getattr(req, "text_encoder", "") or ""),
         prompt_beats=prompt_beats,
         vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
@@ -5380,7 +6266,7 @@ def compile_video_plan(
                     layer="L4",
                     severity="warn",
                     hard=False,
-                    message="按 || 分段渲染不支持 CFG > 1.0，执行时已自动降回 CFG=1.0。",
+                    message="分段渲染不支持 CFG > 1.0，执行时已自动降回 CFG=1.0。",
                     fix_label="同步 CFG=1.0",
                     fix_patch={"cfg": 1.0},
                 )
@@ -5397,7 +6283,7 @@ def compile_video_plan(
             layer="L4",
             severity="warn",
             hard=False,
-            message=f"提示词包含 {prompt_beats} 段 || 分段符，但 pi-H3 DWD 模式不支持分段，将整段一次直出；如需按段生成请切换 LightX2V / Pika / CZX 流派。",
+            message=f"当前预计分 {prompt_beats} 段，但 pi-H3 DWD 模式不支持分段，将整段一次直出；如需分段请切换 LightX2V / Pika / CZX 流派。",
             fix_label="切回 LightX2V 8步",
             fix_patch={"recipe_id": "builtin_lightx2v8"},
         )
@@ -5408,7 +6294,7 @@ def compile_video_plan(
             layer="L4",
             severity="warn",
             hard=False,
-            message=f"提示词包含 {prompt_beats} 段 || 分段符，但当前选择了「整段一次直出」，不会按 || 分段；如需按段生成请切回「智能模式」。",
+            message=f"当前设置预计分 {prompt_beats} 段，但分段模式为「关闭（整段一次直出）」，不会分段；如需分段请把「长视频分段模式」切回「智能」。",
             fix_label="切回智能模式",
             fix_patch={"window_mode": "auto"},
         )
@@ -5422,7 +6308,7 @@ def compile_video_plan(
                 layer="L4",
                 severity="warn",
                 hard=False,
-                message=f"提示词共有 {prompt_beats} 段 || 剧情，但当前分段 ({wf}/{wo}f) 会拆成 {actual_windows} 段，段数不匹配。",
+                message=f"预计分 {prompt_beats} 段，但当前分段帧数 ({wf}/{wo}f) 会拆成 {actual_windows} 段，段数不匹配。",
                 fix_label=f"对齐为 {prompt_beats} 段 ({ideal_wf}/{ideal_wo}f)",
                 fix_patch={"window_frames": ideal_wf, "window_overlap": ideal_wo},
             )
@@ -5433,7 +6319,7 @@ def compile_video_plan(
                 layer="L4",
                 severity="warn",
                 hard=False,
-                message=f"当前时长 {frames}f（{frames/24.0:.1f}s）最多拆出 {actual_windows} 段（单段下限 73f），但提示词写了 {prompt_beats} 段 ||，请拉长视频时长或合并部分 || 分段。",
+                message=f"当前时长 {frames}f（{frames/24.0:.1f}s）最多拆出 {actual_windows} 段（单段下限 73f），达不到预计的 {prompt_beats} 段；可拉长视频时长，或在「分段帧数」里调小单段帧数。",
             )
     elif not use_window and frames / 24.0 > 22.0:
         _add_conflict(
@@ -5442,7 +6328,7 @@ def compile_video_plan(
             layer="L4",
             severity="warn",
             hard=False,
-            message=f"当前 {frames/24.0:.1f}s 为单段剧情，生成时系统会自动判断显存并在需要时拆成多个递进镜头分段，无需你手动添加 ||。",
+            message=f"当前 {frames/24.0:.1f}s 为单段剧情，生成时系统会自动判断显存，需要时自动拆成多个递进镜头分段，无需手动干预。",
         )
 
     # Spark warmup / dense high-load warning
@@ -5477,7 +6363,7 @@ def compile_video_plan(
             message=(
                 f"当前 {vram_gb:.0f}G 显存按块流式预算为 {vplan['vram_budget']}，"
                 f"{cur_mp:.2f}MP × {frames/24.0:.1f}s 的块流式工作底噪约需 ~{vplan['est_stream_floor_gb']}G，已超预算。"
-                "建议降低像素档位、换 INT4/W4A8 底座，或用 || 写多段；若显存富余也可直接继续尝试。"
+                "可在「视频时长」卡片把分段帧数调小（多分几段），或降低分辨率档位；若显存实际富余，点「继续生成」即可。"
             ),
             **fix_kw,
         )
@@ -5518,7 +6404,6 @@ def compile_video_plan(
         vram_gb,
         policy,
         gpu_cc=gpu_cc,
-        text_int4=text_int4,
         dit_quant=req.dit_quant,
         attn_quant=req.attn_quant,
         vae_enc_quant=req.vae_enc_quant,
@@ -5579,7 +6464,7 @@ def compile_video_plan(
 
     if use_window:
         w_rope = req.window_rope if req.window_rope in ("local", "global") else "local"
-        w_blend = req.window_blend if req.window_blend in ("auto", "pin", "average", "warmup") else "auto"
+        w_blend = req.window_blend if req.window_blend in ("auto", "pin", "average", "warmup") else "warmup"
         cmd += ["--window-frames", str(wf), "--window-overlap", str(wo), "--window-rope", w_rope, "--window-blend", w_blend]
     elif vplan.get("single_pass_lock_wf", 0) > 0 and str(req.video_submode or "") != "shots":
         # 单段剧情整段直出：显式锁定整段窗口，阻止 tela 内部自动分窗重演提示词。
@@ -5624,12 +6509,12 @@ def compile_video_plan(
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
-    append_compat_engine_flags(cmd, req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts)
+    append_compat_engine_flags(cmd, req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts, segmented=bool(use_window))
     # 0.5.24 Latent 两段放大（SelfLift 二采）：生成时 two-stage，改 --size 为一采并注入 --latent-upscaler。
     latent_info = apply_video_latent_two_stage(
         cmd, req, cfg, doc, conflicts, target_size=target_size, use_window=bool(use_window),
     )
-    append_preview_flag(cmd, req)
+    append_preview_flag(cmd, req, cfg=cfg)
     _append_extra_loras(cmd, req, infer_ckpt_precision(effective_ckpt) in ("nvfp4", "int4"), cfg=cfg)
     if submode == "shots" and norm_shots:
         cmd += ["--shots", storyboard_arg]
@@ -5718,12 +6603,19 @@ def compile_swap_plan(
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
     commit_avail_gb = float(doc.get("commit_avail_gb") or 0.0)
     policy = cfg.get("vram_policy", "auto")
-    text_int4 = bool(cfg.get("text_int4", False))
 
     swap_engine = (req.swap_engine or "ref2va").strip().lower()
     if swap_engine not in ("ref2va", "viggle_swap", "viggle_edit"):
         swap_engine = "ref2va"
     is_remake = swap_engine in ("viggle_swap", "viggle_edit")
+    if is_remake:
+        # Viggle Remake 独占链路：不继承视频生成页的 DnA 参考缓存；
+        # 32B 编码器注入 2B Plato Key 会直接报 "PlatoKey source hidden dim 2048 != encoder hidden dim 5120"。
+        upd = {"ref_cache": "off"}
+        te_name = str(getattr(req, "text_encoder", "") or "").strip().lower()
+        if not re.search(r"(?<![0-9])(?:2b|4b)(?![0-9])", te_name):
+            upd["plato_key"] = ""
+        req = req.model_copy(update=upd)
 
     if not target_size:
         asp = req.aspect if req.aspect and req.aspect != "auto" else "9:16"
@@ -5861,6 +6753,8 @@ def compile_swap_plan(
         vram_total_gb=vram_gb,
         vram_free_gb=vram_free_gb,
         commit_avail_gb=commit_avail_gb,
+        ram_total_gb=float(doc.get("ram_total_gb") or 0.0),
+        ram_avail_gb=float(doc.get("ram_avail_gb") or 0.0),
         ckpt_precision=infer_ckpt_precision(final_ckpt),
         dit_quant=req.dit_quant,
         width=tw,
@@ -5878,7 +6772,7 @@ def compile_swap_plan(
         window_frames=raw_wf,
         window_overlap=raw_wo,
         vram_policy=policy,
-        text_int4=text_int4,
+        te_file=str(getattr(req, "text_encoder", "") or ""),
         vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
     )
@@ -6017,7 +6911,6 @@ def compile_swap_plan(
         vram_gb,
         policy,
         gpu_cc=gpu_cc,
-        text_int4=text_int4,
         dit_quant=req.dit_quant,
         attn_quant=req.attn_quant,
         vae_enc_quant=req.vae_enc_quant,
@@ -6124,14 +7017,14 @@ def compile_swap_plan(
 
     if use_window:
         w_rope = req.window_rope if req.window_rope in ("local", "global") else "local"
-        w_blend = req.window_blend if req.window_blend in ("auto", "pin", "average", "warmup") else "auto"
+        w_blend = req.window_blend if req.window_blend in ("auto", "pin", "average", "warmup") else "warmup"
         cmd += ["--window-frames", str(wf), "--window-overlap", str(wo), "--window-rope", w_rope, "--window-blend", w_blend]
 
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
-    append_compat_engine_flags(cmd, req, audio_arg=eff_audio, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts)
-    append_preview_flag(cmd, req)
+    append_compat_engine_flags(cmd, req, audio_arg=eff_audio, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts, segmented=bool(use_window))
+    append_preview_flag(cmd, req, cfg=cfg)
     _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"), cfg=cfg)
     cmd += ["--prompt", prompt_arg, "-o", out_path_str]
 
@@ -6155,6 +7048,7 @@ def compile_swap_plan(
             "use_window": use_window,
             "window_frames": wf,
             "window_overlap": wo,
+            "actual_windows": count_h3_windows(frames, wf, wo) if use_window else 1,
             "vram_budget": vplan["vram_budget"],
             "ref_tokens": eff_ref_tokens,
             "ref_cache": req.ref_cache,
@@ -6208,7 +7102,6 @@ def compile_image_plan(
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
     commit_avail_gb = float(doc.get("commit_avail_gb") or 0.0)
     policy = cfg.get("vram_policy", "auto")
-    text_int4 = bool(cfg.get("text_int4", False))
 
     final_ckpt, final_lora = resolve_auto_checkpoint_and_lora(
         models_dir,
@@ -6251,6 +7144,8 @@ def compile_image_plan(
         vram_total_gb=vram_gb,
         vram_free_gb=vram_free_gb,
         commit_avail_gb=commit_avail_gb,
+        ram_total_gb=float(doc.get("ram_total_gb") or 0.0),
+        ram_avail_gb=float(doc.get("ram_avail_gb") or 0.0),
         ckpt_precision=infer_ckpt_precision(final_ckpt),
         dit_quant=req.dit_quant,
         width=tw,
@@ -6268,7 +7163,7 @@ def compile_image_plan(
         window_frames=141,
         window_overlap=39,
         vram_policy=policy,
-        text_int4=text_int4,
+        te_file=str(getattr(req, "text_encoder", "") or ""),
         vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
     )
@@ -6285,7 +7180,6 @@ def compile_image_plan(
         vram_gb,
         policy,
         gpu_cc=gpu_cc,
-        text_int4=text_int4,
         dit_quant=req.dit_quant,
         attn_quant=req.attn_quant,
         cuda_graph=req.cuda_graph,
@@ -6332,9 +7226,23 @@ def compile_image_plan(
 
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
+    # 原生 H3-Image 底座内置 6 步 PDD：叠加 LoRA 里若混入加速/蒸馏 LoRA 也要拦，
+    # 与 _validate_l0_l2_l3_common 的主 LoRA 红线保持一致（4step turbo 曾被误判 style 漏网）。
+    if "image" in infer_ckpt_role(final_ckpt) and getattr(req, "loras", None):
+        for extra_lora in req.loras:
+            if not isinstance(extra_lora, dict):
+                continue
+            if is_distill_accel_lora(str(extra_lora.get("file", ""))):
+                conflicts.append({
+                    "id": "video_lora_on_image_ckpt", "layer": "L3", "severity": "warn",
+                    "hard": False, "allow_try": True,
+                    "message": f"原生 H3-Image 生图底座已内置 6 步 PDD，叠加 LoRA 里的视频加速 LoRA (`{extra_lora.get('file')}`) 可能冲突；仍可直接尝试，若异常建议移除。",
+                    "fix_label": "移除该加速 LoRA", "fix_patch": {}, "expert_override": False,
+                })
+
     cmd += extra_tokens
     append_compat_engine_flags(cmd, req, cfg=cfg, doc=doc, conflicts=conflicts)  # 图像生成无音频片段锁
-    append_preview_flag(cmd, req)
+    append_preview_flag(cmd, req, cfg=cfg)
     _append_extra_loras(cmd, req, infer_ckpt_precision(final_ckpt) in ("nvfp4", "int4"), cfg=cfg)
     # 0.5.24 原生图像编辑（Ideogram 4.6 masked inpaint / H3 i2i 局部重绘）。
     # 这些 flag 在 0.5.21+ 已有，用 canvas_latent 能力门控（老 20 系 fork 不注入）。
@@ -6430,7 +7338,7 @@ def build_upscale_spec(
 
     # Resolve friendly alias to a concrete file/name from the scanned catalog (if installed).
     models_dir = cfg.get("models_dir", "")
-    scan = _scan_all_model_dirs(models_dir, gpu_cc=int(doc.get("gpu_cc") or 0))
+    scan = _scan_all_model_dirs(models_dir, gpu_cc=int(doc.get("gpu_cc") or 0), cfg=cfg)
     ups = scan.get("available_upscalers") or []
     is_relay = low in ("relayvsr", "relayvsr-x2", "relayvsr-x4") or "relayvsr" in low
     # tela 0.5.20：relayvsr-x4 需匹配 ×4 底座（variant=x4），relayvsr/relayvsr-x2 匹配 ×2。
@@ -6999,6 +7907,10 @@ class MediaRemoveReq(BaseModel):
     path: str = ""
 
 
+class MediaOrderReq(BaseModel):
+    names: list[str] = []
+
+
 class DownloadBundleReq(BaseModel):
     path: str = ""
     precision: str = "auto"  # auto | nvfp4 | int4 | int8
@@ -7026,7 +7938,7 @@ class SettingsReq(BaseModel):
     ram_budget_auto: bool | None = None
     ram_budget_custom_gb: float | None = None
     spill_dir: str | None = None
-    text_int4: bool | None = None
+    engine_mode: str | None = None  # render | serve — 常驻服务灰度开关
     user_ui_mode: str | None = None
     llm_api_base: str | None = None
     llm_api_key: str | None = None
@@ -7159,7 +8071,10 @@ class Tela520Fields(BaseModel):
     preview_enabled: bool = True  # 向后兼容：false → --preview off（preview_mode 缺省时生效）
     # 三模式：off=关闭 / linear=线性色块预览（老逻辑，零额外下载）/ neural=TAEH3 神经预览
     # （0.5.22 新增，画质更真实，首次自动下载 9.9MB 解码器）。取值缺省时回退 preview_enabled。
-    preview_mode: str = "linear"
+    # 0.1.6 B27：默认改神经预览（缺解码器时后端自动降级 linear，不阻塞出片）。
+    preview_mode: str = "neural"
+    # 0.5.26：预览解码帧率 1..24，0=跟随引擎默认（不注入）。
+    preview_fps: int = 0
     # 0.5.21/0.5.22 新增：可组合引导 / skip-layer 引导 / 元数据 / 离线 / refiner 常驻。
     # 默认空值（offline=False）时后端命令构造自动跳过，老请求体零影响。
     guidance: str = ""           # --guidance：linear/zero-star/apg/tcfg/norm=... 可组合
@@ -7220,7 +8135,7 @@ class ImageGenReq(Tela520Fields):
     shift: str = ""
     knots: str = ""
     seed: int = -1
-    swiglu_quant: str = "auto"  # auto | on | off — 0.5.19 fused SwiGLU 激活量化开关
+    swiglu_quant: str = "on"  # on | off — 0.5.19 fused SwiGLU 激活量化开关
     preview_scale: float = 1.0  # 0.5..4 — 预览/最终 Kitty 图缩放
     ram_budget: str = ""  # "" | auto | <N>gb | <N>mb — 主机内存预算
     spill_dir: str = ""  # 主机内存 spill 目录
@@ -7269,6 +8184,7 @@ class VideoGenReq(Tela520Fields):
     refmods: list[dict[str, Any]] = []  # multiple RefMods: [{name, strength}] — each emits its own --refmod
     ref_image: str = ""
     ref_items: list[str] = []
+    common_refs: list[str] = []  # 公共素材路径（所有视频片段共用同一套素材路径）
     ref_size: str = "auto"  # 参考图分辨率：auto | <n>mp（0.2~8）
     pins: str = ""  # 关键帧钉帧：与 --ref 图片逐项对应的帧号 CSV，none=该项不钉
     first_frame: str = ""
@@ -7293,12 +8209,12 @@ class VideoGenReq(Tela520Fields):
     window_mode: str = "auto"  # auto | off | manual
     window_frames: int = 141
     window_overlap: int | None = None
-    window_blend: str = "auto"  # auto | pin | average
+    window_blend: str = "warmup"  # auto | pin | average | warmup
     window_rope: str = "local"  # local | global
     audio_mode: str = "generate"  # generate | forced | custom_file | none
     audio_slice: str = ""  # <start>-<end> — 0.5.19 音频片段对白锁，作用于 audio_file
     seed: int = -1
-    swiglu_quant: str = "auto"  # auto | on | off
+    swiglu_quant: str = "on"  # on | off
     preview_scale: float = 1.0  # 0.5..4
     ram_budget: str = ""  # "" | auto | <N>gb | <N>mb
     spill_dir: str = ""
@@ -7370,12 +8286,12 @@ class SwapGenReq(Tela520Fields):
     window_mode: str = "auto"
     window_frames: int = 141
     window_overlap: int | None = None
-    window_blend: str = "auto"
+    window_blend: str = "warmup"
     window_rope: str = "local"
     audio_mode: str = "auto"
     audio_slice: str = ""  # <start>-<end> — 0.5.19 音频片段对白锁
     seed: int = 1489
-    swiglu_quant: str = "auto"
+    swiglu_quant: str = "on"
     preview_scale: float = 1.0
     ram_budget: str = ""
     spill_dir: str = ""
@@ -7383,6 +8299,7 @@ class SwapGenReq(Tela520Fields):
     upscaler: str = ""
     upscaler_input: str = ""
     extra_args: str = ""
+    name_template: str = ""
     expert_override: bool = False
 
 
@@ -7482,6 +8399,7 @@ def api_status() -> dict[str, Any]:
         "image_size_map": {f"{a}|{m}": sz for (a, m), sz in IMAGE_SIZE_MAP.items()},
         "env": {
             "root_dir": str(ROOT_DIR),
+            "spill_default_dir": str(DEFAULT_SPILL_DIR),
             "cpu_name": sysmon.cpu_name(),
             "cpu_cores": os.cpu_count() or 0,
             "ram_total_gb": doctor["ram_total_gb"],
@@ -7515,6 +8433,8 @@ def api_status() -> dict[str, Any]:
             "progress_pct": TASKS.effective_progress_pct(),
             "elapsed_sec": TASKS.live_elapsed()[0],
             "elapsed_text": TASKS.live_elapsed()[1],
+            "phase_label": TASKS.phase_elapsed()[0],
+            "phase_elapsed_text": TASKS.phase_elapsed()[1],
             "last_error": TASKS.last_error,
             "last_result": TASKS.last_result,
             "run_meta": TASKS.run_meta,
@@ -7554,14 +8474,18 @@ def api_preview_cmd(req: PreviewCmdReq) -> dict[str, Any]:
 @app.get("/api/task")
 def api_task_state() -> dict[str, Any]:
     elapsed_sec, elapsed_text = TASKS.live_elapsed()
+    phase_label, phase_elapsed_text = TASKS.phase_elapsed()
     return {
         "running": TASKS.running,
+        "run_seq": TASKS.run_seq,
         "task_type": TASKS.task_type,
         "title": TASKS.title,
         "progress_text": TASKS.progress_text,
         "progress_pct": TASKS.effective_progress_pct(),
         "elapsed_sec": elapsed_sec,
         "elapsed_text": elapsed_text,
+        "phase_label": phase_label,
+        "phase_elapsed_text": phase_elapsed_text,
         "last_error": TASKS.last_error,
         "last_result": TASKS.last_result,
         "run_meta": TASKS.run_meta,
@@ -7998,14 +8922,19 @@ def _resolve_comfy_models_dir(raw_path: str) -> Path:
 def api_model_sets() -> dict[str, Any]:
     """Capability-matched model sets from local files, plus missing/download candidates."""
     cfg = load_config()
-    raw = cfg.get("models_dir") or os.environ.get("TELA_MODELS") or str(DEFAULT_MODEL_DIR)
+    raw = cfg.get("models_dir") or str(DEFAULT_MODEL_DIR)
     models = Path(raw)
     if not models.is_dir():
         return {"sets": [], "best": None, "missing": [], "candidates": [],
                 "capabilities": {}, "models_dir": str(models), "exists": False}
     doc = run_tela_doctor(str(models))
-    scan = scan_models_directory(models, gpu_cc=doc.get("gpu_cc", 0))
-    extra = scan_extra_models(models)
+    scan = _scan_all_model_dirs(str(models), gpu_cc=doc.get("gpu_cc", 0))
+    extra: dict[str, list[dict[str, Any]]] = {}
+    for raw in (cfg.get("model_dirs") or [str(models)]):
+        p = Path(str(raw).strip().strip('"'))
+        if p.is_dir():
+            for tag, items in scan_extra_models(p).items():
+                extra.setdefault(tag, []).extend(items)
     result = find_sets(scan, extra)
     result.update({"models_dir": str(models), "exists": True})
     return result
@@ -8167,8 +9096,10 @@ def api_env_engine_info() -> dict[str, Any]:
     return {
         "exe": str(exe), "custom": bool(cfg.get("tela_exe_path")),
         "missing": not exe.is_file(), "version": ver,
+        "app_version": APP_VERSION,
         "pinned_version": BEST_TELA_VERSION,
         "cuda_variant": cuda_variant,
+        "preview_endpoint": detect_preview_endpoint(exe),
         "engine_profile": engine_profile(),
         "unsafe_path": path_has_unsafe_chars(exe),
         "project_unsafe_path": path_has_unsafe_chars(ROOT_DIR),
@@ -8347,7 +9278,32 @@ def api_sys_monitor(disk: str = "") -> dict[str, Any]:
     return sysmon.snapshot(disk)
 
 
-def _scan_all_model_dirs(models_dir: str, gpu_cc: int = 0) -> dict[str, Any]:
+@app.post("/api/sys/clean/program")
+def api_sys_clean_program() -> dict[str, Any]:
+    """清本程序常驻显存/内存：停 tela serve + 清 cache 临时文件 + GC。
+
+    生成中拒绝，避免清掉正在跑的任务依赖的常驻服务/临时文件。
+    """
+    if TASKS.running:
+        raise HTTPException(status_code=409, detail="任务生成中，不能释放常驻资源")
+    mgr = serve_client.get_serve_manager()
+
+    def _stop() -> bool:
+        if mgr is None or not mgr.alive():
+            return False
+        mgr.stop()
+        return True
+
+    return memclean.purge_program(CACHE_DIR, stop_service=_stop)
+
+
+@app.post("/api/sys/clean/system")
+def api_sys_clean_system() -> dict[str, Any]:
+    """系统级内存加速：清空各用户进程工作集（临时效果，可能短暂卡顿）。"""
+    return memclean.purge_system()
+
+
+def _scan_all_model_dirs(models_dir: str, gpu_cc: int = 0, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """Scan every configured model directory as one view (model dirs are equivalent).
 
     ``models_dir`` is the directory the caller would have used; load_config() may
@@ -8355,17 +9311,15 @@ def _scan_all_model_dirs(models_dir: str, gpu_cc: int = 0) -> dict[str, Any]:
     this is identical to a plain scan_models_directory call.
     """
     try:
-        cfg = load_config()
+        mc = cfg if isinstance(cfg, dict) else load_config()
     except Exception:
-        cfg = {}
-    primary = str(models_dir or cfg.get("models_dir", "") or "")
+        mc = {}
+    primary = str(models_dir or mc.get("models_dir", "") or "")
     dirs: list[str] = []
-    for raw in (cfg.get("model_dirs") or [primary]):
+    for raw in (mc.get("model_dirs") or [primary]):
         text = str(raw or "").strip().strip('"')
         if text and text not in dirs:
             dirs.append(text)
-    if primary and primary not in dirs:
-        dirs.insert(0, primary)
     if len(dirs) <= 1:
         return scan_models_directory(Path(dirs[0]) if dirs else None, gpu_cc=gpu_cc)
     return _merge_model_scans(dirs, gpu_cc=gpu_cc)
@@ -8392,13 +9346,15 @@ def abs_model_path(filename: str, cfg: dict[str, Any], *subdirs: str) -> str:
         return value
     primary = str(cfg.get("models_dir", "") or "")
     dirs: list[str] = []
+    # model_dirs 是权威顺序；只有它为空时才回退 models_dir。
+    # 不可再把 models_dir 强行插到首位：主目录里若有同名旧文件，会永远压过用户指定的附加目录。
     for raw in (cfg.get("model_dirs") or [primary]):
         text = str(raw or "").strip().strip('"')
         if text and text not in dirs:
             dirs.append(text)
-    if primary and primary not in dirs:
-        dirs.insert(0, primary)
-    sub_dirs = tuple(subdirs or ("diffusion_models", "loras", "text_encoders", "vae", "model_patches", "upscale_models", "refmods"))
+    sub_dirs = tuple(subdirs or ("diffusion_models", "loras", "text_encoders", "vae", "vae_approx",
+                                 "model_patches", "controlnet", "upscale_models", "latent_upscale_models",
+                                 "refmods", "dials", "plato_keys"))
     # Fast path: direct child of each known category folder (standard layout).
     for base in dirs:
         for sub in sub_dirs:
@@ -8454,7 +9410,7 @@ def resolve_text_encoder(requested: str, cfg: dict[str, Any]) -> str:
     if value and value.lower() != "auto":
         return abs_model_path(value, cfg, "text_encoders")
     try:
-        scan = _scan_all_model_dirs(str(cfg.get("models_dir", "") or ""))
+        scan = _scan_all_model_dirs(str(cfg.get("models_dir", "") or ""), cfg=cfg)
     except Exception:
         scan = {}
     tes = [
@@ -8473,7 +9429,8 @@ def _merge_model_scans(dirs: list[str], gpu_cc: int = 0) -> dict[str, Any]:
     merged: dict[str, Any] | None = None
     seen_files: dict[str, set[str]] = {}
     keys = ("available_dit", "incompatible_dit", "available_loras",
-            "available_dwd_adapters", "available_text_encoders", "available_image_vaes")
+            "available_dwd_adapters", "available_text_encoders", "available_image_vaes",
+            "available_upscalers", "available_upscaler_vaes", "available_latent_upscalers")
     for raw in dirs:
         p = Path(str(raw).strip().strip('"'))
         if not p.is_dir():
@@ -8509,6 +9466,29 @@ def _merge_model_scans(dirs: list[str], gpu_cc: int = 0) -> dict[str, Any]:
     if merged is None:
         return scan_models_directory(Path(dirs[0]) if dirs else None, gpu_cc=gpu_cc)
     merged["models_dir"] = str(dirs[0]) if dirs else ""
+    # 所有就绪/可用 flags 必须按合并后的全目录结果重算：
+    # 单个目录各自可能缺 video/audio VAE 的一半，简单 OR 会把 core_ready 错判成 False，
+    # 导致前端把已装齐的模型拦下、误报「找不到模型」。
+    ups = merged.get("available_upscalers") or []
+    up_vaes = merged.get("available_upscaler_vaes") or []
+    dits = merged.get("available_dit") or []
+    cat_map = {c.get("id"): c.get("installed", False) for c in merged.get("catalog", [])}
+    qwen_ok = len(merged.get("available_text_encoders") or []) > 0
+    core_ready = qwen_ok and bool(cat_map.get("video_vae_int8")) and bool(cat_map.get("audio_vae_fp32"))
+    has_any_dit = len(dits) > 0
+    has_ref2va_dit = any(d.get("role") in ("ref2va", "general", "remake_swap", "remake_edit") for d in dits)
+    merged["core_ready"] = core_ready
+    merged["has_h3_image_dit"] = any(d.get("role") == "image" for d in dits)
+    merged["has_viggle_remake_swap"] = any(d.get("role") == "remake_swap" for d in dits)
+    merged["has_viggle_remake_edit"] = any(d.get("role") == "remake_edit" for d in dits)
+    merged["ready_for_image"] = core_ready and has_any_dit
+    merged["ready_for_video"] = core_ready and has_any_dit
+    merged["ready_for_swap"] = core_ready and has_ref2va_dit
+    merged["has_relayvsr_ckpt"] = any(u.get("family") == "relayvsr" for u in ups)
+    merged["has_relayvsr_vae"] = any(v.get("family") == "relayvsr" for v in up_vaes)
+    merged["has_seedvr2_3b_ckpt"] = any(u.get("family") == "seedvr2" and u.get("variant") == "3b" for u in ups)
+    merged["has_seedvr2_7b_ckpt"] = any(u.get("family") == "seedvr2" and u.get("variant") == "7b" for u in ups)
+    merged["has_seedvr2_vae"] = any(v.get("family") == "seedvr2" for v in up_vaes)
     return merged
 
 
@@ -8774,8 +9754,17 @@ def api_save_settings(req: SettingsReq) -> dict[str, Any]:
         # 允许留空（交给引擎默认）；填了则必须是不含中文/空格/特殊符号的纯英文路径。
         if not spill_val or not path_has_unsafe_chars(spill_val):
             cfg["spill_dir"] = spill_val
-    if req.text_int4 is not None:
-        cfg["text_int4"] = bool(req.text_int4)
+    if req.engine_mode in ("render", "serve"):
+        old_mode = str(cfg.get("engine_mode", "render")).lower()
+        cfg["engine_mode"] = req.engine_mode
+        # 从 serve 切回 render：关闭常驻进程，释放显存/内存。
+        if old_mode == "serve" and req.engine_mode == "render":
+            try:
+                mgr = serve_client.get_serve_manager()
+                if mgr:
+                    mgr.stop()
+            except Exception:
+                pass
     if req.user_ui_mode in ("beginner", "pro"):
         cfg["user_ui_mode"] = req.user_ui_mode
     if req.llm_api_base is not None:
@@ -9159,6 +10148,45 @@ def api_app_quit() -> dict[str, Any]:
         raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再退出。")
     _schedule_server_exit(0, delay_sec=0.3)
     return {"ok": True, "message": "吉客视界正在退出…"}
+
+
+@app.post("/api/app/close")
+def api_app_close() -> dict[str, Any]:
+    """设置页「关闭程序」：退出码 0（supervisor 不重启，整个 cmd 结束），并精确关闭本程序
+    的 --app 前端窗口。_close_app_window 按专用 --user-data-dir 匹配，只关本程序窗口，
+    不会杀掉用户自己的浏览器。有任务在跑时返回 409，避免生成中途被掐断。
+    """
+    if TASKS.running:
+        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再关闭程序。")
+    _schedule_server_exit(0, delay_sec=0.3, close_window=True)
+    return {"ok": True, "message": "吉客视界正在关闭…"}
+
+
+@app.post("/api/app/restart")
+def api_app_restart() -> dict[str, Any]:
+    """设置页「重启程序」：以纯重启退出码 43 结束 worker，supervisor 不应用任何更新、
+    直接重新拉起 worker；新 worker 会重新打开前端 --app 窗口并加载页面，等效于
+    "重新运行 cmd + 刷新页面"。非监管模式（直接 python -m jeekvision.app）下 supervisor
+    不在，无法自动拉起，返回 supervised=False 让前端提示手动重启。
+    """
+    if TASKS.running:
+        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再重启程序。")
+    supervised = os.environ.get("TELA_SUPERVISED") == "1"
+    if not supervised:
+        return {
+            "ok": True,
+            "restarting": False,
+            "supervised": False,
+            "message": "当前为非监管启动模式，无法自动重启，请手动重新启动 吉客视界。",
+        }
+    _schedule_server_exit(PLAIN_RESTART_EXIT_CODE, delay_sec=0.35, close_window=True)
+    return {
+        "ok": True,
+        "restarting": True,
+        "supervised": True,
+        "close_window": True,
+        "message": "正在重启程序，稍后会自动打开新窗口…",
+    }
 
 
 @app.post("/api/update/restart")
@@ -9572,7 +10600,7 @@ def _is_valid_downloaded_model(file_path: Path, category: str, gpu_cc: int = 0) 
     if category == "diffusion_models":
         return bool(inspect_safetensors_header(file_path, gpu_cc=gpu_cc).get("valid"))
     if category == "text_encoders":
-        return bool(inspect_text_encoder_header(file_path).get("valid"))
+        return bool(inspect_text_encoder_header(file_path, gpu_cc=gpu_cc).get("valid"))
     hdr, _ = _read_safetensors_header(file_path)
     return hdr is not None
 
@@ -9651,14 +10679,16 @@ def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int 
                 "os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'\n"
                 "try:\n"
                 "    from huggingface_hub import hf_hub_download\n"
-                "    p = hf_hub_download(repo_id=sys.argv[1], filename=sys.argv[2], local_dir=sys.argv[3])\n"
+                "    p = hf_hub_download(repo_id=sys.argv[1], filename=sys.argv[2], local_dir=sys.argv[3],\n"
+                "                        repo_type=sys.argv[4] or 'model')\n"
                 "    print('HF_DOWNLOADED_PATH=' + str(p), flush=True)\n"
                 "except Exception:\n"
                 "    traceback.print_exc()\n"
                 "    sys.exit(1)"
             )
             rc = TASKS.run_cmd(
-                [sys.executable, "-u", "-c", hf_script, item["hf_repo"], item["hf_path"], str(tmp_dl)],
+                [sys.executable, "-u", "-c", hf_script, item["hf_repo"], item["hf_path"],
+                 str(tmp_dl), str(item.get("hf_repo_type") or "model")],
                 env={"HF_HUB_DISABLE_XET": "1", "HF_ENDPOINT": "https://hf-mirror.com"},
             )
             staged_file = tmp_dl / item["hf_path"]
@@ -10152,7 +11182,8 @@ async def api_upload_file(
     duplicate = _find_duplicate_upload(content, ext)
     if duplicate is not None:
         media_type = _media_type_for_filename(duplicate.name)
-        meta = probe_media_file(duplicate) if media_type in ("video", "audio") else {}
+        meta = (probe_media_file(duplicate) if media_type in ("video", "audio")
+                else (_probe_image_size(duplicate) if media_type == "image" else {}))
         return {
             "ok": True,
             "path": str(duplicate),
@@ -10177,7 +11208,7 @@ async def api_upload_file(
         meta = probe_media_file(dst)
     else:
         media_type = "image"
-        meta = {}
+        meta = _probe_image_size(dst)
     return {
         "ok": True,
         "path": str(dst),
@@ -10188,6 +11219,84 @@ async def api_upload_file(
         "meta": meta,
         "dedup": False,
     }
+
+
+class SwapAlignPreviewReq(BaseModel):
+    guide_video: str = ""
+    out_name: str = ""
+
+
+def _probe_video_frames(file_path: Path) -> tuple[int, float, float]:
+    """返回 (视频帧数, fps, 时长)，供预览对齐裁切使用。"""
+    ffprobe = find_tool("ffprobe")
+    if not ffprobe or not file_path.is_file():
+        return (0, 24.0, 0.0)
+    try:
+        proc = subprocess.run(
+            [ffprobe, "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=nb_frames,avg_frame_rate,r_frame_rate,duration",
+             "-of", "json", str(file_path)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        streams = json.loads(proc.stdout or "{}").get("streams") or [{}]
+        st = streams[0] if streams else {}
+        n = int(st.get("nb_frames") or 0)
+        fps = 24.0
+        for key in ("avg_frame_rate", "r_frame_rate"):
+            raw = str(st.get(key) or "")
+            if "/" in raw:
+                num, den = raw.split("/", 1)
+                if float(den) > 0:
+                    fps = float(num) / float(den)
+                    break
+        dur = float(st.get("duration") or 0.0)
+        if n <= 0 and dur > 0:
+            n = int(round(dur * fps))
+        return (n, fps, dur)
+    except Exception:
+        return (0, 24.0, 0.0)
+
+
+@app.post("/api/swap/align-preview")
+def api_swap_align_preview(req: SwapAlignPreviewReq) -> dict[str, Any]:
+    """裁出与成品同帧数/同时长的原片预览副本，供人物替换页「对齐时长 / 原片时长」切换。"""
+    src = Path(req.guide_video.strip())
+    out = OUTPUT_DIR / "videos" / Path(req.out_name.strip()).name
+    if not src.is_file() or not out.is_file():
+        raise HTTPException(status_code=400, detail="找不到原片或成品视频")
+    out_frames, _, out_dur = _probe_video_frames(out)
+    src_frames, _, src_dur = _probe_video_frames(src)
+    if out_frames <= 0 or src_frames <= 0:
+        raise HTTPException(status_code=400, detail="无法读取视频帧数")
+    info = {
+        "aligned": False, "src_frames": src_frames, "out_frames": out_frames,
+        "src_duration": round(src_dur, 2), "out_duration": round(out_dur, 2),
+    }
+    if out_frames >= src_frames - 1:
+        return info
+    ffmpeg = find_tool("ffmpeg")
+    if not ffmpeg:
+        raise HTTPException(status_code=400, detail="未检测到 FFmpeg")
+    prev_dir = CACHE_DIR / "swap_preview"
+    prev_dir.mkdir(parents=True, exist_ok=True)
+    sig = hashlib.sha256(f"{src}|{out.name}|{out_frames}".encode("utf-8")).hexdigest()[:12]
+    dst = prev_dir / f"align_{sig}.mp4"
+    if not dst.is_file() or dst.stat().st_size < 1024:
+        tmp = dst.with_suffix(".tmp.mp4")
+        proc = subprocess.run(
+            [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
+             "-r", "24", "-frames:v", str(out_frames),
+             "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        if proc.returncode != 0 or not tmp.is_file():
+            raise HTTPException(status_code=500, detail=f"裁切对齐预览失败：{(proc.stderr or '')[-200:]}")
+        os.replace(tmp, dst)
+    info.update({"aligned": True, "url": f"/cache/swap_preview/{dst.name}", "path": str(dst)})
+    return info
 
 
 class MediaFromOutputReq(BaseModel):
@@ -10250,6 +11359,28 @@ def _cleanup_legacy_prep_uploads() -> list[str]:
     return removed
 
 
+# 媒体库拖拽顺序：存文件名列表到 uploads 目录内隐藏文件，随项目走、换机器也有效。
+MEDIA_ORDER_FILE = OUTPUT_DIR / "uploads" / ".media_order.json"
+
+
+def _load_media_order() -> list[str]:
+    try:
+        data = json.loads(MEDIA_ORDER_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return [str(x) for x in data if isinstance(x, str)]
+    except Exception:
+        pass
+    return []
+
+
+def _save_media_order(names: list[str]) -> None:
+    root = MEDIA_ORDER_FILE.parent
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = MEDIA_ORDER_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(names, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(MEDIA_ORDER_FILE)
+
+
 @app.get("/api/media/library")
 def api_media_library() -> dict[str, Any]:
     _cleanup_legacy_prep_uploads()
@@ -10277,7 +11408,32 @@ def api_media_library() -> dict[str, Any]:
             "media_type": kind,
             "size": path.stat().st_size,
         })
+    # 按持久化的文件名顺序重排；顺序文件里没有的（新导入素材）保持 mtime 顺序排末尾。
+    order = _load_media_order()
+    if order:
+        rank = {name: i for i, name in enumerate(order)}
+        big = len(order) + 1
+        items.sort(key=lambda x: rank.get(x["filename"], big))
     return {"ok": True, "items": items}
+
+
+@app.post("/api/media/library/order")
+def api_media_library_order(req: MediaOrderReq) -> dict[str, Any]:
+    """保存媒体库拖拽顺序。只保留 uploads 目录里真实存在的媒体文件名，避免写入僵尸记录。"""
+    root = OUTPUT_DIR / "uploads"
+    valid = set()
+    if root.is_dir():
+        for path in root.iterdir():
+            if path.is_file() and _media_type_for_filename(path.name):
+                valid.add(path.name)
+    names: list[str] = []
+    seen: set[str] = set()
+    for name in req.names:
+        if name in valid and name not in seen:
+            names.append(name)
+            seen.add(name)
+    _save_media_order(names)
+    return {"ok": True, "names": names}
 
 
 @app.post("/api/media/remove")
@@ -10331,19 +11487,28 @@ def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
 
 
 def render_output_name(template: str, default_name: str, *, ts: str = "", size: str = "",
-                       sec: str = "", seed: int = -1, kind: str = "") -> str:
+                       sec: str = "", seed: int = -1, kind: str = "", mp: str = "") -> str:
     """按用户模板生成成品文件名；非法的模板/空结果回退到 default_name。
 
-    支持占位符 {ts} {size} {sec} {seed} {type}（type=img|vid）。扩展名沿用 default_name，
+    支持占位符 {ts} {size} {sec} {seed} {type}（type=img|vid）。{size} 渲染为「<MP>MP_宽x高」，
+    {sec} 渲染为纯秒数（不带中文），生图等无时长任务自动去掉 {sec}s。扩展名沿用 default_name，
     若模板已自带同名扩展名则不重复追加。清洗路径分隔符等危险字符，防止目录穿越。
     """
     tpl = (template or "").strip()
     if not tpl:
         return default_name
+    # 兼容中文别名与全角花括号：按中文说明手写 {种子} 时同样能替换成具体种子。
+    tpl = tpl.replace("｛", "{").replace("｝", "}")
+    for alias in ("{随机种子}", "{种子}"):
+        tpl = tpl.replace(alias, "{seed}")
     ext = Path(default_name).suffix  # .png / .mp4
     seed_s = str(seed) if seed is not None and seed >= 0 else "rand"
+    sec_s = str(sec or "").strip()
+    if not sec_s:
+        tpl = re.sub(r"[_.\-\s]*\{sec\}s?", "", tpl)
+    size_s = f"{mp}MP_{size}" if (mp and size) else size
     try:
-        name = tpl.format(ts=ts, size=size, sec=sec, seed=seed_s, type=kind)
+        name = tpl.format(ts=ts, size=size_s, sec=sec_s, seed=seed_s, type=kind)
     except (KeyError, ValueError, IndexError):
         return default_name
     # 去掉扩展名后再清洗，避免把 . 也误伤；统一回填安全扩展名。
@@ -10357,7 +11522,26 @@ def render_output_name(template: str, default_name: str, *, ts: str = "", size: 
 
 def output_name_from_request(req: Any, default_name: str, **vars: Any) -> str:
     """从请求读取 name_template 并渲染；req 无该字段（老请求体）时回退默认。"""
+    mp = str(getattr(req, "megapixels", "") or getattr(req, "mp", "") or "").lower().replace("mp", "").strip()
+    vars.setdefault("mp", mp)
     return render_output_name(str(getattr(req, "name_template", "") or ""), default_name, **vars)
+
+
+def _resolve_generation_seed(req: Any) -> int:
+    """真跑前把随机种子(-1)掷成具体值，保证 --seed 与文件名 {seed} 一致且可复现。"""
+    try:
+        s = int(getattr(req, "seed", -1))
+    except (TypeError, ValueError):
+        s = -1
+    if s < 0:
+        s = secrets.randbelow(2**31 - 1) + 1
+        try:
+            setattr(req, "seed", s)
+        except Exception:
+            pass
+        TASKS.log(f"🎲 本次随机种子：{s}（已写入命令与成品文件名，便于复现）")
+        TASKS.set_run_meta({"seed": s})
+    return s
 
 
 @app.get("/api/gallery")
@@ -10566,13 +11750,88 @@ def _llm_preset_models(base_url: str, provider_id: str = "") -> list[str]:
     return [str(m).strip() for m in (picked.get("extraModels") or []) if str(m).strip()]
 
 
+_VISION_NAME_TOKENS = (
+    "vl", "vision", "4v", "5v", "6v", "7v", "4o", "gpt-4.1", "claude", "gemini",
+    "qwen-vl", "vl-max", "vl-plus", "llava", "gemma3", "pixtral", "minicpm-v",
+)
+
+
+def _looks_vision_model(model: str) -> bool:
+    m = (model or "").strip().lower()
+    return bool(m) and any(t in m for t in _VISION_NAME_TOKENS)
+
+
+def _norm_llm_base(base_url: str) -> str:
+    return (base_url or "").strip().rstrip("/").lower().replace("://localhost:", "://127.0.0.1:")
+
+
+def _vision_model_candidates(cfg: dict[str, Any], model_name: str) -> list[str]:
+    """返回可用于看图识别的候选模型（优先免费 flash 视觉模型），不修改用户配置。"""
+    out: list[str] = []
+    is_local = _llm_is_local(str(cfg.get("llm_api_base") or ""))
+    def add(m: str) -> None:
+        m = str(m or "").strip()
+        if not m or m in out:
+            return
+        if not is_local and _looks_text_only_model(m):
+            return
+        out.append(m)
+    base = _norm_llm_base(str(cfg.get("llm_api_base") or ""))
+    prov = (cfg.get("llm_provider") or "").strip().lower()
+    cands: list[str] = []
+    try:
+        data = json.loads((ROOT_DIR / "llm-providers.json").read_text(encoding="utf-8"))
+        for item in data.get("providers", []):
+            if not isinstance(item, dict):
+                continue
+            iid = str(item.get("id") or "").strip().lower()
+            ibase = _norm_llm_base(str(item.get("baseUrl") or ""))
+            if (prov and iid == prov) or (base and ibase and base.startswith(ibase)):
+                cands = [str(x).strip() for x in (item.get("visionModels") or []) if str(x).strip()]
+                break
+    except Exception:
+        pass
+    cached = [str(x).strip() for x in (cfg.get("llm_cached_models") or []) if str(x).strip()]
+    cur = str(model_name or "").strip()
+    if cur and (is_local or not _looks_text_only_model(cur)):
+        add(cur)
+    if is_local:
+        # 本地接口先走服务商视觉预设，再按名字挑出缓存里的多模态模型，最后才兜底其余模型。
+        for m in cands:
+            add(m)
+        for m in cached:
+            if _looks_vision_model(m):
+                add(m)
+        for m in cached:
+            add(m)
+        return out
+    # 免费/低成本 flash 视觉模型优先，避免余额不足
+    for m in cands:
+        if "flash" in m.lower():
+            add(m)
+    # 优先顺序：直接看图、不带 thinking 的纯视觉 flash
+    for m in cands:
+        if "thinking" not in m.lower() and "flashx" not in m.lower() and "flash" not in m.lower():
+            add(m)
+    for m in cands:
+        add(m)
+    for m in cached:
+        add(m)
+    return out
+
+
+def _resolve_vision_model(cfg: dict[str, Any], model_name: str) -> str:
+    cs = _vision_model_candidates(cfg, model_name)
+    return cs[0] if cs else ""
+
+
 def _looks_text_only_model(model: str) -> bool:
     """已知纯文本模型：收到图片消息会被供应商以 1210 / content.type 拒绝。"""
     m = (model or "").strip().lower()
     if not m:
         return False
     # 视觉模型通用标识
-    if any(t in m for t in ("vl", "vision", "4v", "5v", "6v", "7v", "4o", "gpt-4.1", "claude", "gemini", "qwen-vl", "vl-max", "vl-plus")):
+    if any(t in m for t in _VISION_NAME_TOKENS):
         return False
     # 已知纯文本系列
     return any(m.startswith(p) for p in (
@@ -10864,7 +12123,8 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="请先在『设置』填写模型名称。")
     if not has_role and not has_video:
         raise HTTPException(status_code=400, detail="请先上传角色参考图或原动作视频。")
-    if _looks_text_only_model(model_name):
+    candidates = _vision_model_candidates(cfg, model_name)
+    if not candidates:
         raise HTTPException(
             status_code=400,
             detail=f"当前模型「{model_name}」不能看图。{_vision_model_hint(cfg.get('llm_provider'))}。",
@@ -10897,8 +12157,9 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
             "You help fill in a character-swap form. The image shows frames from the SOURCE video where ONE person will be replaced. "
             + strict +
             "Keys:\n"
-            '- "target_desc": an English phrase, without a leading article, singling out the person to replace (clothing, colors, position). '
-            'If only one person appears, return "".\n'
+            '- "target_desc": a natural English noun phrase with a leading article (a/an/the) singling out the person to replace in the source video, including their hair, clothing and colors, e.g. "the person with short dark hair wearing a blue jacket". '
+            'Use gender words (man/woman) only when clearly visible; never assume a gender. '
+            'If only one person appears, still describe that person.\n'
             '- "shot_note": one short Chinese sentence (40 chars max) naming who you picked, or "单人镜头，替换对象留空即可".'
         )
         user_content = [
@@ -10906,27 +12167,58 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
             {"type": "image_url", "image_url": {"url": image_uri}},
         ]
 
-    try:
-        resp = requests.post(
-            _llm_chat_url(cfg["llm_api_base"]),
-            headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
-                "model": model_name,
-                "messages": [
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_content},
-                ],
-                "temperature": 0.2,
-                "max_tokens": 1200,
-            },
-            timeout=60,
+    resp = None
+    last_err: HTTPException | None = None
+    is_local = _llm_is_local(str(cfg.get("llm_api_base") or ""))
+    timeout_s = 90 if is_local else 60
+    retry_kw = (
+        "1113", "1305", "余额", "资源包", "quota", "model_not_found", "1210", "不支持", "访问量", "稍后再试",
+        "not found", "does not support", "multimodal", "image", "vision", "out of memory", "loading model",
+    )
+    for cand in candidates + (candidates[:1] if is_local else candidates[:3]):
+        try:
+            r = requests.post(
+                _llm_chat_url(cfg["llm_api_base"]),
+                headers=_llm_headers(cfg.get("llm_api_key", "")),
+                json={
+                    "model": cand,
+                    "messages": [
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": user_content},
+                    ],
+                    "temperature": 0.2,
+                    "max_tokens": 1200,
+                },
+                timeout=timeout_s,
+            )
+        except requests.exceptions.Timeout as exc:
+            last_err = HTTPException(status_code=504, detail=f"看图识别超时（{timeout_s}秒）：「{cand}」未及时响应，请确认本地模型支持看图且已加载完成。")
+            if is_local:
+                continue
+            raise last_err from exc
+        except Exception as exc:
+            last_err = HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}")
+            if is_local:
+                continue
+            raise last_err from exc
+        if r.ok:
+            resp = r
+            model_name = cand
+            break
+        body_txt = r.text or ""
+        low = body_txt.lower()
+        retryable = r.status_code == 429 or (
+            r.status_code in ((400, 404, 422, 500, 502, 503) if is_local else (400, 402, 403, 404, 429))
+            and (is_local or any(k in low for k in retry_kw))
         )
-    except requests.exceptions.Timeout as exc:
-        raise HTTPException(status_code=504, detail="看图识别超时（60秒），请重试。") from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}") from exc
-    if not resp.ok:
-        raise _vision_error(resp, model_name, cfg.get("llm_provider") or "")
+        if retryable:
+            last_err = _vision_error(r, cand, cfg.get("llm_provider") or "")
+            if r.status_code == 429:
+                time.sleep(1.2)
+            continue
+        raise _vision_error(r, cand, cfg.get("llm_provider") or "")
+    if resp is None:
+        raise last_err or HTTPException(status_code=502, detail="看图识别失败：没有可用的视觉模型。")
 
     raw_text = _extract_llm_content(resp.json())
     try:
@@ -10944,11 +12236,11 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
             "is_turnaround": str(parsed.get("is_turnaround")).strip().lower() in ("true", "1", "yes"),
             "crop_warning": str(parsed.get("crop_warning") or "").strip(),
         }
-    target_desc = str(parsed.get("target_desc") or "").strip()
+    target_desc = str(parsed.get("target_desc") or "").strip().rstrip(".。")
     return {
         "ok": True,
         "model": model_name,
-        "target_desc": re.sub(r"^(the|a|an)\s+", "", target_desc, flags=re.I) if target_desc else "",
+        "target_desc": target_desc,
         "shot_note": str(parsed.get("shot_note") or "").strip(),
     }
 
@@ -10966,10 +12258,12 @@ def _clean_model_output(text: str) -> str:
 _REF_VISUAL_ANCHOR_CORE = (
     "Identity anchoring (official MiniMax-H3 Ref2VA style): describe each subject from what is "
     "actually visible in its <Picture N> and use that picture as the identity anchor, e.g. "
-    "'<Subject 1>: the woman from <Picture 1>, keeping her exact face, eyes, eyebrows, nose, "
+    "'<Subject 1>: the person from <Picture 1>, keeping their exact face, eyes, eyebrows, nose, "
     "lips, skin tone, hairstyle, build and outfit'. Keep face, identity, hair and clothing "
     "fully_preserved from that picture so the generated person closely matches the reference "
-    "likeness."
+    "likeness. Use gender-neutral wording unless the picture clearly shows a specific gender; "
+    "never assume the subject is a woman or a man. When multiple <Picture N> refer to different "
+    "people, bind each subject to its own picture and state which person in <Video 1> it replaces."
 )
 # Only the six-section Ref2VA format has these fields; shorter formats use the core rule.
 _REF_VISUAL_ANCHOR_RULE = (
@@ -11017,8 +12311,39 @@ def _build_h3_video_prompt_rules(seconds: float, req_beats: int, *, is_multiref:
 
 
 # ---- 生成时自动节拍编排（用户只写一段提示词；系统按显存/时长自动拆成递进 || 节拍）----
-MAX_SAFE_SINGLE_PASS_SECONDS = 22.0
+MAX_SAFE_SINGLE_PASS_SECONDS = 22.0  # 仅作显存未知时的兜底上限；有显存数据时改用下方档位表
 MAX_RECOMMENDED_WINDOW_FRAMES = 209  # 17*12 + 5 (~8.7s / window)
+
+# 显存档位 → 每段目标秒数。低显存保守优先：宁可多分，也别让低配首次生成就卡死/爆显存/等太久。
+# 每项 = (显存上限 GiB, 低比特每段秒, 高精度每段秒)。
+# 低比特 = int4 / w4a4 / w4a8 / nvfp4 / auto（引擎会选省显存路径）；高精度 = int8 / bf16 / fp16。
+# v0.1.7 B36：8G 档从 5s 放宽到 6s —— 5 秒(124帧≈5.17s)整段直出、15 秒(362帧)分 3 段。
+# 段数只由「时长/档位目标」决定，不再用 est/safe 放大（档位表本身已按显存分级，显存影响已体现）。
+_SEG_TIER_TABLE = (
+    (6.0, 4.0, 3.0),
+    (8.0, 6.0, 5.0),   # B36: 5→6s（低比特）/ 4→5s（高精度），避免 5 秒短视频被误切
+    (12.0, 8.0, 7.0),
+    (16.0, 10.0, 8.5),
+    (20.0, 12.0, 10.0),
+    (24.0, 16.0, 14.0),
+)
+_SEG_TIER_ABOVE = (24.0, 22.0, 20.0)  # >24G 大幅放宽：低比特 22s / 高精度 20s
+
+
+def _segment_target_seconds(vram_total_gb: float, dit_quant: str = "") -> tuple[float, str]:
+    """按显存档位 + DiT 精度返回 (每段目标秒数, 档位说明)。低显存保守，高显存放宽。"""
+    v = float(vram_total_gb or 0.0)
+    q = (dit_quant or "").strip().lower()
+    heavy = q in ("int8", "w8a8", "bf16", "fp16", "f16")
+    q_label = "INT8/高精度" if heavy else "低比特/INT4"
+    if v > 0:
+        for cap, low_s, heavy_s in _SEG_TIER_TABLE:
+            if v <= cap:
+                sec = heavy_s if heavy else low_s
+                return sec, f"{v:.0f}G显存·{q_label}·保守档 每段{sec:g}s"
+        sec = _SEG_TIER_ABOVE[2] if heavy else _SEG_TIER_ABOVE[1]
+        return sec, f"{v:.0f}G显存·{q_label}·宽松档 每段{sec:g}s"
+    return MAX_SAFE_SINGLE_PASS_SECONDS, "显存未知·默认档"
 
 
 def estimate_tela_single_pass_gb(mp_val: float, frames: int, ref_img_count: int = 0, has_video_ref: bool = False) -> float:
@@ -11115,6 +12440,84 @@ def _ensure_beats_carry_sections(final_prompt: str, original: str) -> str:
     return " || ".join(fixed)
 
 
+_VERBATIM_DIALOGUE_SPAN_RE = re.compile(r"<d\s*>.*?</d\s*>", re.IGNORECASE | re.DOTALL)
+_SHOT_HEAD_RE = re.compile(r"^\s*\[Shot\s*\d+\][^\n]*", re.IGNORECASE | re.MULTILINE)
+
+
+def _dedupe_beat_prompt(final_prompt: str, original: str, beats: int) -> str:
+    """Rebuild orchestrated beats deterministically from the ORIGINAL prompt (authoritative).
+
+    LLM beat orchestrators are untrusted. In the reported 15s run the LLM emitted 5
+    '[Shot N]' blocks, repeated the full identity block 5 times, restarted shot numbering
+    (1/2/1/2/1), invented conflicting timestamps, and DROPPED all 5 verbatim <d> lines —
+    which then triggered the NON-VOCAL guard and produced gibberish speech, near-identical
+    windows and a broken timeline.
+
+    Rather than parse the mangled LLM output, rebuild every beat from the original:
+      - one identity head + one audio tail per beat (verbatim from ORIGINAL, never repeated);
+      - the visual body split into `beats` contiguous chunks in ORIGINAL order, so every
+        <d>...</d> line survives exactly once and no segment replays an earlier one;
+      - synthetic '[Beat i]' labels replace invented shot numbers/timestamps, so no two
+        windows claim the same cut. The engine owns each window's own time base.
+    """
+    secs = _split_h3_sections(original)
+    if not secs:
+        return final_prompt
+    head, tail = _h3_global_blocks(secs)
+    orig_body = "\n\n".join(secs[f] for f in _H3_BODY_FIELDS if secs.get(f)).strip()
+    if not orig_body:
+        return final_prompt
+
+    # Split the ORIGINAL body into `beats` contiguous chunks. Prefer the timeline markers
+    # ('X.XX–Y.YY s | ...') the H3 writer already emits: they are the true plot segments, so
+    # splitting there keeps each window's story proportional to its slice of the timeline.
+    # Setup paragraphs (shot header, lens, lighting) ride along with the first plot segment.
+    paras = [p.strip() for p in re.split(r"\n\s*\n", orig_body) if p.strip()]
+    time_re = re.compile(r"^\s*\d+(?:\.\d+)?\s*[–\-]\s*\d+(?:\.\d+)?\s*s\b", re.I)
+    timed_idx = [i for i, p in enumerate(paras) if time_re.match(p)]
+
+    chunks: list[str] = []
+    if len(timed_idx) >= beats:
+        # Group consecutive timeline markers into `beats` buckets; keep any leading
+        # setup paragraphs with the first bucket so identity/framing stays intact.
+        markers = timed_idx
+        bucket_edges = [markers[min(len(markers) - 1, int((b + 1) * len(markers) / beats) - 1)] for b in range(beats)]
+        start = 0
+        prev_edge = -1
+        for b in range(beats):
+            edge = bucket_edges[b]
+            lo = start
+            hi = edge + 1
+            if b < beats - 1:
+                # do not let two buckets end at the same marker
+                hi = max(hi, lo + 1)
+            chunk = "\n\n".join(paras[lo:hi])
+            chunks.append(chunk)
+            start = hi
+        # anything after the last marker edge goes to the last bucket
+        if start < len(paras):
+            chunks[-1] = "\n\n".join([chunks[-1], "\n\n".join(paras[start:])]).strip()
+    else:
+        # No usable timeline markers: fall back to paragraph-count, then sentence split.
+        if len(paras) < beats:
+            paras = [s.strip() for s in re.split(r"(?<=[。！？.!?；;])\s+", orig_body) if s.strip()]
+        if len(paras) < beats:
+            return final_prompt
+        per = max(1, math.ceil(len(paras) / beats))
+        chunks = ["\n\n".join(paras[i * per:(i + 1) * per]) for i in range(beats)]
+    if len(chunks) != beats or not all(c.strip() for c in chunks):
+        return final_prompt
+
+    rebuilt: list[str] = []
+    for i, chunk in enumerate(chunks):
+        # Drop any original '[Shot N] ...' header line; '[Beat i]' replaces it globally.
+        clean = _SHOT_HEAD_RE.sub("", chunk).strip()
+        body_block = f"[Beat {i + 1}] " + " ".join(clean.split()) if clean else ""
+        parts = [p for p in (head, body_block, tail) if p]
+        rebuilt.append("\n\n".join(parts))
+    return " || ".join(rebuilt)
+
+
 def _rule_split_beats(text: str, beats: int) -> str:
     """Deterministic fallback: split only the visual body; every beat keeps identity + audio blocks."""
     secs = _split_h3_sections(text)
@@ -11143,6 +12546,55 @@ def _rule_split_beats(text: str, beats: int) -> str:
     return " || ".join(groups)
 
 
+def _normalize_beats_count(text: str, beats: int) -> str:
+    """Force a '||'-joined prompt to have EXACTLY `beats` segments (所见即所得).
+
+    Too many beats: merge adjacent ones. Too few: split the longest beat using
+    sentence/punctuation boundaries. Identity/audio blocks are preserved by
+    _ensure_beats_carry_sections afterwards.
+    """
+    beats = max(1, int(beats or 1))
+    segs = [s.strip() for s in (text or "").split("||") if s.strip()]
+    if not segs:
+        return text
+    if len(segs) == beats:
+        return " || ".join(segs)
+    while len(segs) > beats:
+        # merge the shortest beat into its neighbour to minimise disruption
+        idx = min(range(len(segs)), key=lambda i: len(segs[i]))
+        if idx == len(segs) - 1:
+            segs[idx - 1] = segs[idx - 1] + " " + segs[idx]
+            del segs[idx]
+        else:
+            segs[idx] = segs[idx] + " " + segs[idx + 1]
+            del segs[idx + 1]
+    while len(segs) < beats:
+        # split the longest beat into exactly the number of pieces still needed
+        need = beats - len(segs) + 1
+        longest = max(range(len(segs)), key=lambda i: len(segs[i]))
+        src = segs[longest]
+        pieces = [p.strip() for p in re.split(r"(?<=[。！？.!?；;])\s*|\n+", src) if p.strip()]
+        if len(pieces) < need:
+            # not enough sentence boundaries: cut the text into `need` near-equal chunks
+            n = max(1, len(src))
+            size = max(1, math.ceil(n / need))
+            pieces = [src[i:i + size].strip() for i in range(0, n, size)]
+            pieces = [p for p in pieces if p]
+        # trim/extend to exactly `need` pieces so the total lands on `beats`
+        if len(pieces) > need:
+            step = len(pieces) / need
+            pieces = [" ".join(pieces[int(j * step):int((j + 1) * step)]) for j in range(need)]
+        pieces = [p for p in pieces if p]
+        if len(pieces) < 2:
+            break  # nothing splittable; avoid infinite loop
+        segs[longest:longest + 1] = pieces
+    if len(segs) < beats:
+        # last resort: pad with empty-labelled beats so the count is exact
+        # (extremely short prompts; keeps runtime segment count == preview)
+        segs += ["[Beat %d] %s" % (i + 1, segs[0][:40]) for i in range(len(segs), beats)]
+    return " || ".join(segs)
+
+
 def predict_auto_beats(
     *,
     prompt: str,
@@ -11155,6 +12607,7 @@ def predict_auto_beats(
     window_mode: str,
     has_dwd: bool,
     doc: dict[str, Any],
+    dit_quant: str = "",
 ) -> tuple[int, str]:
     """Pure decision (no LLM): would generation auto-orchestrate a single prompt into '||' beats?
 
@@ -11162,24 +12615,33 @@ def predict_auto_beats(
     warn about segmentation *before* the run. Returns (predicted_beats, reason); beats<=1
     means no auto-segmentation. Mirrors the exact guards/estimates in the orchestrator so
     the preview never disagrees with the executed plan.
+
+    v0.1.7 B35: 段数按显存档位驱动 —— 低显存卡每段目标更短（保守，宁可多分），高显存卡放宽。
+    不再用统一硬编码 22 秒。高精度 DiT（int8/bf16）在同档位下目标更短。
     """
     original = (prompt or "").strip()
-    if not original:
-        return 1, ""
-    if "||" in original:
-        return count_prompt_window_beats(original), ""
+    # 分段决策只看时长/显存/分辨率/模型，与提示词内容（是否填写、写了几个 ||）无关。
+    # 空提示词同样自动分段：60 秒不写提示词让模型自由发挥，也不可能一段直出。
     if submode in ("shots", "inpaint") or window_mode != "auto" or has_dwd or has_video_ref:
         return 1, ""
     dur = frames / 24.0
-    safe = compute_safe_vram_gb(float(doc.get("vram_total_gb") or 0.0), float(doc.get("vram_free_gb") or 0.0))
+    vram_total = float(doc.get("vram_total_gb") or 0.0)
+    safe = compute_safe_vram_gb(vram_total, float(doc.get("vram_free_gb") or 0.0))
     est = estimate_tela_single_pass_gb(mp_val, frames, ref_img_count, has_video_ref)
-    need_by_time = dur > MAX_SAFE_SINGLE_PASS_SECONDS
-    need_by_vram = safe > 0 and est > safe
-    if not (need_by_time or need_by_vram):
-        return 1, ""
-    beats = max(2, recommend_long_video_beats(seconds, frames))
+    target_sec, tier_label = _segment_target_seconds(vram_total, dit_quant)
+    # 触发条件：仅按时长是否超过本档位每段目标。
+    # v0.1.7 B36：不再用 est/safe 放大段数 —— 档位表已按显存分级，显存影响已体现在 target_sec 里；
+    # 之前 est(21G)/safe(6G)≈3.4 会把 15 秒硬推到 4 段，窗口缩到 90 帧、重叠 39 帧占 43%，
+    # 实际新画面比重叠还少，得不偿失。段数现在只由「时长 / 档位目标」决定，可预测、不激进。
+    need_by_time = dur > target_sec
+    if not need_by_time:
+        vram_note = f"；整段估算 ~{est:.1f}G" if safe > 0 and est > safe else ""
+        return 1, f"{tier_label}；{dur:.1f}s 未超每段 {target_sec:g}s，整段直出{vram_note}"
+    # 段数：按时长 / 档位目标秒数向上取整（不叠加显存放大），并受最短段 73 帧约束。
+    beats = max(2, int(math.ceil(dur / max(1.0, target_sec))))
     beats = min(beats, max(2, int(frames) // 73))
-    reason = f"{dur:.1f}s 长视频" if need_by_time else f"单次负载 ~{est:.1f}G 超安全线 {safe:.1f}G"
+    extra = f"；整段估算 ~{est:.1f}G 超安全线 {safe:.1f}G" if safe > 0 and est > safe else ""
+    reason = f"{tier_label}；{dur:.1f}s 超本档每段 {target_sec:g}s{extra} → {beats} 段"
     return beats, reason
 
 
@@ -11196,27 +12658,43 @@ def auto_orchestrate_video_beats(
     has_dwd: bool,
     cfg: dict[str, Any],
     doc: dict[str, Any],
+    forced_beats: int = 0,
+    dit_quant: str = "",
 ) -> tuple[str, int, str]:
     """Auto-orchestrate a single user prompt into N progressive '||' beats at generation time.
 
     Returns (final_prompt, beat_count, note). The user's original prompt in the UI is never changed —
     only the execution copy is rewritten. Skips when the user already wrote '||', chose a fixed window
     mode, or is in shots/inpaint/DWD/multi-video mode where window beats are unsupported.
+
+    forced_beats: 手动分段时由 worker 传入引擎实际窗口数。手动模式 window_mode!="auto"，
+    predict_auto_beats 会返回 1（不编排），导致每个窗口都拿整段提示词重演同一段剧情
+    （前段演完整故事、后段从结尾接着重演、对白乱序）。传入后按窗口数编排等量递进 beat，
+    一个窗口一段剧情。
     """
     original = (prompt or "").strip()
-    beats, reason = predict_auto_beats(
-        prompt=prompt, seconds=seconds, frames=frames, mp_val=mp_val,
-        ref_img_count=ref_img_count, has_video_ref=has_video_ref,
-        submode=submode, window_mode=window_mode, has_dwd=has_dwd, doc=doc,
-    )
+    if forced_beats >= 2 and submode not in ("shots", "inpaint") and not has_dwd and not has_video_ref:
+        beats = int(forced_beats)
+        reason = f"手动分段 {beats} 段"
+    else:
+        beats, reason = predict_auto_beats(
+            prompt=prompt, seconds=seconds, frames=frames, mp_val=mp_val,
+            ref_img_count=ref_img_count, has_video_ref=has_video_ref,
+            submode=submode, window_mode=window_mode, has_dwd=has_dwd, doc=doc,
+            dit_quant=dit_quant,
+        )
     if beats <= 1:
-        return original, (count_prompt_window_beats(original) if "||" in original else 1), ""
-    if "||" in original:
-        return original, count_prompt_window_beats(original), ""
+        return original, 1, reason
+    # 用户提示词里的 '||' 一律屏蔽：不再让用户手写的 || 决定段数或跳过自动编排，
+    # 段数只由 predict_auto_beats 按时长/显存预测的结果决定。
 
     if not _llm_configured(cfg):
         fallback = _ensure_beats_carry_sections(_rule_split_beats(original, beats), original)
         if fallback != original:
+            # 规则兜底同样走结构净化：严格归一化到 beats 段 + 按原文时间轴重建，
+            # 保证逐字台词原样保留各一次、无自造 Shot 编号、正文按时间轴递进不重演。
+            fallback = _normalize_beats_count(fallback, beats)
+            fallback = _dedupe_beat_prompt(fallback, original, beats)
             return fallback, count_prompt_window_beats(fallback), f"{reason}：未配置大模型，已按句读规则自动拆为 {beats} 段"
         return original, 1, ""
 
@@ -11227,10 +12705,13 @@ def auto_orchestrate_video_beats(
         "Keep the SAME subject, identity, appearance, <Picture N>/<Subject N> tags and reference look unchanged — "
         "you only redistribute the timeline, never invent or alter who appears. "
         + _REF_VISUAL_ANCHOR_CORE + " " + rules + " "
-        + "If the user prompt uses labelled sections (subject_definitions / summary / retention_analysis / "
+        +         "If the user prompt uses labelled sections (subject_definitions / summary / retention_analysis / "
         "detailed_description or integrated_multimodal_description / overall_soundscape / non_diegetic_music), "
         "keep each beat in the SAME labelled format and repeat the identity + audio sections in EVERY beat; "
         "only the visual description advances. "
+        + "CRITICAL: copy every <d>...</d> verbatim dialogue line UNCHANGED into the beat where it belongs — "
+        "never drop, translate or paraphrase it. Do NOT invent extra '[Shot N]' headers or timestamps; keep the "
+        "original shot structure and only move the existing visual events between beats. "
         + " Output ONLY the beat text joined by ' || ', no markdown fences, no explanation."
     )
     base_url = _llm_chat_url(str(cfg.get("llm_api_base") or ""))
@@ -11250,19 +12731,28 @@ def auto_orchestrate_video_beats(
                 "max_tokens": 8192,
                 **({"thinking": {"type": "disabled"}} if disable_thinking else {}),
             },
-            timeout=90,
+            # 编排只是把提示词按时间轴切成 N 段，不是出片必经步骤。网络异常时不应让用户
+            # 干等 90 秒（曾导致点生成后 90 秒无任何进展、硬盘不读、子进程未启动）；
+            # 20 秒足够正常模型返回，超时立即按句读规则降级，结果一致但不再长时间空转。
+            timeout=20,
         )
         if resp.ok:
             out = _clean_model_output(_extract_llm_content(resp.json()))
             if out and "||" in out:
                 out = _ensure_beats_carry_sections(out, original)
-                actual = count_prompt_window_beats(out)
-                return out, actual, f"{reason}：已自动编排为 {actual} 段递进镜头（原文未改动）"
+                # 所见即所得：LLM 可能自由输出任意段数，这里严格归一化到预测段数 beats，
+                # 保证 worker 实际生成段数 == preview 时间轴显示的段数。
+                out = _normalize_beats_count(out, beats)
+                # 结构净化：身份/音频块原文只留一份、逐字台词保真、Shot 编号全局单调、去冲突时间戳。
+                out = _dedupe_beat_prompt(out, original, beats)
+                return out, beats, f"{reason}：已自动编排为 {beats} 段递进镜头（原文未改动）"
     except Exception:
         pass
     fallback = _ensure_beats_carry_sections(_rule_split_beats(original, beats), original)
     if fallback != original:
-        return fallback, count_prompt_window_beats(fallback), f"{reason}：大模型编排不可用，已按句读规则自动拆为 {beats} 段"
+        fallback = _normalize_beats_count(fallback, beats)
+        fallback = _dedupe_beat_prompt(fallback, original, beats)
+        return fallback, beats, f"{reason}：大模型编排不可用，已按句读规则自动拆为 {beats} 段"
     return original, 1, ""
 
 
@@ -11556,13 +13046,15 @@ def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
 # Three Generation Pipelines: Image, Video+Audio, and Character Swap
 # ==============================================================================
 def _normalize_shots_payload(
-    raw_shots: list[dict[str, Any]], *, follow_first: bool = True, ref_size: str = ""
+    raw_shots: list[dict[str, Any]], *, follow_first: bool = True, ref_size: str = "",
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Normalize storyboard shots to the schema tela --shots expects (tela >= 0.5.0).
 
     Each shot may carry its own ``ref`` (image/video/audio paths in <Picture>/<Video>/<Audio>
     order) plus first_frame/last_frame; these become the shot's per-shot references so shot 2+
     actually sees its own materials instead of relying on a single global ``--ref``.
+    Common assets are the same paths prepended to every shot's ``ref`` (one material set,
+    shared across shots), matching the preview/compile path.
     """
     normalized: list[dict[str, Any]] = []
     errors: list[str] = []
@@ -11870,7 +13362,9 @@ def _resolve_guide_mp(
 
 
 def _raise_if_plan_blocked(plan: dict[str, Any]) -> None:
-    errs = [c["message"] for c in plan.get("conflicts", []) if c.get("severity") == "error"]
+    # 仅硬阻断（hard=True）会终止生成；专用模型跨模式等提醒类冲突只记日志、允许尝试。
+    errs = [c["message"] for c in plan.get("conflicts", [])
+            if c.get("severity") == "error" and c.get("hard", True)]
     if errs:
         raise RuntimeError("参数冲突拦截（防呆保护）：" + "；".join(errs))
     for c in plan.get("conflicts", []):
@@ -11882,10 +13376,12 @@ def _raise_if_plan_blocked(plan: dict[str, Any]) -> None:
 
 
 def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    seed = _resolve_generation_seed(req)
     size = IMAGE_SIZE_MAP.get((req.aspect, req.megapixels), "1536x2720")
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
+    _mp_tag = str(getattr(req, "megapixels", "") or "").lower().replace("mp", "").strip()
     out_name = output_name_from_request(
-        req, f"img_{ts}_{size}.png", ts=ts, size=size, seed=int(req.seed), kind="img")
+        req, f"img_{ts}_{_mp_tag}MP_{size}.png", ts=ts, size=size, seed=seed, kind="img")
     out_path = OUTPUT_DIR / "images" / out_name
 
     refs = [r.strip() for r in req.ref_images if r.strip()]
@@ -11931,7 +13427,9 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         TASKS.log(f"执行超清生图 ({size}, 未检测到 H3-Image 底座，已自动降级使用视频底座出单帧: {final_ckpt}, 参考图={len(refs)}) ...")
     render_started = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.monotonic()
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
+    rc = run_generation(plan["cmd"], out_path, req, cfg,
+                        env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""},
+                        capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"生图失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
     elapsed_sec = round(time.monotonic() - t0, 1)
@@ -11963,13 +13461,15 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
 
 
 def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    seed = _resolve_generation_seed(req)
     target_size = resolve_video_size(req.aspect, req.mp, req.size)
     frames = seconds_to_h3_frames(req.seconds)
     sec_tag = f"{req.seconds:g}"
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
+    _mp_tag = str(getattr(req, "mp", "") or "").lower().replace("mp", "").strip()
     out_name = output_name_from_request(
-        req, f"vid_{ts}_{sec_tag}s_{target_size}.mp4",
-        ts=ts, size=target_size, sec=sec_tag, seed=int(req.seed), kind="vid")
+        req, f"vid_{ts}_{_mp_tag}MP_{target_size}_{sec_tag}s.mp4",
+        ts=ts, size=target_size, sec=sec_tag, seed=seed, kind="vid")
     out_path = OUTPUT_DIR / "videos" / out_name
 
     submode = req.video_submode or "standard"
@@ -12004,10 +13504,15 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         eff_req = eff_req.model_copy(update={"audio_mode": "generate"})
 
     prompt = req.prompt.strip()
+    # 用户提示词里的 '||' 一律屏蔽：分段完全由前端 UI（分镜数 / 分段模式 / 分段帧数）
+    # 与本服务的时长/显存预测决定，用户手写的 || 不作为分段指令、仅作普通文字。
+    if "||" in prompt:
+        prompt = re.sub(r"\s*\|\|\s*", " ", prompt).strip()
+        eff_req = eff_req.model_copy(update={"prompt": prompt})
     if submode == "multiref":
-        img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:9]
-        vid_refs = [x for x in items if _is_video_path(x)][:3]
-        aud_refs = [x for x in items if _is_audio_path(x)][:3]
+        img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:27]
+        vid_refs = [x for x in items if _is_video_path(x)][:16]
+        aud_refs = [x for x in items if _is_audio_path(x)][:16]
         if not req.keep_raw_prompt and "<Picture" not in prompt and "<Video" not in prompt and "<Audio" not in prompt and not _is_complete_prompt(prompt):
             tags = [f"<Picture {i}>" for i in range(1, len(img_refs) + 1)]
             for i in range(1, len(vid_refs) + 1):
@@ -12022,7 +13527,19 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     # 自动节拍编排：用户只写一段提示词；低显存/长视频时系统自动拆成递进 || 节拍，
     # 每个窗口演自己那段，既降显存又不重演。用户原文与 UI 不变，仅执行副本被改写。
     try:
+        # 编排阶段在 tela 子进程启动之前，若调用大模型会有一段静默等待。提前告知用户，
+        # 避免"点了生成但 0% 不动、硬盘不读"被误认为卡死；最多等 20 秒即自动降级。
+        if _llm_configured(cfg):
+            TASKS.log("⏳ 正在编排分镜（调用大模型，最多等 20 秒；超时自动按句读规则处理，不影响出片）…")
         _tw, _th = [int(x) for x in resolve_video_size(req.aspect, req.mp, req.size).split("x")]
+        # 手动分段：段数必须与引擎实际切窗数一致（一个窗口一段递进剧情），否则每个窗口
+        # 都拿整段提示词重演同一段剧情。用与 evaluate_vram_and_window 相同的 snap/count
+        # 算出实际窗口数，作为强制 beat 数交给编排器；自动/关闭模式仍走原预测路径。
+        _manual_beats = 0
+        if req.window_mode == "manual" and submode not in ("shots", "inpaint"):
+            _mwf = snap_h3_window_frames(int(req.window_frames or 141))
+            _mwo = snap_h3_window_overlap(req.window_overlap, _mwf)
+            _manual_beats = count_h3_windows(frames, _mwf, _mwo)
         _orch = auto_orchestrate_video_beats(
             prompt=prompt, seconds=req.seconds, frames=frames,
             mp_val=(_tw * _th) / 1_000_000.0,
@@ -12030,13 +13547,24 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
             has_video_ref=bool([x for x in items if _is_video_path(x)]),
             submode=submode, window_mode=req.window_mode,
             has_dwd=bool(resolve_dwd_adapter(cfg.get("models_dir", ""), req.dwd_adapter)),
-            cfg=cfg, doc=doc,
+            cfg=cfg, doc=doc, forced_beats=_manual_beats,
+            dit_quant=str(getattr(req, "dit_quant", "") or ""),
         )
         orch_prompt, orch_beats, orch_note = _orch
         if orch_beats >= 2 and orch_prompt != prompt:
             TASKS.log(f"▶ 自动节拍编排：{orch_note}（{frames}帧 → {orch_beats} 段递进镜头，原文未改动）")
             prompt = orch_prompt
-            eff_req = eff_req.model_copy(update={"prompt": orch_prompt})
+        elif req.window_mode == "auto" and orch_note:
+            TASKS.log(f"▶ 自动分段判定：{orch_note}")
+            # 连续位置编码：自动编排的递进镜头同属一条时间线，local rope 会让每段从第 0
+            # 位置重启、重新把参考图当首帧锚定（四视图被当钉帧）并造成段落割裂。global 让
+            # 后段继承前段位置，衔接连续。仅作用于本次自动编排的执行副本，不改用户设置。
+            _rope = getattr(eff_req, "window_rope", "local")
+            _rope_patch = {"prompt": orch_prompt}
+            if _rope not in ("global",):
+                _rope_patch["window_rope"] = "global"
+                TASKS.log("▶ 自动编排启用全局位置编码（window-rope global），段落共享时间线、减少参考图重锚定。")
+            eff_req = eff_req.model_copy(update=_rope_patch)
     except Exception as _orch_err:
         TASKS.log(f"提示：自动节拍编排未生效（{str(_orch_err)[:120]}），按原提示词继续。")
 
@@ -12054,7 +13582,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     if submode == "shots":
         _shot_ref_cap = _ref_size_cap(req, "0.92mp" if len(req.shots) <= 1 else "0.5mp")
         norm, _errs = _normalize_shots_payload(
-            req.shots, follow_first=bool(req.shots_follow_first), ref_size=_shot_ref_cap
+            req.shots, follow_first=bool(req.shots_follow_first), ref_size=_shot_ref_cap,
         )
         if norm:
             s_ts = datetime.datetime.now().strftime("%m%d_%H%M%S_%f")
@@ -12097,6 +13625,15 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         "window_frames": int(eff.get("window_frames") or 0),
         "window_overlap": int(eff.get("window_overlap") or 0),
         "shots": len(eff.get("shots") or []),
+        "shot_segments": [
+            {
+                "seconds": float(sh.get("seconds") or 0),
+                "frames": int(sh.get("frames") or 0),
+                "segments": 1,
+                "window_frames": 0,
+            }
+            for sh in (eff.get("shots") or []) if isinstance(sh, dict)
+        ],
         "steps_total": _steps_total,
     })
     if eff["use_window"]:
@@ -12105,7 +13642,10 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     TASKS.log(f"执行视频渲染 (子模式={submode}, 底座={effective_ckpt}, 尺寸={target_size}, 目标={req.seconds:g}秒 → 对齐 {frames}帧/{frames/24.0:.2f}秒) ...")
     render_started = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.monotonic()
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
+    # v0.1.7 B42：两阶段兜底已移除，正常生成恒走单次渲染（采样→同进程解码）。
+    rc = run_generation(plan["cmd"], out_path, req, cfg,
+                        env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""},
+                        capture_tela_hud=True, latent_opts=None)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"视频生成失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
     elapsed_sec = round(time.monotonic() - t0, 1)
@@ -12136,73 +13676,182 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
 
 
 def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    seed = _resolve_generation_seed(req)
     ffmpeg = find_tool("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("未检测到 FFmpeg，请先在顶部『模型管理』一键配置 FFmpeg。")
 
     role_p = Path(req.role_image.strip())
     guide_p = Path(req.guide_video.strip())
+    if not role_p.is_absolute():
+        role_p = ROOT_DIR / role_p
+    if not guide_p.is_absolute():
+        guide_p = ROOT_DIR / guide_p
     if not role_p.is_file():
         raise RuntimeError(f"找不到角色参考图：{role_p}")
     if not guide_p.is_file():
         raise RuntimeError(f"找不到原动作视频：{guide_p}")
 
     meta = probe_media_file(guide_p)
-    if req.aspect and req.aspect != "auto":
+    vw, vh = int(meta.get("width") or 0), int(meta.get("height") or 0)
+
+    def _align32_up(n: int) -> int:
+        return max(256, int(math.ceil(float(n) / 32.0)) * 32)
+
+    if req.aspect and req.aspect == "custom" and req.size and "x" in req.size:
+        ws, hs = req.size.split("x", 1)
+        target_size = f"{_align32_up(int(ws))}x{_align32_up(int(hs))}"
+    elif req.aspect and req.aspect != "auto":
         target_size = resolve_video_size(req.aspect, req.mp, meta["suggested_size"])
     elif req.size and req.size != "auto" and "x" in req.size:
-        ws, hs = req.size.split("x", 1)
-        target_size = f"{align32(int(ws))}x{align32(int(hs))}"
+        # 原比例 + 清晰度档：只取短边，长边严格按原视频宽高比重算，绝不使用参考图比例。
+        ws, hs = [int(float(x)) for x in req.size.lower().split("x", 1)]
+        short = min(ws, hs)
+        if vw > 0 and vh > 0:
+            if vw >= vh:
+                target_size = f"{_align32_up(round(short * vw / vh))}x{_align32_up(short)}"
+            else:
+                target_size = f"{_align32_up(short)}x{_align32_up(round(short * vh / vw))}"
+        else:
+            target_size = resolve_video_size(meta["suggested_aspect"], req.mp or "0.98", meta["suggested_size"])
     else:
-        target_size = resolve_video_size(meta["suggested_aspect"], req.mp or "0.98", meta["suggested_size"])
+        # 原比例 + 原尺寸：直接按原片宽高各自向上对齐 32，不套 0.98MP 固定档位（如 1312x736）。
+        if vw > 0 and vh > 0:
+            target_size = f"{_align32_up(vw)}x{_align32_up(vh)}"
+        else:
+            target_size = resolve_video_size(meta["suggested_aspect"], req.mp or "0.98", meta["suggested_size"])
     tw, th = [int(x) for x in target_size.split("x")]
+    if vw > 0 and vh > 0:
+        TASKS.log(f"分辨率：{target_size}（原片 {vw}×{vh}，按 32 像素向上对齐，实际下发 --size {target_size}）")
+
+    # MiniMax-H3 17k+5 帧网格：向上补齐尾帧送进引擎，渲染后裁回精确帧数，避免 5 秒试片被截成 4 秒。
+    def _h3_tail_pad(nb_frames: int) -> tuple[int, int]:
+        n = int(nb_frames or 0)
+        if n < 5:
+            return (n, 0)
+        floor_f = ((n - 5) // 17) * 17 + 5
+        if n == floor_f:
+            return (n, 0)
+        ceil_f = floor_f + 17
+        return (ceil_f, ceil_f - n)
+
+    def _trim_exact_frames(video_path: Path, target_frames: int, crf: int, pix_fmt: str) -> bool:
+        tmp_trim = video_path.with_name(f"{video_path.stem}_trim_{uuid.uuid4().hex[:6]}.mp4")
+        dur_cap = int(target_frames) / 24.0 + 0.08
+        safe_pf = pix_fmt if pix_fmt in ("yuv420p", "yuv444p") else "yuv420p"
+        cmd = [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-i", str(video_path), "-map", "0:v:0", "-map", "0:a?",
+            "-frames:v", str(int(target_frames)), "-t", f"{dur_cap:.6f}",
+            "-c:v", "libx264", "-crf", str(max(0, min(51, int(crf)))),
+            "-pix_fmt", safe_pf,
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+            str(tmp_trim),
+        ]
+        try:
+            rc_t = TASKS.run_cmd(cmd)
+            if rc_t == 0 and tmp_trim.is_file():
+                os.replace(str(tmp_trim), str(video_path))
+                return True
+            return False
+        finally:
+            tmp_trim.unlink(missing_ok=True)
 
     # Pre-flight validation BEFORE spending time on FFmpeg preprocessing!
     est_dur = 5.0 if req.duration_mode == "preview_5s" else float(meta.get("duration") or 15.0)
+    if req.duration_mode == "preview_5s":
+        raw_est_f = min(124, max(5, int(meta.get("nb_frames") or 0) or round(float(meta.get("duration") or 5.0) * 24.0)))
+        est_grid_f, _ = _h3_tail_pad(raw_est_f)
+        est_dur = max(5.17, round(est_grid_f / 24.0, 2))
     pre_plan = compile_swap_plan(req, cfg, doc, target_size=target_size, clip_dur=est_dur, is_preview=True)
     if pre_plan["has_errors"]:
         _raise_if_plan_blocked(pre_plan)
 
     ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
     stem = f"swap_{ts}_{'5s' if req.duration_mode == 'preview_5s' else 'full'}"
-    out_path = OUTPUT_DIR / "videos" / f"{stem}.mp4"
+    out_name = output_name_from_request(
+        req, f"{stem}.mp4", ts=ts, size=target_size,
+        sec="5" if req.duration_mode == "preview_5s" else f"{float(meta.get('duration') or 0):g}",
+        seed=seed, kind="vid", mp=f"{tw * th / 1e6:.2f}")
+    out_path = OUTPUT_DIR / "videos" / out_name
     orig_ref_path = CACHE_DIR / f"{stem}_orig_ref.mp4"
     guide_input_path = CACHE_DIR / f"{stem}_guide_in.mp4"
 
     time_args: list[str] = []
+    out_time_args: list[str] = []
     if req.duration_mode == "preview_5s":
         start_s = max(0.0, float(req.start_sec))
-        if meta["duration"] > 0 and start_s >= meta["duration"]:
+        if meta["duration"] > 0 and (meta["duration"] <= 5.5 or start_s >= meta["duration"]):
             start_s = 0.0
-        time_args = ["-ss", f"{start_s:.2f}", "-t", "5.1"]
+        if start_s > 0:
+            time_args = ["-ss", f"{start_s:.2f}"]
+        out_time_args = ["-frames:v", "124", "-t", "5.25"]
 
     crop_fit = f"scale={tw}:{th}:force_original_aspect_ratio=increase,crop={tw}:{th},setsar=1"
 
     TASKS.log("第 1/2 步：正在使用 FFmpeg 无变形居中裁切并对齐 24fps 帧率...")
     rc_orig = TASKS.run_cmd([
         ffmpeg, "-y", *time_args, "-i", str(guide_p),
-        "-r", "24", "-vf", crop_fit,
-        "-c:v", "libx264", "-crf", "18", "-c:a", "aac", "-b:a", "192k",
+        "-r", "24", "-vf", crop_fit, *out_time_args,
+        "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
         str(orig_ref_path),
     ])
     if rc_orig != 0 or not orig_ref_path.is_file():
         raise RuntimeError("FFmpeg 预处理原视频失败。")
 
+    orig_frames = 0
+    pad_frames = 0
+    orig_has_audio = False
+    try:
+        orig_meta = probe_media_file(orig_ref_path)
+        orig_frames = int(orig_meta.get("nb_frames") or 0)
+        if orig_frames <= 0 and float(orig_meta.get("duration") or 0.0) > 0:
+            orig_frames = int(round(float(orig_meta["duration"]) * 24.0))
+        grid_frames, pad_frames = _h3_tail_pad(orig_frames)
+        orig_has_audio = bool(orig_meta.get("has_audio"))
+    except Exception:
+        orig_frames, pad_frames, orig_has_audio = 0, 0, False
+
     if req.blur_mode == "none":
-        shutil.copy2(str(orig_ref_path), str(guide_input_path))
+        vf_prefix = ""
     else:
         if req.blur_mode == "full_body":
-            vf = f"{crop_fit},split[main][tmp];[tmp]crop=iw*0.68:ih*0.76:iw*0.16:ih*0.10,avgblur=22[blur];[main][blur]overlay=W*0.16:H*0.10"
+            vf_prefix = "split[main][tmp];[tmp]crop=iw*0.68:ih*0.76:iw*0.16:ih*0.10,avgblur=22[blur];[main][blur]overlay=W*0.16:H*0.10"
         else:
-            vf = f"{crop_fit},split[main][tmp];[tmp]crop=iw*0.56:ih*0.42:iw*0.22:ih*0.08,avgblur=26[blur];[main][blur]overlay=W*0.22:H*0.08"
+            vf_prefix = "split[main][tmp];[tmp]crop=iw*0.56:ih*0.42:iw*0.22:ih*0.08,avgblur=26[blur];[main][blur]overlay=W*0.22:H*0.08"
+
+    if pad_frames > 0 and orig_frames > 0:
+        TASKS.log(
+            f"原片段 {orig_frames} 帧 ({orig_frames / 24.0:.2f}s) 不足 17k+5 网格，已临时尾帧补齐 +{pad_frames} 帧至 {grid_frames} 帧防引擎截短，渲染后将裁回精确 {orig_frames} 帧。"
+        )
+        total_frames = orig_frames + pad_frames
+        dur_cap = total_frames / 24.0 + 0.08
+        vf = f"{vf_prefix},tpad=stop_mode=clone:stop={pad_frames}" if vf_prefix else f"tpad=stop_mode=clone:stop={pad_frames}"
+        pad_cmd = [
+            ffmpeg, "-y", "-i", str(orig_ref_path), "-r", "24", "-vf", vf,
+            "-frames:v", str(total_frames),
+            "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+        ]
+        if orig_has_audio:
+            pad_cmd += ["-af", "apad", "-t", f"{dur_cap:.6f}", "-c:a", "aac", "-b:a", "192k"]
+        else:
+            pad_cmd += ["-an"]
+        pad_cmd.append(str(guide_input_path))
+        rc_pad = TASKS.run_cmd(pad_cmd)
+        if rc_pad != 0 or not guide_input_path.is_file():
+            raise RuntimeError("FFmpeg 尾帧补齐预处理原视频失败。")
+    elif vf_prefix:
+        vf = f"{crop_fit},{vf_prefix}"
         rc_ff = TASKS.run_cmd([
             ffmpeg, "-y", *time_args, "-i", str(guide_p),
-            "-r", "24", "-vf", vf,
-            "-c:v", "libx264", "-crf", "18", "-c:a", "aac", "-b:a", "192k",
+            "-r", "24", "-vf", vf, *out_time_args,
+            "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
             str(guide_input_path),
         ])
         if rc_ff != 0 or not guide_input_path.is_file():
             raise RuntimeError("FFmpeg 模糊预处理原视频失败。")
+    else:
+        shutil.copy2(str(orig_ref_path), str(guide_input_path))
 
     in_meta = probe_media_file(guide_input_path)
     if req.audio_mode in ("auto", "forced"):
@@ -12262,22 +13911,64 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
     eff = plan["effective"]
     final_ckpt = eff["checkpoint"]
     final_lora = eff["lora"]
+    # 与视频生成链路一致：发布权威成品名与最终分辨率，供独立生成视窗实时显示，
+    # 避免它退回主界面默认 0.98MP 档位（人物替换按原片比例与 suggested_size 计算，往往不是 0.98MP）。
+    try:
+        _swap_steps_total = int(str(eff.get("steps_resolved_raw") or 0).split()[0])
+    except (ValueError, IndexError, TypeError):
+        _swap_steps_total = 0
+    # 每段步数优先取真实下发的 --knots 曲线（6 个 sigma = 6 步），用于实测识别
+    # 引擎内部自动切窗后的真实段数（总采样步数 / 每段步数）。
+    for _i, _tok in enumerate(plan["cmd"]):
+        if _tok == "--knots" and _i + 1 < len(plan["cmd"]):
+            _swap_steps_total = max(0, len([x for x in str(plan["cmd"][_i + 1]).split(",") if x.strip()]) - 1)
+            break
+    _swap_segments = int(eff.get("actual_windows") or 1) if eff.get("use_window") else 1
+    TASKS.set_run_meta({
+        "kind": "video",
+        "out_name": out_path.name,
+        "out_size": target_size,
+        "segments": _swap_segments,
+        "use_window": bool(eff.get("use_window")),
+        "window_frames": int(eff.get("window_frames") or 0),
+        "window_overlap": int(eff.get("window_overlap") or 0),
+        "steps_total": _swap_steps_total,
+        "planned_steps": _swap_steps_total,
+        "clip_dur": round(clip_dur, 2),
+        "engine_split_detect": True,
+    })
     if eff["guide_mp"]:
         TASKS.log(f"参考视频精细度：guide_megapixels={eff['guide_mp']} (默认 0.23)")
     if eff["use_window"]:
-        TASKS.log(f"▶ 启用长视频分段人物替换 (时长={clip_dur:.1f}s, 每段={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
+        TASKS.log(f"▶ 启用长视频分段人物替换 (时长={clip_dur:.1f}s, 共 {_swap_segments} 段, 每段={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
+    else:
+        TASKS.log(f"▶ 人物替换执行计划：时长={clip_dur:.1f}s，本程序不主动切窗（无 --window-frames）；引擎若内部自动分段，将在采样开始时按真实步数补报段数。")
 
     eng_tag = "Viggle 视频编辑" if is_viggle_edit else ("Viggle 人物替换" if (req.swap_engine or "").strip().lower() == "viggle_swap" else "Tela 角色替换")
     TASKS.log(f"第 2/2 步：启动 {eng_tag} ({target_size}, 片段={clip_dur:.1f}s) ...")
     render_started = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.monotonic()
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
+    rc = run_generation(plan["cmd"], out_path, req, cfg,
+                        env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""},
+                        capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"人物替换渲染失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
     elapsed_sec = round(time.monotonic() - t0, 1)
 
+    if pad_frames > 0 and orig_frames > 0:
+        raw_out_meta = probe_media_file(out_path)
+        raw_out_frames = int(raw_out_meta.get("nb_frames") or 0)
+        if raw_out_frames <= 0 and float(raw_out_meta.get("duration") or 0.0) > 0:
+            raw_out_frames = int(round(float(raw_out_meta["duration"]) * 24.0))
+        if raw_out_frames > orig_frames:
+            if _trim_exact_frames(out_path, orig_frames, int(req.crf if req.crf is not None else 16), req.pix_fmt):
+                TASKS.log(
+                    f"已裁去临时补齐的 {raw_out_frames - orig_frames} 帧尾帧，成片精确对齐原片段 {orig_frames} 帧 ({orig_frames / 24.0:.2f}s)。"
+                )
+
     _write_output_meta(out_path, {
         "kind": "swap",
+        "source_task": "swap",
         "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "started_at": render_started,
         "elapsed_sec": elapsed_sec,
@@ -12375,6 +14066,111 @@ def _worker_gen_upscale(req: UpscaleReq, cfg: dict[str, Any], doc: dict[str, Any
     }
 
 
+# ===== v0.1.7 B34：Latent 兜底 API（列出 / 删除 / 从 Latent 解码）=====
+class LatentDecodeReq(BaseModel):
+    sidecar: str              # .json 侧车路径（相对 cache/latents 或绝对路径）
+    out_name: str = ""        # 可选：自定义成品文件名
+    denoise: float = 0.35     # 可选：覆盖阶段2 refine 强度
+
+
+class LatentRemoveReq(BaseModel):
+    sidecar: str
+
+
+def _resolve_latent_sidecar(name: str) -> Path:
+    """把前端传来的 sidecar 名解析为绝对路径，防目录穿越。"""
+    p = Path(str(name or ""))
+    if not p.is_absolute():
+        p = _latent_dir() / p.name
+    p = p.resolve()
+    base = _latent_dir().resolve()
+    if base not in p.parents or p.suffix.lower() != ".json":
+        raise HTTPException(status_code=400, detail="无效的 Latent 记录路径")
+    return p
+
+
+def _list_latent_items() -> list[dict[str, Any]]:
+    """扫描 cache/latents/*.json 侧车，返回可解码记录（按时间倒序）。"""
+    items: list[dict[str, Any]] = []
+    for side in sorted(_latent_dir().glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(side.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        latent = Path(str(data.get("latent") or ""))
+        if not latent.is_file():
+            continue
+        out = Path(str(data.get("out") or ""))
+        st = latent.stat()
+        items.append({
+            "sidecar": side.name,
+            "latent": latent.name,
+            "latent_size": round(st.st_size / (1024 * 1024), 1),
+            "created_at": data.get("created_at") or "",
+            "out_name": out.name,
+            "denoise": data.get("meta", {}).get("denoise", 0.35),
+            "segmented": bool(data.get("meta", {}).get("segmented", False)),
+        })
+    return items
+
+
+def _worker_decode_latent(req: LatentDecodeReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    """从已保存的 Latent 单独解码出片（不重跑采样）。"""
+    side = _resolve_latent_sidecar(req.sidecar)
+    try:
+        data = json.loads(side.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"读取 Latent 记录失败：{exc}")
+    latent = Path(str(data.get("latent") or ""))
+    if not latent.is_file():
+        raise RuntimeError(f"Latent 文件不存在：{latent.name}")
+
+    out = Path(str(data.get("out") or ""))
+    if req.out_name.strip():
+        safe = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", req.out_name.strip())
+        out = out.with_name(safe if safe.lower().endswith(".mp4") else safe + ".mp4")
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    cmd = list(data.get("decode_cmd") or [])
+    if not cmd:
+        raise RuntimeError("Latent 记录缺少解码命令，请重新生成")
+    # v0.1.7 B41：兼容旧 sidecar（decode_cmd 缺 --prompt 会报 --prompt is missing）
+    cmd = _ensure_decode_prompt(cmd, data.get("src_cmd") or [])
+    # 覆盖 denoise（重建 --denoise 值）
+    denoise = max(0.05, min(1.0, float(req.denoise or 0.35)))
+    if "--denoise" in cmd:
+        i = cmd.index("--denoise")
+        cmd[i + 1] = f"{denoise:.2f}"
+    # 覆盖 -o 到本次目标
+    if "-o" in cmd:
+        i = cmd.index("-o")
+        cmd[i + 1] = str(out)
+    else:
+        cmd += ["-o", str(out)]
+    # 覆盖 latent 路径（防止侧车里是旧路径）
+    if "--canvas" in cmd:
+        i = cmd.index("--canvas")
+        cmd[i + 1] = str(latent)
+
+    TASKS.log(f"[latent] 从已保存 Latent 解码：{latent.name} → {out.name}（denoise={denoise:.2f}）")
+    rc = TASKS.run_cmd(
+        cmd,
+        env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""},
+        capture_tela_hud=True,
+    )
+    if rc != 0 or not out.is_file():
+        raise RuntimeError(f"从 Latent 解码失败：{TASKS.last_tela_error() or '请查看日志'}")
+    _write_output_meta(out, {
+        "kind": "video",
+        "created_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "source": "latent_decode",
+        "latent": str(latent),
+        "denoise": denoise,
+    })
+    TASKS.log(f"[latent] ✅ 解码完成：{out.name}")
+    return {"kind": "video", "path": str(out), "name": out.name, "url": f"/outputs/videos/{out.name}"}
+
+
 @app.post("/api/generate/image")
 def api_gen_image(req: ImageGenReq) -> dict[str, Any]:
     cfg = load_config()
@@ -12410,7 +14206,7 @@ def api_gen_swap(req: SwapGenReq) -> dict[str, Any]:
     prefix = "Viggle 视频编辑" if eng == "viggle_edit" else ("Viggle 人物替换" if eng == "viggle_swap" else "视频人物替换")
     label = f"{prefix} (5秒试片)" if req.duration_mode == "preview_5s" else f"{prefix} (全长输出)"
     TASKS.start_task("generate", label, _worker_gen_swap, req, cfg, doc)
-    return {"ok": True}
+    return {"ok": True, "run_seq": TASKS.run_seq}
 
 
 @app.post("/api/generate/upscale")

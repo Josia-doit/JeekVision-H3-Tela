@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.5."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.7."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import struct
 from typing import Any
@@ -58,6 +59,40 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "ms_path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
         "hf_repo": "Comfy-Org/MiniMax-H3",
         "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    },
+    {
+        "id": "qwen3vl_32b_bf16",
+        "name": "Qwen3-VL 32B 文本编码器（BF16 满血）",
+        "name_en": "Qwen3-VL 32B Text Encoder (BF16 full precision)",
+        "category": "text_encoders",
+        "filename": "qwen3vl_32b_minimax_h3_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 65.0,
+        "group": "core",
+        "badge": "满血·大显存",
+        "badge_en": "Full precision",
+        "desc": "官方 32B 文本编码器 BF16 未量化版本，画质上限最高，体积约 65 GB，需大显存或充足主机内存。手动下载放到文本编码器目录后会自动识别为已安装。",
+        "desc_en": "Official unquantized BF16 32B text encoder (~65 GB) for maximum quality; requires large VRAM or ample host RAM.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_bf16.safetensors",
+    },
+    {
+        "id": "qwen3vl_2b_instruct",
+        "name": "Qwen3-VL 2B 文本编码器（低显存·需配 Plato Key）",
+        "name_en": "Qwen3-VL 2B Text Encoder (low VRAM, requires Plato Key)",
+        "category": "text_encoders",
+        "filename": "qwen3vl_2b_instruct.safetensors",
+        "alt_filenames": [],
+        "size_gb": 3.63,
+        "group": "plato_small",
+        "badge": "3GB 极限低显存",
+        "badge_en": "3GB ultra-low VRAM",
+        "desc": "官方 Qwen3-VL-2B-Instruct（约 3.63 GB），代替 25~27 GB 的 32B 文本编码器。隐藏维不是 5120，必须与 Plato Key（qwen3vl_2b_to_h3_32b_ridge.safetensors）搭配使用，否则引擎会直接拒绝。魔搭源文件名为 model.safetensors，手动下载后保存为 qwen3vl_2b_instruct.safetensors 再扫描即可识别。",
+        "desc_en": "Official Qwen3-VL-2B-Instruct (~3.63 GB) replacing the 25~27 GB 32B encoder. Must be paired with qwen3vl_2b_to_h3_32b_ridge.safetensors (Plato Key). The ModelScope file is named model.safetensors; save it as qwen3vl_2b_instruct.safetensors before rescanning.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "Qwen/Qwen3-VL-2B-Instruct",
+        "hf_path": "model.safetensors",
     },
 
 
@@ -377,6 +412,24 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "hf_path": "dit/viggle-remake-edit-nvfp4.safetensors",
     },
 
+    # ===== 神经预览解码器（TAEH3；引擎 --preview vae 依赖，缺失时自动降级线性预览）=====
+    {
+        "id": "taeh3_preview",
+        "name": "TAEH3 神经预览解码器（INT8）",
+        "category": "vae_approx",
+        "filename": "taeh3_decoder_int8.safetensors",
+        "alt_filenames": ["taeh3.safetensors"],
+        "size_gb": 0.0099,
+        "size_mb": 9.9,
+        "group": "preview",
+        "badge": "可选",
+        "desc": "选「神经预览」时才需要：采样时实时解码出接近成片的画面。没装会自动回退线性预览，不影响正式成片。仅 9.9MB，下载很快。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/TAEH3",
+        "hf_path": "taeh3_decoder_int8.safetensors",
+    },
+
     # ===== VAE =====
     {
         "id": "video_vae_int8",
@@ -670,7 +723,11 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "name_en": "RelayVSR x4 Fast Upscale Model (INT8 ConvRot · tela 0.5.20+)",
         "category": "diffusion_models",
         "filename": "relayvsr_x4_int8_convrot.safetensors",
-        "alt_filenames": [],
+        "alt_filenames": [
+            "relayvsr_x4_lightx2v_int8_convrot.safetensors",
+            "relayvsr_x4_lightx2v_bf16.safetensors",
+            "relayvsr_x4_lightx2v_fp16.safetensors",
+        ],
         "size_gb": 4.81,
         "group": "upscaler",
         "role": "upscaler",
@@ -712,7 +769,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "name_en": "SeedVR2 3B Texture Upscale Model (INT8 ConvRot)",
         "category": "diffusion_models",
         "filename": "seedvr2_3b_int8_convrot.safetensors",
-        "alt_filenames": ["seedvr2_ema_3b_fp16.safetensors"],
+        "alt_filenames": ["seedvr2_ema_3b_fp16.safetensors", "seedvr2_ema_3b_fp8_e4m3fn.safetensors"],
         "size_gb": 3.22,
         "group": "upscaler",
         "role": "upscaler",
@@ -733,7 +790,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "name_en": "SeedVR2 7B Sharp Flagship HD Upscale (FP16 / instant INT8)",
         "category": "diffusion_models",
         "filename": "seedvr2_7b_sharp_fp16.safetensors",
-        "alt_filenames": ["seedvr2_7b_sharp_int8_convrot.safetensors", "seedvr2_7b_fp16.safetensors"],
+        "alt_filenames": ["seedvr2_7b_sharp_int8_convrot.safetensors", "seedvr2_7b_fp16.safetensors", "seedvr2_ema_7b_sharp_fp16.safetensors", "seedvr2_ema_7b_fp16.safetensors"],
         "size_gb": 15.35,
         "group": "upscaler",
         "role": "upscaler",
@@ -772,8 +829,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     # ===== Ideogram 4.6 dev（tela 0.5.21+ 底座，0.5.24 原生 masked inpaint/img2img，许可门控） =====
     {
         "id": "ideogram_46_int8",
-        "name": "*Ideogram 4.6 DiT（INT8 ConvRot · 生图/图像编辑底座）",
-        "name_en": "*Ideogram 4.6 DiT (INT8 ConvRot · T2I/image-editing base)",
+        "name": "Ideogram 4.6 DiT（INT8 ConvRot · 生图/图像编辑底座）",
+        "name_en": "Ideogram 4.6 DiT (INT8 ConvRot · T2I/image-editing base)",
         "category": "diffusion_models",
         "filename": "ideogram_4.6_int8_convrot.safetensors",
         "alt_filenames": [],
@@ -781,8 +838,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "group": "ideogram",
         "role": "ideogram",
         "precision": "int8",
-        "badge": "*0.5.24 生图/编辑",
-        "badge_en": "*0.5.24 T2I/edit",
+        "badge": "0.5.24 生图/编辑",
+        "badge_en": "0.5.24 T2I/edit",
         "desc": "tela 原生 Ideogram 4.6 dev 底座：文生图、排版字体、多参考图编辑与遮罩重绘，RTX 4090 上 1K 生图约 2.2 秒、遮罩重绘 DiT 约 1 秒、 streaming 最低 3GB 显存。需搭配 qwen3vl_8b 文本编码器与 flux2-vae。HF 仓库为许可门控，需先在网页接受许可并登录。",
         "desc_en": "Native Ideogram 4.6 dev base in tela: T2I, typography, multi-ref editing and masked inpainting. ~2.2s at 1K on RTX 4090, streams down to 3GB VRAM. Needs qwen3vl_8b encoder + flux2-vae. HF repo is license-gated.",
         "ms_repo": None, "ms_path": None,
@@ -791,8 +848,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "ideogram_46_bf16",
-        "name": "*Ideogram 4.6 DiT（BF16 · 高画质）",
-        "name_en": "*Ideogram 4.6 DiT (BF16 · max quality)",
+        "name": "Ideogram 4.6 DiT（BF16 · 高画质）",
+        "name_en": "Ideogram 4.6 DiT (BF16 · max quality)",
         "category": "diffusion_models",
         "filename": "ideogram_4.6_bf16.safetensors",
         "alt_filenames": [],
@@ -800,8 +857,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "group": "ideogram",
         "role": "ideogram",
         "precision": "bf16",
-        "badge": "*BF16 满血",
-        "badge_en": "*BF16 full",
+        "badge": "BF16 满血",
+        "badge_en": "BF16 full",
         "desc": "Ideogram 4.6 的 BF16 原精度版本，配 --quant dit=bf16。画质更高但显存占用约为 INT8 的两倍。",
         "desc_en": "Ideogram 4.6 in full BF16 (use --quant dit=bf16). Higher quality, roughly 2x the VRAM of INT8.",
         "ms_repo": None, "ms_path": None,
@@ -810,15 +867,15 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "ideogram_te_8b_int8",
-        "name": "*Ideogram Qwen3-VL 8B 文本编码器（INT8 ConvRot）",
-        "name_en": "*Ideogram Qwen3-VL 8B Text Encoder (INT8 ConvRot)",
+        "name": "Ideogram Qwen3-VL 8B 文本编码器（INT8 ConvRot）",
+        "name_en": "Ideogram Qwen3-VL 8B Text Encoder (INT8 ConvRot)",
         "category": "text_encoders",
         "filename": "qwen3vl_8b_int8_convrot.safetensors",
-        "alt_filenames": [],
+        "alt_filenames": ["qwen_3_vl_8b_int8_convrot.safetensors"],
         "size_gb": 8.71,
         "group": "ideogram",
-        "badge": "*Ideogram 配套",
-        "badge_en": "*For Ideogram",
+        "badge": "Ideogram 配套",
+        "badge_en": "For Ideogram",
         "desc": "Ideogram 4.6 专用 Qwen3-VL 8B 文本编码器（INT8 ConvRot），比 H3 的 32B 编码器小很多。使用 Ideogram 底座时自动识别。",
         "desc_en": "Qwen3-VL 8B INT8 ConvRot encoder for Ideogram 4.6, much smaller than H3's 32B encoder. Auto-detected with Ideogram base.",
         "ms_repo": None, "ms_path": None,
@@ -827,15 +884,15 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "ideogram_te_8b_bf16",
-        "name": "*Ideogram Qwen3-VL 8B 文本编码器（BF16）",
-        "name_en": "*Ideogram Qwen3-VL 8B Text Encoder (BF16)",
+        "name": "Ideogram Qwen3-VL 8B 文本编码器（BF16）",
+        "name_en": "Ideogram Qwen3-VL 8B Text Encoder (BF16)",
         "category": "text_encoders",
         "filename": "qwen3vl_8b_bf16.safetensors",
-        "alt_filenames": [],
+        "alt_filenames": ["qwen_3_vl_8b_bf16.safetensors"],
         "size_gb": 16.33,
         "group": "ideogram",
-        "badge": "*Ideogram 配套 BF16",
-        "badge_en": "*For Ideogram BF16",
+        "badge": "Ideogram 配套 BF16",
+        "badge_en": "For Ideogram BF16",
         "desc": "Ideogram 4.6 的 8B 文本编码器 BF16 版本，配 ideogram_4.6_bf16 与 --quant dit=bf16 使用。",
         "desc_en": "BF16 8B encoder for Ideogram 4.6, pairs with ideogram_4.6_bf16 and --quant dit=bf16.",
         "ms_repo": None, "ms_path": None,
@@ -844,15 +901,15 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "ideogram_flux2_vae",
-        "name": "*Ideogram Flux2 VAE（生图/编辑解码器）",
-        "name_en": "*Ideogram Flux2 VAE (T2I/edit decoder)",
+        "name": "Ideogram Flux2 VAE（生图/编辑解码器）",
+        "name_en": "Ideogram Flux2 VAE (T2I/edit decoder)",
         "category": "vae",
         "filename": "flux2-vae.safetensors",
-        "alt_filenames": [],
+        "alt_filenames": ["flux2_vae.safetensors"],
         "size_gb": 0.31,
         "group": "ideogram",
-        "badge": "*Ideogram 配套",
-        "badge_en": "*For Ideogram",
+        "badge": "Ideogram 配套",
+        "badge_en": "For Ideogram",
         "desc": "Ideogram 4.6 专用的 Flux2 VAE 解码器，使用 Ideogram 底座时需在 2D 生图 VAE 处选择它（或填 flux2-vae.safetensors）。",
         "desc_en": "Flux2 VAE decoder for Ideogram 4.6. Select it in the 2D image VAE dropdown when using an Ideogram base.",
         "ms_repo": None, "ms_path": None,
@@ -861,16 +918,16 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "ideogram_magic_prompt_lora",
-        "name": "*Ideogram Magic Prompt LoRA（8B 提示词增强 · BF16）",
-        "name_en": "*Ideogram Magic Prompt LoRA (8B prompt booster · BF16)",
+        "name": "Ideogram Magic Prompt LoRA（8B 提示词增强 · BF16）",
+        "name_en": "Ideogram Magic Prompt LoRA (8B prompt booster · BF16)",
         "category": "loras",
         "filename": "qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors",
         "alt_filenames": [],
         "size_gb": 0.78,
         "group": "ideogram",
         "role": "ideogram",
-        "badge": "*可选增强",
-        "badge_en": "*Optional",
+        "badge": "可选增强",
+        "badge_en": "Optional",
         "desc": "Ideogram 官方的 8B 文本编码器 Magic Prompt LoRA，挂在文本编码器上增强提示词理解，可选安装。用 --lora 加载并按需 :fold。",
         "desc_en": "Official Magic Prompt LoRA for Ideogram's 8B encoder, optional prompt-understanding booster. Load via --lora (optionally :fold).",
         "ms_repo": None, "ms_path": None,
@@ -883,8 +940,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     # 注意：ComfyUI 生态同名模型也放 latent_upscale_models/，两套通用；与像素域 upscale_models/（RelayVSR/SeedVR2）不同。
     {
         "id": "selflift_latent_3d_bf16",
-        "name": "*SelfLift H3 3D latent 上采样器（二采·bf16）",
-        "name_en": "*SelfLift H3 3D latent upscaler (two-stage·bf16)",
+        "name": "SelfLift H3 3D latent 上采样器（二采·bf16）",
+        "name_en": "SelfLift H3 3D latent upscaler (two-stage·bf16)",
         "category": "latent_upscale_models",
         "filename": "minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
         "alt_filenames": [
@@ -896,46 +953,46 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "size_gb": 0.69,
         "group": "latent_upscaler",
         "role": "latent_upscaler",
-        "badge": "*二采首选",
-        "badge_en": "*Preferred two-stage",
-        "desc": "*SelfLift / tela 0.5.24 二采专用 latent 上采样器（训练过的 3D 卷积网络，非像素插值）。低分辨率打底后把 latent 抬升到目标分辨率再收尾，会生成新细节。官方 10e 示例：960×544 跑 6 步→抬升到 1920×1088 再跑 2 步。放模型根目录的 latent_upscale_models/（与 ComfyUI 通用；不是像素超分用的 upscale_models/）。兼容 bf16/fp16/V2 命名，需 tela 0.5.24+。",
-        "desc_en": "*Latent upscaler for SelfLift / tela 0.5.24 two-stage generation (a trained 3D conv net, NOT pixel interpolation): sample low-res, lift latents, then refine at target res so new detail is generated. Place in latent_upscale_models/ under a model root (ComfyUI-compatible; distinct from pixel-domain upscale_models/). Accepts bf16/fp16/V2 filenames. Requires tela 0.5.24+.",
+        "badge": "二采首选",
+        "badge_en": "Preferred two-stage",
+        "desc": "SelfLift / tela 0.5.24 二采专用 latent 上采样器（训练过的 3D 卷积网络，非像素插值）。低分辨率打底后把 latent 抬升到目标分辨率再收尾，会生成新细节。官方 10e 示例：960×544 跑 6 步→抬升到 1920×1088 再跑 2 步。放模型根目录的 latent_upscale_models/（与 ComfyUI 通用；不是像素超分用的 upscale_models/）。兼容 bf16/fp16/V2 命名，需 tela 0.5.24+。",
+        "desc_en": "Latent upscaler for SelfLift / tela 0.5.24 two-stage generation (a trained 3D conv net, NOT pixel interpolation): sample low-res, lift latents, then refine at target res so new detail is generated. Place in latent_upscale_models/ under a model root (ComfyUI-compatible; distinct from pixel-domain upscale_models/). Accepts bf16/fp16/V2 filenames. Requires tela 0.5.24+.",
         "ms_repo": None, "ms_path": None,
         "hf_repo": "LBH-123-AI/Minimax_h3_latent_Upscaler",
         "hf_path": "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
     },
     {
         "id": "selflift_latent_2d_bf16",
-        "name": "*SelfLift H3 2D latent 上采样器（二采·bf16）",
-        "name_en": "*SelfLift H3 2D latent upscaler (two-stage·bf16)",
+        "name": "SelfLift H3 2D latent 上采样器（二采·bf16）",
+        "name_en": "SelfLift H3 2D latent upscaler (two-stage·bf16)",
         "category": "latent_upscale_models",
         "filename": "minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
         "alt_filenames": ["minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors", "minimax_h3_latent_upscaler_2d_bf16.safetensors"],
         "size_gb": 0.36,
         "group": "latent_upscaler",
         "role": "latent_upscaler",
-        "badge": "*二采轻量",
-        "badge_en": "*Lightweight two-stage",
-        "desc": "*SelfLift 2D latent 上采样器（逐帧抬升，无时序卷积），体积更小。适合显存紧张或纯图生视频；视频时序稳定性略逊于 3D 版。放 latent_upscale_models/，走 tela 0.5.24 --latent-upscaler。",
-        "desc_en": "*SelfLift 2D latent upscaler (per-frame lift, no temporal conv), smaller and lighter for low-VRAM or i2v; temporal stability slightly below the 3D variant. Place in latent_upscale_models/. Uses tela 0.5.24 --latent-upscaler.",
+        "badge": "二采轻量",
+        "badge_en": "Lightweight two-stage",
+        "desc": "SelfLift 2D latent 上采样器（逐帧抬升，无时序卷积），体积更小。适合显存紧张或纯图生视频；视频时序稳定性略逊于 3D 版。放 latent_upscale_models/，走 tela 0.5.24 --latent-upscaler。",
+        "desc_en": "SelfLift 2D latent upscaler (per-frame lift, no temporal conv), smaller and lighter for low-VRAM or i2v; temporal stability slightly below the 3D variant. Place in latent_upscale_models/. Uses tela 0.5.24 --latent-upscaler.",
         "ms_repo": None, "ms_path": None,
         "hf_repo": "LBH-123-AI/Minimax_h3_latent_Upscaler",
         "hf_path": "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors",
     },
     {
         "id": "h3_latent_sharpness",
-        "name": "*H3 latent 锐化放大器（2000 步·fp32）",
-        "name_en": "*H3 latent sharpness upscaler (2000 steps·fp32)",
+        "name": "H3 latent 锐化放大器（2000 步·fp32）",
+        "name_en": "H3 latent sharpness upscaler (2000 steps·fp32)",
         "category": "latent_upscale_models",
         "filename": "h3_upscaler_sharpness_2000steps_v0.1_fp32.safetensors",
         "alt_filenames": [],
         "size_gb": 1.38,
         "group": "latent_upscaler",
         "role": "latent_upscaler",
-        "badge": "*锐化特化",
-        "badge_en": "*Sharpness tuned",
-        "desc": "*动漫锐化特化的 H3 latent 上采样器（2000 步训练、fp32，同 3D conv_v1 架构，元数据标注 latent_contract=h3_vae_normalized_then_mean_std_normalized_again）。适合强调线条与纹理清晰度的二采/单次抬升。放 latent_upscale_models/，需 tela 0.5.24+。",
-        "desc_en": "*Anime-sharpness-tuned H3 latent upscaler (2000-step, fp32, same 3D conv_v1 architecture). Suited for two-stage / upscale-only where line and texture clarity matters. Place in latent_upscale_models/. Requires tela 0.5.24+.",
+        "badge": "锐化特化",
+        "badge_en": "Sharpness tuned",
+        "desc": "动漫锐化特化的 H3 latent 上采样器（2000 步训练、fp32，同 3D conv_v1 架构，元数据标注 latent_contract=h3_vae_normalized_then_mean_std_normalized_again）。适合强调线条与纹理清晰度的二采/单次抬升。放 latent_upscale_models/，需 tela 0.5.24+。",
+        "desc_en": "Anime-sharpness-tuned H3 latent upscaler (2000-step, fp32, same 3D conv_v1 architecture). Suited for two-stage / upscale-only where line and texture clarity matters. Place in latent_upscale_models/. Requires tela 0.5.24+.",
         "ms_repo": None, "ms_path": None,
         "hf_repo": None, "hf_path": None,
     },
@@ -943,16 +1000,16 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     # ===== TaoMate-RefVSR 2K（tela 0.5.24 --latent-upscaler，latent 域两段超分） =====
     {
         "id": "taomate_upsampler",
-        "name": "*TaoMate-RefVSR 2K latent 超分上采样器",
-        "name_en": "*TaoMate-RefVSR 2K latent upsampler",
+        "name": "TaoMate-RefVSR 2K latent 超分上采样器",
+        "name_en": "TaoMate-RefVSR 2K latent upsampler",
         "category": "diffusion_models",
         "filename": "upsampler.safetensors",
         "alt_filenames": ["taomate_refvsr_upsampler.safetensors"],
         "size_gb": 1.29,
         "group": "latent_upscaler",
         "role": "latent_upscaler",
-        "badge": "*0.5.24 二采",
-        "badge_en": "*0.5.24 two-stage",
+        "badge": "0.5.24 二采",
+        "badge_en": "0.5.24 two-stage",
         "desc": "tela 0.5.24 新增 TaoMate-RefVSR：3D 空域残差 latent 上采样器 + rank-128 Ref2VA LoRA + 2 步 Euler 精修（音频锁定）。576×1024→1152×2048 的 73 帧视频在 4090 上约 32.6 秒、3090 约 73 秒，12GB 显存内可跑。需与 taomate_adapter 搭配，用 --latent-upscaler 注入。",
         "desc_en": "TaoMate-RefVSR added in tela 0.5.24: 3D spatial-residual latent upsampler + rank-128 Ref2VA LoRA + 2-step Euler refinement. 576x1024 to 1152x2048 (73f) in ~32.6s on 4090, fits 12GB VRAM. Pairs with taomate_adapter via --latent-upscaler.",
         "ms_repo": None, "ms_path": None,
@@ -961,16 +1018,16 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "taomate_adapter",
-        "name": "*TaoMate-RefVSR LoRA 适配器（rank-128 Ref2VA）",
-        "name_en": "*TaoMate-RefVSR LoRA Adapter (rank-128 Ref2VA)",
+        "name": "TaoMate-RefVSR LoRA 适配器（rank-128 Ref2VA）",
+        "name_en": "TaoMate-RefVSR LoRA Adapter (rank-128 Ref2VA)",
         "category": "loras",
         "filename": "adapter.safetensors",
         "alt_filenames": ["taomate_refvsr_adapter.safetensors"],
         "size_gb": 2.31,
         "group": "latent_upscaler",
         "role": "latent_upscaler",
-        "badge": "*二采配套 LoRA",
-        "badge_en": "*Two-stage LoRA",
+        "badge": "二采配套 LoRA",
+        "badge_en": "Two-stage LoRA",
         "desc": "TaoMate-RefVSR 的 rank-128 Ref2VA LoRA 适配器，与 taomate_upsampler 搭配使用（官方命令里以 --lora adapter.safetensors:1.0 加载）。",
         "desc_en": "Rank-128 Ref2VA LoRA adapter for TaoMate-RefVSR, paired with taomate_upsampler (loaded via --lora adapter.safetensors:1.0 in the official command).",
         "ms_repo": None, "ms_path": None,
@@ -981,23 +1038,55 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     # ===== Plato Key（低显存小型编码器投影，官方 showcase 提供校准权重） =====
     {
         "id": "plato_key_2b_ridge",
-        "name": "*Plato Key · Qwen3-VL 2B→H3 32B Ridge 投影",
-        "name_en": "*Plato Key · Qwen3-VL 2B to H3 32B Ridge",
+        "name": "Plato Key · Qwen3-VL 2B→H3 32B Ridge 投影",
+        "name_en": "Plato Key · Qwen3-VL 2B to H3 32B Ridge",
         "category": "plato_keys",
         "filename": "qwen3vl_2b_to_h3_32b_ridge.safetensors",
         "alt_filenames": [],
-        "size_gb": 3.0,
+        "size_gb": 0.04,
         "group": "plato",
         "role": "plato_key",
-        "badge": "*3GB 极限低显存",
-        "badge_en": "*3GB ultra-low VRAM",
-        "desc": "官方校准的 Plato Key：把 Qwen3-VL 2B 的隐藏层投影到 H3 32B 的 5120 维条件空间，配 --text-encoder Qwen3-VL-2B-Instruct + --plato-key 用 3GB 显存跑完整 H3。放在 plato_keys/ 目录，可用 tools/calibrate_plato_key.py 自校准其它组合。",
-        "desc_en": "Official calibrated Plato Key projecting Qwen3-VL 2B hidden states into H3 32B's 5120-d conditioning space. Enables full H3 at 3GB VRAM with --text-encoder Qwen3-VL-2B-Instruct. Place in plato_keys/.",
+        "badge": "42MB · 配 2B 编码器",
+        "badge_en": "42MB · for 2B encoder",
+        "desc": "官方 FP64 Ridge 校准的 Plato Key（约 42 MB）：把 Qwen3-VL 2B 的隐藏层投影到 H3 32B 的 5120 维条件空间，与 Qwen3-VL 2B 文本编码器搭配可在 3GB 显存跑完整 H3。",
+        "desc_en": "Official FP64 Ridge calibrated Plato Key (~42 MB) projecting Qwen3-VL 2B hidden states into H3 32B's 5120-d conditioning space; pair with the Qwen3-VL 2B encoder to run full H3 in 3GB VRAM.",
         "ms_repo": None, "ms_path": None,
         "hf_repo": "sfumato-ai/tela-showcase",
-        "hf_path": "plato-keys/qwen3vl_2b_to_h3_32b_ridge.safetensors",
+        "hf_repo_type": "dataset",
+        "hf_path": "plato-keys/keys/qwen3vl_2b_to_h3_32b_ridge.safetensors",
     },
 ]
+
+# 魔搭替补源：仅收录与 HF 源文件 SHA-256 完全一致的镜像，下载器优先魔搭直连、HF 兜底。
+# 键为 catalog id，值为 (ms_repo, ms_path)。
+_MODELSCOPE_MIRROR: dict[str, tuple[str, str]] = {
+    "qwen3vl_int4": ("llm416101531/MiniMax-H3-INT4", "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors"),
+    "qwen3vl_32b_bf16": ("Comfy-Org/MiniMax-H3", "text_encoders/qwen3vl_32b_minimax_h3_bf16.safetensors"),
+    "qwen3vl_2b_instruct": ("Qwen/Qwen3-VL-2B-Instruct", "model.safetensors"),
+    "dit_ref2va_int4": ("llm416101531/MiniMax-H3-INT4", "dit/minimax-h3-ref2va-int4.safetensors"),
+    "dit_fl2va_int4": ("llm416101531/MiniMax-H3-INT4", "dit/minimax-h3-fl2va-int4.safetensors"),
+    "dit_image_int4": ("llm416101531/MiniMax-H3-INT4", "dit/minimax-h3-image-int4.safetensors"),
+    "dit_ref2va_nvfp4": ("ZhuYichuan/tela-models", "diffusion_models/minimax-h3-ref2va-nvfp4.safetensors"),
+    "dit_fl2va_nvfp4": ("ZhuYichuan/tela-models", "diffusion_models/minimax-h3-fl2va-nvfp4.safetensors"),
+    "dit_image_nvfp4": ("ZhuYichuan/tela-models", "diffusion_models/minimax-h3-image-nvfp4.safetensors"),
+    "dit_viggle_remake_swap_int4": ("ZhuYichuan/tela-models", "diffusion_models/viggle-remake-swap-int4.safetensors"),
+    "dit_viggle_remake_edit_int4": ("ZhuYichuan/tela-models", "diffusion_models/viggle-remake-edit-int4.safetensors"),
+    "lora_anyflow2_ref2va_4step": ("ZhuYichuan/tela-models", "loras/anyflow2_h3_ref2va_33b_4step_bf16.safetensors"),
+    "lora_anyflow2_t2va_4step": ("ZhuYichuan/tela-models", "loras/anyflow2_h3_t2va_33b_4step_bf16.safetensors"),
+    "ideogram_46_int8": ("ideogram-ai/Ideogram-4.6-dev-Comfy", "diffusion_models/ideogram_4.6_int8_convrot.safetensors"),
+    "ideogram_46_bf16": ("ideogram-ai/Ideogram-4.6-dev-Comfy", "diffusion_models/ideogram_4.6_bf16.safetensors"),
+    "ideogram_te_8b_int8": ("ideogram-ai/Ideogram-4.6-dev-Comfy", "text_encoders/qwen3vl_8b_int8_convrot.safetensors"),
+    "ideogram_te_8b_bf16": ("ideogram-ai/Ideogram-4.6-dev-Comfy", "text_encoders/qwen3vl_8b_bf16.safetensors"),
+    "ideogram_flux2_vae": ("ideogram-ai/Ideogram-4.6-dev-Comfy", "vae/flux2-vae.safetensors"),
+    "ideogram_magic_prompt_lora": ("ideogram-ai/Ideogram-4.6-dev-Comfy", "loras/qwen3vl_8b_ideogram_4.6_magic_prompt_lora_bf16.safetensors"),
+    "selflift_latent_3d_bf16": ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors"),
+    "selflift_latent_2d_bf16": ("LBH-123-AI/Minimax_h3_latent_Upscaler", "minimax_h3_latent_upscaler_2d_conv_v1/minimax_h3_latent_upscaler_2d_conv_v1_bf16.safetensors"),
+    "taomate_upsampler": ("TaoLiveAIGC/TaoMate-RefVSR", "upsampler.safetensors"),
+    "taomate_adapter": ("TaoLiveAIGC/TaoMate-RefVSR", "adapter.safetensors"),
+}
+for _item in MODEL_CATALOG:
+    if not _item.get("ms_repo") and _item["id"] in _MODELSCOPE_MIRROR:
+        _item["ms_repo"], _item["ms_path"] = _MODELSCOPE_MIRROR[_item["id"]]
 
 NON_H3_MODEL_KEYWORDS = (
     "flux",
@@ -1058,8 +1147,13 @@ H3_FILENAME_HINTS = (
 LEGAL_TELA_LORA_SUFFIXES = (
     ".lora_A.weight",
     ".lora_B.weight",
+    ".lora_a.weight",
+    ".lora_b.weight",
+    ".lora_mid.weight",
     ".lora_down.weight",
     ".lora_up.weight",
+    ".lora_linear_layer.down.weight",
+    ".lora_linear_layer.up.weight",
     ".alpha",
 )
 
@@ -1075,7 +1169,9 @@ def is_non_h3_safetensors(file_name_low: str, keys: list[str]) -> bool:
         return True
     has_h3_name = any(w in file_name_low for w in H3_FILENAME_HINTS)
     has_h3_keys = any(
-        ("adaln_t_table" in k or "audio_proj" in k or "blocks.40." in k or "dwd_pixel_refiner" in k)
+        ("adaln_t_table" in k or "audio_proj" in k or "blocks.40." in k or "dwd_pixel_refiner" in k
+         or "token_refiner." in k or "video_patch_proj" in k or "audio_patch_proj" in k
+         or ("diffusion_model.blocks." in k and any(s in k for s in ("lora_A.weight", "lora_B.weight", ".alpha"))))
         for k in keys
     )
     if has_h3_keys:
@@ -1341,7 +1437,7 @@ def inspect_custom_model(file_path: Path, gpu_cc: int = 0) -> dict[str, Any]:
         out["signals"] = ["DWD 适配器"] if lh["is_dwd_adapter"] else ["H3 LoRA"]
         return out
     if out["category"] == "text_encoders":
-        th = inspect_text_encoder_header(file_path)
+        th = inspect_text_encoder_header(file_path, gpu_cc=gpu_cc)
         out["usable"] = bool(th["valid"])
         out["role"] = "text_encoder"
         out["reason"] = "结构审查通过" if out["usable"] else (th["reason"] or "非 Qwen3-VL H3 编码器")
@@ -1459,23 +1555,67 @@ def inspect_custom_model(file_path: Path, gpu_cc: int = 0) -> dict[str, Any]:
     return out
 
 
-def inspect_text_encoder_header(file_path: Path) -> dict[str, Any]:
-    """Checks if a text_encoders/*.safetensors file is a valid H3 Qwen3-VL INT8 ConvRot encoder."""
+def inspect_text_encoder_header(file_path: Path, gpu_cc: int = 0, *, allow_ampere_nvfp4: bool = True) -> dict[str, Any]:
+    """Checks if a text_encoders/*.safetensors file is a compatible H3 Qwen3-VL encoder.
+
+    Supports INT8 / W4A8 / NVFP4-AWQ. NVFP4-AWQ is a valid Tela encoder since
+    tela v0.5.11 (text=nvfp4, bf16-dequant): RTX 30/40 (sm_86+) when
+    allow_ampere_nvfp4, otherwise RTX 50 Blackwell (sm_120+). Only genuinely
+    unsupported formats (8B hacks, grouped w4/w6, corrupt headers) are rejected.
+    """
     name_low = file_path.name.lower()
-    res = {"valid": False, "is_h3": False, "reason": ""}
-    if not ("qwen3" in name_low and ("h3" in name_low or "minimax" in name_low)):
+    res: dict[str, Any] = {"valid": False, "is_h3": False, "precision": "other", "reason": ""}
+    # Qwen3-VL-2B + Plato Key 是官方低显存文本编码器，文件名里没有 h3/minimax 字样，
+    # 不能沿用 32B 编码器的命名门槛把它误拒（否则手动下载改名后扫描仍不显示已安装）。
+    is_plato_2b = ("qwen3vl_2b" in name_low or "qwen3-vl-2b" in name_low or "2b_instruct" in name_low)
+    is_qwen3_32b = ("qwen3" in name_low and "32b" in name_low)
+    if not (is_plato_2b or is_qwen3_32b or ("qwen3" in name_low and ("h3" in name_low or "minimax" in name_low))):
         return res
     res["is_h3"] = True
-    if "nvfp4" in name_low or "awq" in name_low:
-        res["reason"] = "ComfyUI 专属 nvfp4_awq 编码器，Tela 不支持；请用 INT8 ConvRot 版本"
-        return res
-    if "8b" in name_low or "recovered" in name_low:
+    if re.search(r"(?:^|[^0-9])8b(?:[^0-9]|$)", name_low) or "recovered" in name_low:
         res["reason"] = "ComfyUI 魔改 8B 编码器，纯 C++ 引擎 Tela 不支持"
         return res
     header, err = _read_safetensors_header(file_path)
     if header is None:
         res["reason"] = err
         return res
+    keys = [k for k in header.keys() if k != "__metadata__"]
+    if any(k.endswith(".weight_s_rel") for k in keys):
+        res["precision"] = "w4_grouped"
+        res["reason"] = "ComfyUI 分组 w4/w6 编码器（weight_s_rel），Tela 暂不支持这种格式"
+        return res
+    is_nvfp4 = (
+        "nvfp4" in name_low
+        or "awq" in name_low
+        or any("weight_scale_2" in k or ".qzeros" in k for k in keys)
+    )
+    is_w4a8 = (not is_nvfp4) and (
+        "int4" in name_low
+        or "w4a8" in name_low
+        or any(("q_weight" in k or "qweight" in k) for k in keys)
+    )
+    if is_nvfp4:
+        res["precision"] = "nvfp4_awq" if "awq" in name_low else "nvfp4"
+        min_cc = 86 if allow_ampere_nvfp4 else 120
+        if gpu_cc > 0 and gpu_cc < min_cc:
+            if allow_ampere_nvfp4:
+                res["reason"] = f"NVFP4 文本编码器需 RTX 30/40/50 系 (sm_86+)，当前显卡 sm_{gpu_cc}，请改用 INT4 W4A8 或 INT8"
+            else:
+                res["reason"] = f"Blackwell RTX 50 系专属 (sm_120+)，当前显卡 sm_{gpu_cc} 无法运行 NVFP4 文本编码器，请改用 INT4 W4A8 或 INT8"
+            return res
+    elif is_w4a8:
+        res["precision"] = "w4a8"
+    else:
+        all_dtypes = {
+            str((header.get(k) or {}).get("dtype") or "").upper()
+            for k in keys
+        }
+        if "int8" in name_low or "convrot" in name_low or bool(all_dtypes & {"I8", "U8", "F8_E4M3", "F8_E5M2"}):
+            res["precision"] = "int8"
+        elif "bf16" in name_low or bool(all_dtypes & {"BF16", "F16"}):
+            res["precision"] = "bf16"
+        else:
+            res["precision"] = "int8"
     res["valid"] = True
     return res
 
@@ -1573,9 +1713,12 @@ def inspect_upscaler_header(file_path: Path) -> dict[str, Any]:
         elif dt in ("BF16", "F16", "F32"):
             res["precision"] = "bf16" if dt in ("BF16", "F32") else "fp16"
             res["supports_bf16_optout"] = True
+        elif dt == "F8_E4M3":
+            # tela 0.5.26 内置 seedvr2_ema_3b_fp8_e4m3fn.safetensors 候选名
+            res["precision"] = "fp8"
         else:
-            res["precision"] = "fp8" if dt == "F8_E4M3" else (dt.lower() or "other")
-            res["reason"] = f"SeedVR2 暂不支持权重类型 {dt or 'unknown'}（仅支持 INT8 ConvRot 或 FP16 / BF16）"
+            res["precision"] = dt.lower() or "other"
+            res["reason"] = f"SeedVR2 暂不支持权重类型 {dt or 'unknown'}（仅支持 INT8 ConvRot / FP8 / FP16 / BF16）"
             return res
         res["valid"] = True
         return res
@@ -1746,6 +1889,30 @@ def scan_custom_models(models_dirs: list[str], gpu_cc: int = 0) -> dict[str, Any
     return result
 
 
+_VERSION_TAG_RE = re.compile(r"[_-]?v\d+(?:\.\d+)*", re.IGNORECASE)
+_RES_TAG_RE = re.compile(r"[_-]?\d{3,4}p", re.IGNORECASE)
+_CATALOG_NOISE_RE = re.compile(r"[_-]?(?:comfyui|comfy|pruned|hd)", re.IGNORECASE)
+
+
+def normalize_catalog_key(filename: str) -> str:
+    """Version/noise-insensitive key for catalog <-> local file matching.
+
+    Users often grab a LoRA from the 魔搭/HF link on a catalog row, or from a
+    ComfyUI collection, and the saved filename carries a different revision tag
+    (``v1.0`` -> ``v1.2``, ``v0.1`` -> ``v1.0_768p``). Exact filename matching
+    then reports the model as "not installed" even though the file is present
+    and header-verified. This key keeps the meaningful parts (family, step
+    count, precision) while dropping revision / resolution / noise tokens.
+    """
+    s = str(filename or "").strip()
+    if s.lower().endswith(".safetensors"):
+        s = s[:-len(".safetensors")]
+    s = _VERSION_TAG_RE.sub("", s)
+    s = _RES_TAG_RE.sub("", s)
+    s = _CATALOG_NOISE_RE.sub("", s)
+    return re.sub(r"[^a-z0-9]+", "", s.lower())
+
+
 def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str, Any]:
     """Scans models_dir for valid H3 checkpoints, LoRAs, DWD adapters, Text Encoders, and VAEs."""
     result: dict[str, Any] = {
@@ -1783,11 +1950,27 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
     # diffusion_models/); an unrenamed file must still light up its catalog row.
     # Category folders are still preferred when the same name exists twice.
     files_by_name: dict[str, list[Path]] = {}
+    files_by_norm: dict[str, list[Path]] = {}
     try:
         for p in models_dir.rglob("*.safetensors"):
             files_by_name.setdefault(p.name, []).append(p)
+            nk = normalize_catalog_key(p.name)
+            if nk:
+                files_by_norm.setdefault(nk, []).append(p)
     except OSError:
         pass
+
+    # A catalog row may be satisfied by a renamed / re-revisioned local file
+    # (e.g. catalog v1.0 vs downloaded v1.2). Index catalog names by the same
+    # normalized key so the `catalog` flag on scan results stays accurate too.
+    catalog_norm_keys: set[str] = set()
+    catalog_by_norm: dict[str, dict[str, Any]] = {}
+    for _m in MODEL_CATALOG:
+        catalog_norm_keys.add(normalize_catalog_key(_m["filename"]))
+        catalog_by_norm.setdefault(normalize_catalog_key(_m["filename"]), _m)
+        for _alt in _m.get("alt_filenames") or []:
+            catalog_norm_keys.add(normalize_catalog_key(_alt))
+            catalog_by_norm.setdefault(normalize_catalog_key(_alt), _m)
 
     # 1. Inspect catalog entries with header verification (rejects truncated/corrupt files!)
     for item in MODEL_CATALOG:
@@ -1800,11 +1983,13 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         candidates = [item["filename"]] + list(item.get("alt_filenames", []))
         matched = ""
         matched_dir = cat_dirs[0]
+        exact_set: set[Path] = set()
         for cand in candidates:
             # Preferred category folders first, then any same-named file found
             # anywhere under models_dir (still header-verified below).
             search = [(cd / cand) for cd in cat_dirs]
             search += [p for p in files_by_name.get(cand, []) if p not in search]
+            exact_set.update(search)
             for p in search:
                 if not p.is_file():
                     continue
@@ -1826,7 +2011,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                         # Ideogram 8B 编码器不走 H3 32B 校验，safetensors 头非空即可。
                         if _read_safetensors_header(p)[0] is None:
                             continue
-                    elif not inspect_text_encoder_header(p)["valid"]:
+                    elif not inspect_text_encoder_header(p, gpu_cc=gpu_cc)["valid"]:
                         continue
                 elif is_up_vae:
                     uv = inspect_upscaler_vae_header(p)
@@ -1841,6 +2026,45 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 break
             if matched:
                 break
+        # Fallback: a downloaded file with a different revision tag (v1.2 vs
+        # catalog v1.0, 768p suffix, ...) still satisfies the catalog row when
+        # its normalized identity matches. Same header verification below.
+        if not matched:
+            for cand in candidates:
+                nk = normalize_catalog_key(cand)
+                if not nk:
+                    continue
+                for p in files_by_norm.get(nk, []):
+                    if p in exact_set or not p.is_file():
+                        continue
+                    if is_up_dit:
+                        if not inspect_upscaler_header(p)["valid"]:
+                            continue
+                    elif item.get("role") in ("ideogram", "latent_upscaler"):
+                        if _read_safetensors_header(p)[0] is None:
+                            continue
+                    elif item["category"] == "diffusion_models":
+                        if not inspect_safetensors_header(p, gpu_cc=gpu_cc)["is_tela_compatible"]:
+                            continue
+                    elif item["category"] == "text_encoders":
+                        if item.get("group") == "ideogram":
+                            if _read_safetensors_header(p)[0] is None:
+                                continue
+                        elif not inspect_text_encoder_header(p, gpu_cc=gpu_cc)["valid"]:
+                            continue
+                    elif is_up_vae:
+                        uv = inspect_upscaler_vae_header(p)
+                        if not uv["valid"] or uv["family"] != item.get("upscaler_family"):
+                            continue
+                    else:
+                        hdr, _ = _read_safetensors_header(p)
+                        if hdr is None:
+                            continue
+                    matched = p.name
+                    matched_dir = p.parent
+                    break
+                if matched:
+                    break
         entry = dict(item)
         entry["installed"] = bool(matched)
         entry["matched_file"] = matched
@@ -1884,6 +2108,14 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         catalog_files.add(m["filename"])
         catalog_files.update(m.get("alt_filenames") or [])
 
+    def _is_catalog_file(name: str) -> bool:
+        """Exact name or version/resolution-normalized catalog identity."""
+        low = str(name or "").lower()
+        if low in catalog_files:
+            return True
+        nk = normalize_catalog_key(name)
+        return bool(nk and nk in catalog_norm_keys)
+
     if dit_dir.is_dir():
         for p in sorted(dit_dir.rglob("*.safetensors")):
             if p.stat().st_size < 10 * 1024 * 1024:
@@ -1913,6 +2145,9 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 h = dict(h)
                 h["is_tela_compatible"] = False
                 h["reason"] = "混合 runtime 量化底模：comfy_quant 布局与 Tela 不兼容，加载会直接退出"
+            dit_meta = catalog_by_norm.get(normalize_catalog_key(p.name)) or {}
+            if dit_meta.get("category") != "diffusion_models":
+                dit_meta = {}
             rec = {
                 "filename": rel_dit,
                 "size_gb": round(p.stat().st_size / (1024**3), 2),
@@ -1920,7 +2155,8 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 "precision": h["precision"],
                 "compatible": h["is_tela_compatible"],
                 "reason": h["reason"],
-                "catalog": p.name in catalog_files,
+                "catalog": _is_catalog_file(p.name),
+                "label": dit_meta.get("name", ""),
             }
             if rec["compatible"]:
                 result["available_dit"].append(rec)
@@ -2027,12 +2263,16 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
             rel_name = str(p.relative_to(lora_dir)).replace("\\", "/")
             if lh["valid_tela_lora"]:
                 meta = lora_meta_by_name.get(p.name.lower()) or lora_meta_by_name.get(rel_name.lower()) or {}
+                if not meta:
+                    norm_meta = catalog_by_norm.get(normalize_catalog_key(p.name)) or {}
+                    if norm_meta.get("category") == "loras":
+                        meta = norm_meta
                 rec = {
                     "filename": rel_name,
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
                     "role": lh["role"],
                     "is_dwd_adapter": lh["is_dwd_adapter"],
-                    "catalog": p.name in catalog_files,
+                    "catalog": _is_catalog_file(p.name),
                     "label": meta.get("name", ""),
                     "purpose": lora_purposes.get(meta.get("id", "")) or meta.get("badge", ""),
                     "desc": meta.get("desc", ""),
@@ -2063,14 +2303,28 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         for p in sorted(te_dir.rglob("*.safetensors")):
             if p.stat().st_size < 100 * 1024 * 1024:
                 continue
-            th = inspect_text_encoder_header(p)
+            th = inspect_text_encoder_header(p, gpu_cc=gpu_cc)
             if th["valid"]:
-                is_official = p.name.lower() == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+                name_low = p.name.lower()
+                is_official = name_low == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+                # arch 用于前端下拉隔离：H3 视频/生图底座共用 Qwen3-VL 32B；
+                # 2B/4B 通用 Qwen3-VL 编码器隐藏维不是 5120，必须配 Plato Key；
+                # Ideogram 底座用 8B（其 header 校验在 catalog 分支放行，不在此扫描列表）。
+                # 位数按边界识别，避免 "32b" 命中 "2b" 子串把 32B 编码器误标成 Plato 2B。
+                _small_qwen_b = re.search(r"(?:^|[^0-9])(?:2b|4b)(?:[^0-9]|$)", name_low) is not None
+                is_small_qwen = "qwen3" in name_low and _small_qwen_b and "h3" not in name_low and "32b" not in name_low
+                _ideogram_8b = re.search(r"(?:^|[^0-9])8b(?:[^0-9]|$)", name_low) is not None
+                arch = "h3_plato" if is_small_qwen else ("ideogram_8b" if (_ideogram_8b or "ideogram" in name_low) else "h3_32b")
+                te_meta = catalog_by_norm.get(normalize_catalog_key(p.name)) or {}
+                if te_meta.get("category") != "text_encoders":
+                    te_meta = {}
                 result["available_text_encoders"].append({
                     "filename": p.name,
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
                     "is_official": is_official,
-                    "label": "官方 Qwen3-VL 32B INT8" if is_official else p.name,
+                    "label": "官方 Qwen3-VL 32B INT8" if is_official else (te_meta.get("name") or p.name),
+                    "arch": arch,
+                    "needs_plato_key": arch == "h3_plato",
                 })
             elif th["is_h3"] and th["reason"]:
                 result["incompatible_dit"].append({
@@ -2087,17 +2341,23 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
     vae_dir = models_dir / "vae"
     if vae_dir.is_dir():
         # Penetration: 2D image VAE may be nested in a custom subfolder.
-        vae_by_name: dict[str, Path] = {}
+        # Match by normalized identity so a re-revisioned / renamed VAE file
+        # still lights up the dropdown, and report the ACTUAL filename so the
+        # frontend option value resolves via abs_model_path().
+        vae_by_norm: dict[str, Path] = {}
         for p in vae_dir.rglob("*.safetensors"):
-            vae_by_name.setdefault(p.name, p)
+            nk = normalize_catalog_key(p.name)
+            if nk:
+                vae_by_norm.setdefault(nk, p)
         for fname, label in (
             ("ostris_h3_image_vae_fp16.safetensors", "Ostris 2D Image VAE (推荐去网格)"),
             ("minimax_h3_image_vae_fp16.safetensors", "官方 MiniMax H3 Image 2D VAE"),
         ):
-            p = vae_by_name.get(fname)
+            nk = normalize_catalog_key(fname)
+            p = vae_by_norm.get(nk)
             if p and p.is_file() and _read_safetensors_header(p)[0] is not None:
                 result["available_image_vaes"].append({
-                    "filename": fname,
+                    "filename": p.name,
                     "label": label,
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
                 })

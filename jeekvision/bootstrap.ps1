@@ -1,4 +1,4 @@
-﻿# JeekVision-H3-Tela v0.1.0 启动引导 (UTF-8 with BOM)
+﻿# JeekVision-H3-Tela v0.1.7 启动引导 (UTF-8 with BOM)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -31,7 +31,7 @@ function Install-PipWithFallback([string[]]$Packages, [string[]]$ExtraArgs = @()
         Write-Host (Get-AppMessage "bootstrap.pypi_try" @($label)) -ForegroundColor DarkYellow
         $idxArgs = @("-i", $mirror) + $ExtraArgs
         if (-not $mirror) { $idxArgs = $ExtraArgs }
-        & $script:PyExe -m pip install -U @Packages @idxArgs --retries 1 --timeout 12 --no-warn-script-location
+        & $script:PyExe -m pip install @Packages @idxArgs --retries 1 --timeout 12 --no-warn-script-location
         if ($LASTEXITCODE -eq 0) { return $true }
     }
     return $false
@@ -251,7 +251,10 @@ if ($LASTEXITCODE -ne 0) {
     }
 
     Write-Host (Get-AppMessage "bootstrap.dependencies") -ForegroundColor Cyan
-    if (-not (Install-PipWithFallback @("fastapi", "uvicorn", "python-multipart", "requests"))) {
+    # 锁定到包内验证过的稳定组合：最新版 fastapi 会引入 opentelemetry 依赖，
+    # 网络不稳时装不全会导致 opentelemetry.logs 缺失而启动崩溃（无系统 Python 的用户只靠包内环境）。
+    $deps = @("fastapi==0.165.1", "uvicorn==0.55.0", "python-multipart==0.0.34", "requests==2.34.2", "opentelemetry-api==1.46.1")
+    if (-not (Install-PipWithFallback $deps)) {
         Write-Host (Get-AppMessage "bootstrap.dependencies_failed") -ForegroundColor Red
         exit 1
     }

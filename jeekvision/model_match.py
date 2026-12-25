@@ -180,6 +180,9 @@ def find_sets(scan: dict[str, Any], extra: dict[str, list[dict[str, Any]]] | Non
         missing.append({"category": "vae", "label": "音频 VAE", "reason": "未识别到 BigVGAN 音频 VAE（audio=generate 时必需）"})
 
     # Download candidates from catalog, minus files already present.
+    # Prefer the catalog's installed flag (scan_models_directory already does
+    # version/resolution-insensitive matching) so a re-revisioned local file
+    # (v1.2 vs catalog v1.0) is not offered for download again.
     present = {str(x.get("filename", "")).lower() for group in (dits, tex, vvae, loras) for x in group}
     present |= {str(x.get("filename", "")).lower() for x in all_vaes}
     for bucket in extra.values():
@@ -187,7 +190,7 @@ def find_sets(scan: dict[str, Any], extra: dict[str, list[dict[str, Any]]] | Non
     candidates = []
     for c in catalog:
         fn = str(c.get("filename", "")).lower()
-        if fn in present:
+        if c.get("installed") or fn in present:
             continue
         candidates.append({
             "id": c.get("id"), "name": c.get("name"), "category": c.get("category"),

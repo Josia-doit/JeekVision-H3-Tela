@@ -4,6 +4,7 @@
 .language-switch button[aria-pressed="true"] { color: var(--blue); font-weight: 700; }
 .language-switch button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 html[lang="en"] .topbar { height: auto; min-height: 56px; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+html[lang="en"] body.jv-layout .topbar { height: 56px; min-height: 56px; flex-wrap: nowrap; padding-top: 0; padding-bottom: 0; }
 html[lang="en"] .top-l, html[lang="en"] .top-r { flex-wrap: wrap; }
 html[lang="en"] .btn, html[lang="en"] .seg-item, html[lang="en"] .task-tab { white-space: normal; height: auto; }
 html[lang="en"] .rcard { height: auto; min-height: 54px; }
@@ -53,3 +54,21 @@ html[lang="en"] .modal-b { min-height: 0; }
 html[lang="en"] .modal .term-box { max-height: min(260px, 24vh); }
 html[lang="en"] .cat-row .btn { flex-shrink: 0; }
 html[lang="en"] code.mono { margin: 0 3px; }
+
+/* Keep English popover labels, option names and status lines on one line. */
+html[lang="en"] .jv-sw-pop { min-width: 320px; }
+html[lang="en"] .jv-sw-pop.wide { min-width: 460px; }
+html[lang="en"] #jvSwPopApi { min-width: 460px; }
+html[lang="en"] .jv-sw-pop h4,
+html[lang="en"] .jv-sw-field label,
+html[lang="en"] .jv-sw-api-row,
+html[lang="en"] .jv-sw-api-row .st-switch-label,
+html[lang="en"] #jvSwApiState,
+html[lang="en"] .jv-sw-api-status,
+html[lang="en"] .jv-sw-opt,
+html[lang="en"] .jv-sw-ratio,
+html[lang="en"] .jv-sw-pop select,
+html[lang="en"] .jv-sw-pop option { white-space: nowrap; }
+html[lang="en"] .jv-sw-api-status { word-break: normal; overflow-wrap: normal; }
+html[lang="en"] .jv-sw-samp-grid { align-items: end; }
+html[lang="en"] .jv-sw-pop select { text-overflow: ellipsis; overflow: hidden; }

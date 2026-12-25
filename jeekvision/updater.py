@@ -35,6 +35,8 @@ GITHUB_MANIFEST_LATEST_URL = (
 TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
 
 UPDATE_RESTART_EXIT_CODE = 42
+# 纯重启（不应用更新），与 run_jeekvision.py 的同名常量保持一致。
+PLAIN_RESTART_EXIT_CODE = 43
 CHECK_CACHE_TTL_SEC = 6 * 3600
 MAX_BACKUPS = 3
 MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024  # 64 MB zip-bomb ceiling
@@ -54,6 +56,7 @@ ALLOWED_DIR_PREFIXES: tuple[str, ...] = (
 # 0.1.0 及更早版本把 "jeekvision-" 写死在检查逻辑里；从本版起放宽到下列前缀。
 # 注意：已发布用户跑的是各自内嵌的旧规则，新增前缀只对升级到本版及之后的用户生效。
 UPDATE_ASSET_PREFIXES: tuple[str, ...] = (
+    "source-",
     "jeekvision-",
     "jv-update-",
     "jv_update-",
@@ -62,6 +65,22 @@ UPDATE_ASSET_PREFIXES: tuple[str, ...] = (
     "update-",
     "update_",
 )
+
+# 纯净源码包解压后的固定顶层文件夹名；更新器可剥离该层，让同一份源码包
+# 既供手动下载安装，也供旧版一键自更新（不再需要额外发一份专用更新包）。
+ARCHIVE_TOP_FOLDER = "jeekvision-h3-tela"
+# 源码包里随源码附带、但不安装到用户目录的文档/辅助目录（只忽略，不写入）。
+IGNORABLE_TOP_DIRS: frozenset[str] = frozenset({
+    "jeektoolkit",
+    "system_prompts",
+    "icon",
+})
+IGNORABLE_TOP_SUFFIXES: tuple[str, ...] = (".md", ".txt")
+IGNORABLE_TOP_FILES: frozenset[str] = frozenset({
+    "llm-providers.json",
+    ".gitignore",
+    "LICENSE",
+})
 
 REQUIRED_CORE_FILES: frozenset[str] = frozenset({
     "run_jeekvision.py",
@@ -132,14 +151,26 @@ def parse_semver(ver: str) -> tuple[int, int, int] | None:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
+def _parse_version_with_prerelease(ver: str) -> tuple[tuple[int, int, int], bool] | None:
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z][0-9A-Za-z.\-]*))?", ver or "")
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3))), bool(m.group(4))
+
+
 def compare_versions(a: str, b: str) -> int | None:
-    pa = parse_semver(a)
-    pb = parse_semver(b)
+    pa = _parse_version_with_prerelease(a)
+    pb = _parse_version_with_prerelease(b)
     if pa is None or pb is None:
         return None
-    if pa < pb:
+    if pa[0] < pb[0]:
         return -1
-    if pa > pb:
+    if pa[0] > pb[0]:
+        return 1
+    # 同一主版本号下，正式版高于预发布版（如 0.1.7-beta < 0.1.7）。
+    if pa[1] and not pb[1]:
+        return -1
+    if not pa[1] and pb[1]:
         return 1
     return 0
 
@@ -218,6 +249,19 @@ def is_allowed_update_relpath(raw_name: str) -> bool:
     return any(rel.startswith(prefix) for prefix in ALLOWED_DIR_PREFIXES)
 
 
+def is_ignorable_update_relpath(rel: str) -> bool:
+    """源码包里允许存在、但不安装到用户目录的文档与辅助脚本。"""
+    if rel in FORBIDDEN_TOP_FILES or rel in ALLOWED_TOP_FILES:
+        return False
+    if any(rel == bad.rstrip("/") or rel.startswith(bad) for bad in FORBIDDEN_DIR_PREFIXES):
+        return False
+    if Path(rel).suffix.lower() in EXCLUDED_SUFFIXES:
+        return False
+    if "/" in rel:
+        return rel.split("/", 1)[0] in IGNORABLE_TOP_DIRS
+    return rel in IGNORABLE_TOP_FILES or rel.lower().endswith(IGNORABLE_TOP_SUFFIXES)
+
+
 def compute_file_sha256(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -229,13 +273,11 @@ def compute_file_sha256(path: Path) -> str:
     return h.hexdigest().lower()
 
 
-def validate_update_archive(
+def _inspect_update_archive(
     archive_path: Path,
-    *,
     expected_sha256: str = "",
-    require_core_files: bool = True,
 ) -> dict[str, Any]:
-    """Verify SHA-256, zip integrity, Zip-Slip, symlinks, size cap, and path whitelist."""
+    """校验并返回待安装文件清单（兼容扁平更新包与单顶层目录的纯净源码包）。"""
     if not archive_path.is_file():
         raise ValueError("找不到待校验的更新压缩包。")
 
@@ -252,46 +294,78 @@ def validate_update_archive(
     if not zipfile.is_zipfile(archive_path):
         raise ValueError("下载的文件不是有效的 Zip 压缩包，已中止更新。")
 
-    entries: list[str] = []
-    total_uncompressed = 0
     with zipfile.ZipFile(archive_path, "r") as zf:
         bad_member = zf.testzip()
         if bad_member is not None:
             raise ValueError(f"更新压缩包内文件损坏：{bad_member}")
 
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
+        members = [i for i in zf.infolist() if not i.is_dir()]
+        first_parts: set[str] = set()
+        for info in members:
+            rel0 = normalize_relpath(info.filename)
+            if not rel0:
+                raise ValueError(f"更新包包含不安全的路径：{info.filename}")
+            first_parts.add(rel0.split("/", 1)[0].lower())
+        stripped_top = first_parts == {ARCHIVE_TOP_FOLDER}
+        if not stripped_top and ARCHIVE_TOP_FOLDER in first_parts:
+            raise ValueError("更新包同时包含顶层目录与散装文件，结构不一致，已中止更新。")
+
+        total_uncompressed = 0
+        installables: list[tuple[zipfile.ZipInfo, str]] = []
+        ignored = 0
+        for info in members:
             # Reject UNIX symlinks embedded in zip archives
             unix_mode = (info.external_attr >> 16) & 0o170000
             if unix_mode == 0o120000:
                 raise ValueError(f"更新包包含不安全的符号链接：{info.filename}")
 
             rel = normalize_relpath(info.filename)
-            if not rel or not is_allowed_update_relpath(rel):
-                raise ValueError(f"更新包包含不在白名单内的文件路径：{info.filename}")
+            if not rel:
+                raise ValueError(f"更新包包含不安全的路径：{info.filename}")
+            if stripped_top:
+                if "/" not in rel:
+                    raise ValueError(f"更新包包含顶层目录之外的文件：{info.filename}")
+                rel = rel.split("/", 1)[1]
 
             total_uncompressed += max(0, int(info.file_size))
             if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
                 raise ValueError("更新包解压体积超出安全上限，已中止更新。")
 
-            entries.append(rel)
+            if is_allowed_update_relpath(rel):
+                installables.append((info, rel))
+            elif is_ignorable_update_relpath(rel):
+                ignored += 1
+            else:
+                raise ValueError(f"更新包包含不在白名单内的文件路径：{info.filename}")
 
-    entry_set = set(entries)
+    files = sorted({rel for _, rel in installables})
+    return {
+        "sha256": actual_sha,
+        "installables": installables,
+        "files": files,
+        "file_count": len(files),
+        "uncompressed_bytes": total_uncompressed,
+        "stripped_top_folder": stripped_top,
+        "ignored_extra_count": ignored,
+    }
+
+
+def validate_update_archive(
+    archive_path: Path,
+    *,
+    expected_sha256: str = "",
+    require_core_files: bool = True,
+) -> dict[str, Any]:
+    """Verify SHA-256, zip integrity, Zip-Slip, symlinks, size cap, and path whitelist."""
+    inspected = _inspect_update_archive(archive_path, expected_sha256=expected_sha256)
+    entry_set = set(inspected["files"])
     if not entry_set:
         raise ValueError("更新压缩包为空，已中止更新。")
-
     if require_core_files:
         missing = sorted(REQUIRED_CORE_FILES - entry_set)
         if missing:
             raise ValueError(f"更新包缺少核心程序文件：{', '.join(missing[:5])}")
-
-    return {
-        "sha256": actual_sha,
-        "files": sorted(entry_set),
-        "file_count": len(entry_set),
-        "uncompressed_bytes": total_uncompressed,
-    }
+    return {k: v for k, v in inspected.items() if k != "installables"}
 
 
 # ==============================================================================
@@ -547,10 +621,14 @@ def check_remote_release(
                 manifest_asset = a
             elif low in ("sha256sums.txt", "sha256sums"):
                 sums_asset = a
-        # 多个候选时优先历史标准的 jeekvision- 前缀，保持旧行为稳定；否则取名字排序第一个。
+        # 优先单包模式的 Source- 纯净源码包；过渡期如同时存在旧版专用更新包，
+        # 新版本选 Source-，旧版本（不认识 Source- 前缀）仍选 jeekvision- 更新包。
         if zip_candidates:
-            zip_candidates.sort(key=lambda a: (0 if str(a.get("name") or "").lower().startswith("jeekvision-") else 1,
-                                               str(a.get("name") or "").lower()))
+            zip_candidates.sort(key=lambda a: (
+                0 if str(a.get("name") or "").lower().startswith("source-")
+                else 1 if str(a.get("name") or "").lower().startswith("jeekvision-") else 2,
+                str(a.get("name") or "").lower(),
+            ))
             zip_asset = zip_candidates[0]
 
         if zip_asset:
@@ -655,7 +733,7 @@ def check_remote_release(
         "used_mirror": used_mirror,
         "release_url": release_url,
         "published_at": published_at,
-        "release_notes": release_notes[:6000],
+        "release_notes": release_notes[:50000],
         "min_tela_version": min_tela,
         "best_tela_version": best_tela,
         "releases_url": GITHUB_RELEASES_URL,
@@ -878,11 +956,11 @@ def stage_archive_for_apply(
     expected_sha256: str = "",
 ) -> dict[str, Any]:
     """Validate archive, extract into staging directory, and write pending_apply.json."""
-    info = validate_update_archive(
-        archive_path,
-        expected_sha256=expected_sha256,
-        require_core_files=True,
-    )
+    inspected = _inspect_update_archive(archive_path, expected_sha256=expected_sha256)
+    missing = sorted(REQUIRED_CORE_FILES - set(inspected["files"]))
+    if missing:
+        raise ValueError(f"更新包缺少核心程序文件：{', '.join(missing[:5])}")
+    info = {k: v for k, v in inspected.items() if k != "installables"}
     paths = get_update_paths(root_dir)
     staging_dir = paths["staging_dir"]
     if staging_dir.exists():
@@ -891,12 +969,7 @@ def stage_archive_for_apply(
 
     staging_resolved = staging_dir.resolve()
     with zipfile.ZipFile(archive_path, "r") as zf:
-        for member in zf.infolist():
-            if member.is_dir():
-                continue
-            rel = normalize_relpath(member.filename)
-            if not rel or not is_allowed_update_relpath(rel):
-                raise ValueError(f"更新包包含非法路径：{member.filename}")
+        for member, rel in inspected["installables"]:
             out_path = (staging_dir / rel).resolve()
             if not out_path.is_relative_to(staging_resolved):
                 raise ValueError(f"检测到路径穿越风险：{member.filename}")

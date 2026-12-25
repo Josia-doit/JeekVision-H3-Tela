@@ -20,6 +20,9 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 UPDATE_RESTART_EXIT_CODE = 42
+# 纯重启（不应用更新）：worker 以该码退出后 supervisor 直接重新拉起 worker，
+# 不走 _apply_staged_update。设置页「重启程序」按钮使用，达到"重新运行 cmd + 页面刷新"的效果。
+PLAIN_RESTART_EXIT_CODE = 43
 
 
 def _ensure_root_path() -> None:
@@ -79,15 +82,27 @@ def _run_supervisor(extra_args: list[str]) -> int:
         except KeyboardInterrupt:
             return 0
 
+        now = time.monotonic()
+        restart_timestamps = [t for t in restart_timestamps if now - t < 60.0]
+
         if rc == UPDATE_RESTART_EXIT_CODE:
-            now = time.monotonic()
-            restart_timestamps = [t for t in restart_timestamps if now - t < 60.0]
             restart_timestamps.append(now)
             if len(restart_timestamps) > 3:
                 print("[吉客视界] Too many update restarts within 60s; aborting supervisor loop.", file=sys.stderr)
                 return 1
             print("\n[吉客视界] Applying verified update and restarting service...")
             _apply_staged_update()
+            time.sleep(0.4)
+            continue
+
+        if rc == PLAIN_RESTART_EXIT_CODE:
+            # 设置页「重启程序」：不应用更新，直接重新拉起 worker。
+            # 新 worker 启动时会重新打开前端 --app 窗口，页面随之加载为最新状态。
+            restart_timestamps.append(now)
+            if len(restart_timestamps) > 3:
+                print("[吉客视界] Too many restarts within 60s; aborting supervisor loop.", file=sys.stderr)
+                return 1
+            print("\n[吉客视界] Restarting service (no update) ...")
             time.sleep(0.4)
             continue
 

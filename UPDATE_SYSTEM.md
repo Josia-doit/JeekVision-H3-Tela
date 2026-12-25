@@ -47,6 +47,13 @@
 及 `jeekvision/`、`docs/` 目录；禁止覆盖 `jeekvision_config.json`、`models/`、`outputs/`、
 `python_embeded/`、`bin/` 等用户数据与运行时目录。路径穿越、绝对路径、`..` 一律拒绝。
 
+**单包升级（v0.1.7 起）**：Release 只需上传 `Source-JeekVision-H3-Tela-v<版本>-windows-x86_64.zip`
+与 `update-manifest.json`。更新器识别 `Source-` 前缀资产，自动剥离 `JeekVision-H3-Tela/` 顶层目录，
+只安装白名单内的程序文件，忽略 README / CHANGELOG / `jeektoolkit/` / `system_prompts/` 等文档与辅助文件；
+同时仍兼容旧的扁平更新包。版本比较识别预发布后缀，`0.1.7-beta` 可正常升级到正式版 `0.1.7`。
+v0.1.5 及更早版本的更新器不认识此格式，升级到 v0.1.7 时需保留一份过渡用的专用更新包，
+从下一个版本起不再需要。
+
 ### 2.3 重启策略
 
 `POST /api/update/restart`：

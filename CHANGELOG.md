@@ -12,6 +12,51 @@
 
 ## 🇨🇳 中文
 
+### v0.1.7 (2026-12-25)
+
+**新增功能**
+
+- \*新增「人物替换」页面：从零重绘的独立工作台，按 Viggle-Remake 六段式链路完成换人，拥有独立于视频生成的一整套功能：
+  - 独立配置与重置：自动 / 手动配置模型组合（按显存与内存推荐 INT8 / INT4，缺失时跳转模型管理一键获取）、一键重置本页；Plato Key 自动注入仅对 2B / 4B 文本编码器生效，并隔离视频页专属参数与 `ref_cache`，避免与 32B 文本编码器冲突。
+  - 原片与成品对照：双播放器同步播放、对齐时长对比、5 秒试片（按 17k+5 帧网格补齐尾帧后裁回精确帧数）、原音轨自动沿用（`--audio forced`）。
+  - 原比例与清晰度档位：按原片宽高比重算并严格 32 像素向上对齐（如 1280×720 → 1280×736），日志与独立生成窗均以 `run_meta.out_size` 为权威尺寸；独立生成窗按人物替换真实任务元数据展示分辨率与步数。
+  - 外观识别与人物锚定：开启外观识别 API 后自动描述参考角色与原片人物并注入六段式 `<Subject 1/2>` 定义，支持性别中性描述与多人一一映射（如「图 1 换左边的人、图 2 换蓝衣服的人」）；视觉模型自动切换同服务商可用模型、本地接口自动重试；API 与提示词强化共用配置，支持开关、连通性测试及本地 Ollama / llama.cpp 视觉模型。
+  - 六段式提示词自动完善与预览、独立输出命名模板（支持 `{seed}` 等通配符）、成片实时收录到作品与资产库。
+- \*公共素材与公共提示词复用体系：公共素材配一次，所有视频片段自动复用并占据各类型头部编号，在片段素材库里以橙色锁定格展示、只能在公共区改删；公共提示词以整段只读卡片显示，可点「去编辑」回到公共区；六段标签按同名自动合并（公共在前、片段在后）。公共提示词区支持 `@` 呼出素材列表、`<Picture N>` 等标签大小写/无空格容错与卡片化、简易格式模板；公共素材与关键帧钉帧双向确认切换。
+- \*素材容量扩展与「仅注入引用素材」：图像槽位 9→27、视频与音频 3→16；超出九宫格的素材放入图像/视频/音频三个独立附加面板，各 12 格、可同时打开；解除关键帧钉帧对参考视频/音频与一图多用的限制；「仅注入引用素材」开关只把提示词真正引用的素材下发引擎并自动重编号，公共素材不计入过滤、自动保留。
+- \*提示词框撤销 / 重做：视频片段与公共提示词两个富文本编辑器各自独立维护撤销历史（上限 60 条、连续打字合并），支持头部按钮与 Ctrl+Z、Ctrl+Y / Ctrl+Shift+Z 快捷键。
+- \*全局设置页「重启程序 / 关闭程序」：就地确认后执行，重启以退出码 43 让监管进程直接重新拉起并自动开窗（不应用更新），关闭以退出码 0 结束程序并精确关闭本程序窗口；任务运行中返回 409 拦截。
+- \*长视频分段「所见即所得」：智能模式段数完全由系统按时长/显存预测，时间轴直接读取后端 preview 的权威预测值，生成严格按同一段数编排；智能/关闭模式隐藏分段帧数按钮，仅手动模式可调；提示词手写的 `||` 一律屏蔽、不参与分段；自动编排按原文时间轴切分递进段落并切 `--window-rope global`，逐字台词各保留一次、不重演剧情。
+- \*内存溢出目录默认改到程序目录 `cache/spill`，老配置空值自动迁移；设置面板提供「默认」及按本机磁盘生成的 `X:/tela-spill` 一键快捷按钮。
+- \*生成前自检「永久忽略」：可继续生成的黄/蓝提醒右侧新增永久忽略按钮，红色阻断不给忽略；全部忽略后直接放行生成。
+- \*模型管理与下载体系升级：模型管理「重新扫描」一键重扫所有目录并刷新列表、跳转胶囊与主界面下拉；模型清单补齐至 tela 0.5.26 官方 57 项，魔搭替补源按 SHA-256 核验一致后优先直连、HF 兜底；新增 Qwen3-VL-2B 文本编码器与 Plato Keys 校准模型自动识别（默认「自动」、2B 恒排编码器末位、校准模型紧邻右侧），NVFP4-AWQ 文本编码器与手动改名下载的模型均可识别；下载暂停秒退、缓存扫描排除正在下载项。
+- \*LoRA 与文本编码器体系改造：图像页风格 LoRA 改为最多 8 个叠加、每行独立强度；视频主 LoRA 槽只列加速 LoRA、风格 LoRA 独立叠加区；文本编码器按底座架构隔离（H3-Image/视频 32B、Ideogram 8B）；补全 H3-Image 底座禁挂视频加速 LoRA 的识别红线。
+- \*媒体库拖拽排序持久化：顺序写入项目目录 `outputs/uploads/.media_order.json`（按文件名记录），随项目迁移、换机器依然有效。
+- \*更新系统支持源码单包升级：识别 `Source-` 前缀资产并优先选择，支持 pre-release 版本比较；自动剥离单一顶层目录、只安装白名单程序文件并排除个人配置；从 v0.1.8 起可只发纯净源码包 + 更新清单。
+- \*文件名随机种子通配符与命名模板：真跑前掷出具体种子写回请求与运行元数据，保证 `--seed`、日志与 `{seed}` 一致可复现；支持 `{种子}` / `{随机种子}` / 全角 `｛seed｝` 与人物替换页模板；默认命名带时长，`{size}` 渲染为 `<MP>MP_宽x高`，生图自动去掉时长占位符。
+- \*引擎 0.5.26 全面适配与默认策略：主流 cu134 与 20 系 sm75 同步 tela 0.5.26；能力探测兼容新版 CLI 语法，分段融合默认 warmup、采样预览默认神经预览（缺 TAEH3 解码器自动降级线性并提示下载）、视频页新增预览刷新 FPS 节流；移除无实际作用的文本编码器精度开关与 SwiGLU 自动档，显存/内存预算默认不设置、仅手动填写数值时注入；专用模型跨模式由硬阻断改为友好提醒、允许尝试。
+- \*悬浮工具条新增「释放模型和缓存」「智能加速」快捷按钮（直接执行）；新增「运行视窗」入口，关闭独立生成窗后可重开并自动挂接运行中任务恢复进度。
+- \*运行日志增强：HUD 多行择优选取、逐步记录采样里程碑（不再折叠为一步）、任务开头写入版本/设备/模型/参数信息、阶段用中文明确「文本编码」。
+- \*英文界面全站深度适配：补齐动态文案、模型目录、提示与技术说明的中英词条，并保护内容可编辑提示词区不被语言切换覆盖。
+
+**问题修复**
+
+- 修复 10 秒以上视频引擎内部自动分段未如实反映：根据 HUD 首次 `step 1/total` 自动补报实际段数与每段步数并修正运行元数据。
+- 修复任务完成后进度条仍停在 97%、状态显示「运行中」：完成态不再被 SSE 尾行覆盖，解码阶段日志无 step 行时也能正常收尾。
+- 修复所有便携包启动崩溃（`No module named 'opentelemetry.logs'`）：打包脚本排除规则不再误杀第三方依赖目录，并加入关键依赖存在性自检与包内 Python 真跑 import 验证。
+- 修复「一键补齐依赖」误下 553MB CUDA 12 轮子：CUDA 13/12 双版本判据，引擎自带即算就绪。
+- 修复 8G 卡选 int8 时误报「提交内存偏紧」阻塞生成：改为不阻断的信息提示；按实测移除 `--ram-budget` 自动注入与主机内存粗估硬盘警告，避免负收益与失准提示。
+- 修复模型下载进度条走完回落 1/3、暂停要等很久才停、扫描缓存把正在下载项算作残留。
+- 修复模型列表 LoRA 等识别不全：按归一化身份匹配不同版本/分辨率后缀的本地文件；修复附加目录模型找不到（以 `model_dirs` 为权威顺序、全类别硬链接桥接、合并后重算就绪标志）。
+- 修复首次启动后再进环境管理卡死无法退出、整合包自带引擎首启却卡在引擎下载区。
+- 修复系统残留 `TELA_MODELS` / `HF_HOME` 环境变量干扰：模型根、缓存根与溢出目录全链路锁定到程序目录和模型管理附加目录。
+- 修复手动终止时被误报「渲染失败」：日志与运行状态如实标记手动取消。
+
+**体验优化**
+
+- 统一「分镜」界面术语为「视频片段」（提示词中的 `[Shot N]` 分镜概念保留），分段相关控件归拢到视频时长卡片；采样器选项说明从 4 项补全到 11 项。
+- 完整更新日志弹窗支持摘要 + 中英双语全文、轻量 Markdown 渲染与双层滚动；RefMod 用法说明去歧义；全局 tooltip 治理为各控件真实说明。
+
 ### v0.1.5 (2026-12-19)
 
 - 适配 tela 0.5.25 引擎新能力：Spectral 谱追踪粗到细提速（独占模式，自动避让分段/guidance 等互斥项）、LiteCa/reuse+taylor 步缓存档、NVENC H264 硬件视频编码、Latent 两段放大（SelfLift 二采：视频生成时低分辨率打底→抬升→高分辨率收尾，支持一采比例 / 显式一采二采分辨率 / S1+S2 步拆分，另含 TaoMate 精修与单次抬升）、Ideogram 4.6 生图与遮罩图像编辑；引擎同时修复了 Spectral / Spark 分段生成时的音频杂音与分块注意力统计问题。
@@ -93,6 +138,51 @@
 <a id="english"></a>
 
 ## 🇬🇧 English
+
+### v0.1.7 (2026-12-25)
+
+**New features**
+
+- \*New "Face/person swap" page: a redrawn standalone workspace built from scratch around the Viggle-Remake six-section pipeline, with a feature set independent of video generation:
+  - Dedicated setup and reset: auto / manual model configuration (recommends INT8 / INT4 model sets from VRAM and RAM and links to model management when models are missing) and one-click page reset; automatic Plato Key injection applies only to 2B / 4B text encoders, and Remake isolates video-page-only parameters and `ref_cache` so a 2B Plato Key cannot interfere with a 32B text encoder.
+  - Source / result comparison: synced dual players, duration-aligned comparison, a 5-second test clip (tail padded to the 17k+5 frame grid and trimmed back to the exact frame count), and automatic reuse of the original audio track (`--audio forced`).
+  - Original aspect and quality presets: output is derived from the source aspect ratio and strictly aligned up to multiples of 32 (e.g. 1280×720 → 1280×736), with `run_meta.out_size` authoritative in logs and the dedicated generation window; that window shows resolution and step counts from the real swap task metadata.
+  - Appearance recognition and subject anchoring: with the appearance-recognition API enabled, the reference character and the original subject are described automatically and injected into six-section `<Subject 1/2>` definitions, enabling gender-neutral wording and one-to-one multi-person mapping (e.g. "the person in Picture 1 replaces the one on the left, Picture 2 replaces the one in blue"). Vision models fall back automatically within the same provider and local endpoints retry automatically; API settings are shared with prompt enhancement and support an on/off switch, connection testing and local Ollama / llama.cpp vision models.
+  - Six-section prompt completion and preview, an independent output naming template (including `{seed}` and other placeholders), and immediate addition of finished swaps to the gallery and asset library.
+- \*Common media & common prompts: configure common media once and every video clip reuses it automatically, taking the leading indices of each media type and shown as orange locked cells editable only in the common area. Common prompts appear as a whole read-only card with a "Go edit" link; six-section tags are merged by section name (common first, clip second). The common prompt area supports `@` reference menus, case/space-tolerant `<Picture N>` thumbnail cards, and a simple format template; common media and frame pins switch via a two-way confirmation dialog.
+- \*Expanded media capacity & reference-only injection: image slots 9→27, video and audio slots 3→16; slots beyond the main grid live in three independent add-on panels (image / video / audio, 12 slots each, open at the same time). Frame pins can now be combined with reference video/audio and reused across prompt tags. The "Inject referenced media only" switch sends only media actually referenced in the prompt and renumbers tags, while common media is always preserved.
+- \*Undo / redo for prompt editors: the clip prompt and common prompt rich-text editors each keep an independent history (up to 60 entries, consecutive typing coalesced), available via header buttons and Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z.
+- \*Restart / Close app in global settings: inline confirmation triggers a restart with exit code 43 so the supervisor relaunches the worker and opens a new window without applying updates, or exit code 0 to end the program and close only this app's window; requests are rejected with 409 while generation is running.
+- \*What-you-see-is-what-you-get long-video segmentation: in smart mode the segment count is predicted entirely from duration and VRAM, the timeline reads the authoritative backend preview prediction, and generation uses the exact same count. The segment frame count control is hidden in smart/off modes and available only in manual mode; hand-written `||` is ignored. Automatic orchestration splits the prompt along the original timeline into progressive beats with `--window-rope global`, preserving every verbatim line of dialogue once and avoiding repeated plot.
+- \*Memory spill directory defaults to `cache/spill` inside the program folder, with old empty settings migrated automatically; Settings offers one-click "Default" and `X:/tela-spill` shortcuts for each detected drive.
+- \*Permanent ignore for pre-run self-check warnings: dismissible yellow/blue warnings gain a "Never show again" button; red blockers cannot be ignored, and once all warnings are ignored generation proceeds directly.
+- \*Model management and download upgrades: a one-click "Rescan" button refreshes all directories, the catalog, jump chips and main selectors; the catalog now covers 57 official tela 0.5.26 models, with SHA-256-verified ModelScope mirrors preferred and HF as fallback. Added Qwen3-VL-2B text encoder and automatic detection/selection of Plato Keys calibration models (default "Auto", 2B always last in the encoder list, calibration field beside it), NVFP4-AWQ encoder recognition and detection of manually renamed local files. Downloads pause immediately and cache scans exclude active downloads.
+- \*LoRA and text encoder organization: image style LoRAs stack up to 8 rows with independent strengths; video primary LoRA lists acceleration LoRAs only, with style LoRAs in a separate stack; text encoders are filtered by base architecture (32B for H3-Image/video, 8B for Ideogram); expanded detection of distillation acceleration LoRAs so H3-Image base models cannot be paired with them.
+- \*Persistent media library order: drag order is saved to `outputs/uploads/.media_order.json` by file name, so it travels with the project and survives machine changes.
+- \*Single-package updates from clean source archives: the updater recognizes and prefers `Source-` assets, compares pre-release versions, strips a single top-level folder, installs only whitelisted program files and excludes personal configuration. From v0.1.8 onward a clean source archive plus the update manifest is enough.
+- \*Random seed placeholders and output name template: a concrete seed is rolled before rendering and written back to the request and run metadata, so `--seed`, logs and `{seed}` always agree; `{种子}`, `{随机种子}` and full-width `｛seed｝` are supported, as is the template on the face/person swap page. Default names include duration, `{size}` renders as `<MP>MP_WxH`, and image results drop the duration placeholder automatically.
+- \*tela 0.5.26 adaptation and new defaults: both the mainstream cu134 and RTX 20-series sm75 builds ship tela 0.5.26; capability detection matches the new CLI syntax, warmup is the default segment blend, neural sampling preview is the default (auto-falling back to linear with a download hint when TAEH3 is missing), and video pages add a preview refresh FPS throttle. Removed the no-op text encoder precision toggle and SwiGLU auto option; VRAM/RAM budgets remain unset by default and are injected only when you enter explicit values. Mode-specific models now show a friendly warning and can still be tried instead of being hard-blocked.
+- \*Floating toolbar shortcuts "Free model & cache" and "Smart boost" execute directly; a "Run window" entry reopens a closed generation window and reattaches to the running task with progress restored.
+- \*Richer run logs: best HUD line selection per frame, per-step sampling milestones instead of collapsing all steps into one, version / device / model / parameter header at task start, and explicit Chinese "text encoding" phase labels.
+- \*Full-site English adaptation: completed dynamic labels, model directory names, hints and technical descriptions, and protected contenteditable prompt areas from language-switch rewrites.
+
+**Bug fixes**
+
+- Fixed engine-internal windowing not being reported on clips over 10 seconds: HUD `step 1/total` detection now reports the actual segment count and steps per segment and updates run metadata.
+- Fixed completion stuck at 97% / "running" after a task finished: trailing SSE lines no longer overwrite the completed state, and the decode phase finalizes correctly even when its log has no step lines.
+- Fixed portable builds crashing on startup (`No module named 'opentelemetry.logs'`): packaging exclusions no longer delete third-party dependency directories, with key-dependency checks and in-package Python import verification added.
+- Fixed "one-click dependency repair" downloading a 553MB CUDA 12 package by mistake: CUDA 13/12 dual-version detection now treats engine-bundled DLLs as ready.
+- Fixed int8 configurations on 8GB cards being falsely blocked by a "commit memory tight" error: downgraded to a non-blocking info note; removed `--ram-budget` auto-injection and coarse host-RAM disk warnings after controlled benchmarks showed negative impact or inaccurate estimates.
+- Fixed download progress bars falling back to 1/3 at completion, slow pause response, and cache scans counting in-progress downloads as leftovers.
+- Fixed incomplete model list recognition: normalized identity matching handles local files with different version/resolution suffixes; extra model directories now work end to end with authoritative directory order, all-category hardlink bridging and recomputed readiness flags.
+- Fixed environment management becoming unclosable after first-run setup and bundled-engine builds getting stuck on the engine download step.
+- Fixed stray `TELA_MODELS` / `HF_HOME` environment variables interfering with model and cache roots: all model, cache and spill paths are now locked to the program folder and configured extra directories.
+- Fixed manual cancellation being reported as a render failure: logs and task status now mark it as cancelled.
+
+**Experience improvements**
+
+- Renamed "storyboard" UI labels to "video clips" (the `[Shot N]` prompt concept is unchanged) and grouped segmentation controls under the video duration card; expanded sampler option descriptions from 4 to 11.
+- Full changelog dialog now offers a summary plus full bilingual text with lightweight Markdown rendering and nested scrolling; clarified RefMod usage guidance and replaced generic tooltips with real per-control descriptions.
 
 ### v0.1.5 (2026-12-19)
 

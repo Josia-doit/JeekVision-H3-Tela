@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import threading
 import time
 import urllib.request
@@ -19,8 +20,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 THREADS = 8
-_CHUNK = 512 * 1024
-_TIMEOUT = 25
+_CHUNK = 64 * 1024        # 网络读块：缩小后暂停/终止的检查点更密
+_IO_CHUNK = 512 * 1024    # 本地合并与 SHA-256 读盘块，不受网络块影响
+_TIMEOUT = 12
 _SPEED_WINDOW = 5.0
 _UA = "JeekVision-H3-Tela-ModelDownloader"
 
@@ -61,6 +63,9 @@ _ACTIVE_SEGMENTS: tuple[Path, list[tuple[int, int]]] | None = None
 _CURRENT_PART: Path | None = None
 _LAST_JOB: dict[str, Any] | None = None  # 上次任务参数，恢复下载时复用
 _KEEP_CACHE = False  # 停止时是否保留分段缓存（暂停/网络中断=True，终止=False）
+_ACTIVE_RESPS: set[Any] = set()   # 当前打开的 HTTP 连接，暂停/终止时主动关闭以打断阻塞读
+_RESP_LOCK = threading.Lock()
+_ACTIVE_NAMES: set[str] = set()   # 正在下载的文件名（小写），缓存扫描时排除
 
 
 def L(zh: str, en: str) -> tuple[str, str]:
@@ -162,6 +167,69 @@ def _file_size(p: Path) -> int:
         return 0
 
 
+def _check_pause_cancel() -> None:
+    """统一的暂停/终止检查点：网络阻塞被打断后据此抛出正确异常。"""
+    if _CANCEL.is_set():
+        raise DownloadCancel()
+    if _PAUSE.is_set():
+        raise DownloadPause()
+
+
+def _wait_or_abort(sec: float) -> None:
+    """可被暂停/终止立即打断的退避等待。"""
+    end = time.monotonic() + sec
+    while True:
+        _check_pause_cancel()
+        left = end - time.monotonic()
+        if left <= 0:
+            return
+        (_CANCEL if _CANCEL.is_set() else _PAUSE).wait(min(0.05, left))
+
+
+def _register_resp(resp: Any) -> None:
+    with _RESP_LOCK:
+        _ACTIVE_RESPS.add(resp)
+
+
+def _unregister_resp(resp: Any) -> None:
+    with _RESP_LOCK:
+        _ACTIVE_RESPS.discard(resp)
+
+
+def _abort_active_connections() -> None:
+    """立刻关闭活动 socket，打断 resp.read() 的长阻塞，而不是等 25s 超时。"""
+    with _RESP_LOCK:
+        resps = list(_ACTIVE_RESPS)
+    for resp in resps:
+        try:
+            sock = getattr(getattr(getattr(resp, "fp", None), "raw", None), "_sock", None)
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        except Exception:
+            pass
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+def active_download_names() -> set[str]:
+    """当前正在下载的文件名（小写）；供缓存扫描排除，避免把活动分段当成残留缓存。"""
+    with _RESP_LOCK:
+        names = set(_ACTIVE_NAMES)
+    if _ACTIVE_SEGMENTS:
+        names.add(_ACTIVE_SEGMENTS[0].name.lower())
+    if _CURRENT_PART is not None:
+        names.add(_CURRENT_PART.name[:-len(".part")].lower())
+    cur = str(_STATE.get("current_file") or "").strip().lower()
+    if cur:
+        names.add(cur)
+    return names
+
+
 def _opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.ProxyHandler())
 
@@ -173,6 +241,7 @@ _SHA_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def _sha_from_modelscope(repo: str) -> dict[str, str]:
+    _check_pause_cancel()
     url = f"https://www.modelscope.cn/api/v1/models/{repo}/repo/files?Revision=master&Recursive=true"
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
     with _opener().open(req, timeout=15) as resp:
@@ -187,6 +256,7 @@ def _sha_from_modelscope(repo: str) -> dict[str, str]:
 
 
 def _sha_from_hf(repo: str, mirror: bool) -> dict[str, str]:
+    _check_pause_cancel()
     host = "hf-mirror.com" if mirror else "huggingface.co"
     url = f"https://{host}/api/models/{repo}?blobs=true"
     req = urllib.request.Request(url, headers={"User-Agent": _UA})
@@ -229,11 +299,13 @@ def _expected_sha(item: dict[str, Any], mirror: bool) -> str:
     return ""
 
 
-def _sha256_of(path: Path) -> str:
+def _sha256_of(path: Path, check_abort: bool = False) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
         while True:
-            chunk = f.read(1024 * 1024)
+            if check_abort:
+                _check_pause_cancel()
+            chunk = f.read(_IO_CHUNK)
             if not chunk:
                 break
             h.update(chunk)
@@ -262,6 +334,7 @@ def _mark_sha_verified(path: Path, expected: str) -> None:
 
 def _probe_size(url: str) -> int:
     """探测总大小；只发 HEAD 或一个极短 Range。失败返回 0。"""
+    _check_pause_cancel()
     opener = _opener()
     for method in ("HEAD", "GET"):
         try:
@@ -315,6 +388,7 @@ def _drop_file(path: Path) -> None:
 
 
 def _download_segment(url: str, dst: Path, start: int, end: int, idx: int, opener: Any) -> None:
+    _check_pause_cancel()
     seg = Path(str(dst) + f".part.{idx}")
     seg_len = end - start + 1
     offset = _file_size(seg)
@@ -326,32 +400,35 @@ def _download_segment(url: str, dst: Path, start: int, end: int, idx: int, opene
         "Connection": "close",
     })
     with opener.open(req, timeout=_TIMEOUT) as resp:
-        status = getattr(resp, "status", 200)
-        if status != 206:
-            raise RangeNotSupported(f"服务器不支持分段（HTTP {status}）")
-        cr = resp.headers.get("Content-Range") or ""
-        m = re.match(r"bytes\s+(\d+)-(\d+)/(\d+)", cr)
-        if m and int(m.group(1)) != start + offset:
-            raise RangeNotSupported("服务器分段偏移异常")
-        mode = "ab" if offset > 0 else "wb"
-        with open(seg, mode) as f:
-            # No preallocation: on-disk size must track bytes actually written,
-            # otherwise progress reads 100% before the data arrives.
-            while True:
-                if _CANCEL.is_set():
-                    raise DownloadCancel()
-                if _PAUSE.is_set():
-                    raise DownloadPause()
-                chunk = resp.read(_CHUNK)
-                if not chunk:
-                    break
-                f.write(chunk)
-                offset += len(chunk)
-                _progress(len(chunk))
-    if _CANCEL.is_set():
-        raise DownloadCancel()
-    if _PAUSE.is_set():
-        raise DownloadPause()
+        _register_resp(resp)
+        try:
+            status = getattr(resp, "status", 200)
+            if status != 206:
+                raise RangeNotSupported(f"服务器不支持分段（HTTP {status}）")
+            cr = resp.headers.get("Content-Range") or ""
+            m = re.match(r"bytes\s+(\d+)-(\d+)/(\d+)", cr)
+            if m and int(m.group(1)) != start + offset:
+                raise RangeNotSupported("服务器分段偏移异常")
+            mode = "ab" if offset > 0 else "wb"
+            with open(seg, mode) as f:
+                # No preallocation: on-disk size must track bytes actually written,
+                # otherwise progress reads 100% before the data arrives.
+                while True:
+                    _check_pause_cancel()
+                    try:
+                        chunk = resp.read(_CHUNK)
+                    except (OSError, ValueError):
+                        # 主动 shutdown socket 导致的中断：转成暂停/终止，不走重试退避。
+                        _check_pause_cancel()
+                        raise
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    offset += len(chunk)
+                    _progress(len(chunk))
+        finally:
+            _unregister_resp(resp)
+    _check_pause_cancel()
     if _file_size(seg) < seg_len:
         # Partial segment is kept for resume on the next attempt.
         raise RuntimeError(f"分段 {idx+1} 不完整，保留已下载部分")
@@ -376,17 +453,17 @@ def _multi_thread(url: str, dst: Path, total: int, threads: int = THREADS) -> st
 
     def work(idx: int, seg: tuple[int, int]) -> None:
         for attempt in range(4):
-            if _CANCEL.is_set():
-                raise DownloadCancel()
+            _check_pause_cancel()
             try:
                 _download_segment(url, dst, seg[0], seg[1], idx, opener)
                 return
             except (RangeNotSupported, DownloadCancel, DownloadPause):
                 raise
             except Exception as exc:
+                _check_pause_cancel()
                 if attempt == 3:
                     raise RuntimeError(f"分段 {idx+1} 失败：{exc}") from exc
-                time.sleep(0.5 * (2 ** attempt))  # exponential backoff
+                _wait_or_abort(0.5 * (2 ** attempt))  # exponential backoff, abortable
 
     current = threads
     try:
@@ -415,18 +492,28 @@ def _multi_thread(url: str, dst: Path, total: int, threads: int = THREADS) -> st
 
         part = Path(str(dst) + ".part")
         digest = hashlib.sha256()
-        with open(part, "wb") as out:
-            for i in range(len(ranges)):
-                seg = Path(str(dst) + f".part.{i}")
-                if not seg.exists():
-                    raise RuntimeError(f"分段文件缺失：{seg.name}")
-                with open(seg, "rb") as src:
-                    while True:
-                        block = src.read(_CHUNK)
-                        if not block:
-                            break
-                        out.write(block)
-                        digest.update(block)
+        try:
+            with open(part, "wb") as out:
+                for i in range(len(ranges)):
+                    _check_pause_cancel()
+                    seg = Path(str(dst) + f".part.{i}")
+                    if not seg.exists():
+                        raise RuntimeError(f"分段文件缺失：{seg.name}")
+                    with open(seg, "rb") as src:
+                        while True:
+                            _check_pause_cancel()
+                            block = src.read(_IO_CHUNK)
+                            if not block:
+                                break
+                            out.write(block)
+                            digest.update(block)
+        except (DownloadPause, DownloadCancel):
+            # 只删半合并的 .part 容器，.part.N 分段保留供续传
+            try:
+                part.unlink()
+            except OSError:
+                pass
+            raise
         _set(percent=100.0)
         os.replace(str(part), str(dst))
         # 先把活动分段置空再清理 .part.N，避免测速线程在删除窗口内把 100% 拉回残值。
@@ -460,32 +547,37 @@ def _single_thread(url: str, dst: Path, total: int) -> str:
     req = urllib.request.Request(url, headers=headers)
     try:
         with opener.open(req, timeout=_TIMEOUT) as resp:
-            if offset and getattr(resp, "status", 200) != 206:
-                offset = 0
-            mode = "ab" if offset else "wb"
-            digest = hashlib.sha256()
-            if mode == "ab":
-                # 断点续传：把已有 .part 内容喂进 hash，保证覆盖整文件。
-                with open(part, "rb") as prev:
+            _register_resp(resp)
+            try:
+                if offset and getattr(resp, "status", 200) != 206:
+                    offset = 0
+                mode = "ab" if offset else "wb"
+                digest = hashlib.sha256()
+                if mode == "ab":
+                    # 断点续传：把已有 .part 内容喂进 hash，保证覆盖整文件。
+                    with open(part, "rb") as prev:
+                        while True:
+                            _check_pause_cancel()
+                            block = prev.read(_IO_CHUNK)
+                            if not block:
+                                break
+                            digest.update(block)
+                with open(part, mode) as f:
                     while True:
-                        block = prev.read(_CHUNK)
-                        if not block:
+                        _check_pause_cancel()
+                        try:
+                            chunk = resp.read(_CHUNK)
+                        except (OSError, ValueError):
+                            _check_pause_cancel()
+                            raise
+                        if not chunk:
                             break
-                        digest.update(block)
-            with open(part, mode) as f:
-                while True:
-                    if _CANCEL.is_set():
-                        raise DownloadCancel()
-                    if _PAUSE.is_set():
-                        raise DownloadPause()
-                    chunk = resp.read(_CHUNK)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    digest.update(chunk)
-                    _progress(len(chunk))
-        if _PAUSE.is_set():
-            raise DownloadPause()
+                        f.write(chunk)
+                        digest.update(chunk)
+                        _progress(len(chunk))
+            finally:
+                _unregister_resp(resp)
+        _check_pause_cancel()
         got = _file_size(part)
         if total and got < total:
             raise RuntimeError(f"下载不完整（{got}/{total} 字节），可重试断点续传")
@@ -527,7 +619,7 @@ def _download_one(item: dict[str, Any], target_dir: Path, gpu_cc: int, mirror: b
     if _verify(dst, item["category"], gpu_cc, verify):
         if expected and not _sha_verified(dst, expected):
             log(L(f"  已存在，正在核对 SHA-256：{item['filename']}", f"  Already exists, verifying SHA-256: {item['filename']}"))
-            if _sha256_of(dst).lower() != expected:
+            if _sha256_of(dst, check_abort=True).lower() != expected:
                 log(L(f"✗ 已存在文件 SHA-256 不匹配，将重新下载：{item['filename']}",
                     f"✗ Existing file SHA-256 mismatch, re-downloading: {item['filename']}"), "WARN")
                 _drop_file(dst)
@@ -551,8 +643,7 @@ def _download_one(item: dict[str, Any], target_dir: Path, gpu_cc: int, mirror: b
         raise RuntimeError(f"{item['name']} 没有可用下载地址")
 
     for url in urls:
-        if _CANCEL.is_set():
-            raise DownloadCancel()
+        _check_pause_cancel()
         source = ("魔搭" if "modelscope" in url else
                   "HF-Mirror" if "hf-mirror" in url else "HuggingFace 主站")
         log(L(f"→ 连接{source}：{item['name']}", f"→ Connecting to {source}: {item['name']}"))
@@ -605,7 +696,13 @@ def _download_one(item: dict[str, Any], target_dir: Path, gpu_cc: int, mirror: b
 def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
           gpu_cc: int, mirror: bool, verify: Callable | None) -> bool:
     """启动下载线程。返回 False 表示已有任务在跑。"""
-    global _LAST_JOB
+    global _LAST_JOB, _WORKER
+    with _LOCK:
+        if _STATE["running"]:
+            return False
+    old = _WORKER
+    if old is not None and old.is_alive() and old is not threading.current_thread():
+        old.join(timeout=20)  # 暂停后立刻恢复：等旧线程退出，避免争用同一 .part.N
     with _LOCK:
         if _STATE["running"]:
             return False
@@ -631,6 +728,8 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
             for idx, item in enumerate(targets, 1):
                 if _CANCEL.is_set():
                     raise DownloadCancel()
+                fname_key = str(item["filename"]).strip().lower()
+                _ACTIVE_NAMES.add(fname_key)
                 _set(phase=f"第 {idx}/{len(targets)} 项", current_model=item["name"],
                      current_file=item["filename"], done_bytes=0, total_bytes=0, percent=0.0)
                 log(L(f"[{idx}/{len(targets)}] {item['name']}（约 {item['size_gb']} GB）",
@@ -642,6 +741,8 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
                 except Exception as exc:
                     log(L(f"✗ {item['name']} 失败：{exc}", f"✗ {item['name']} failed: {exc}"), "ERROR")
                     ok = False
+                finally:
+                    _ACTIVE_NAMES.discard(fname_key)
                 with _LOCK:
                     (_STATE["completed"] if ok else _STATE["failed"]).append(item["id"])
             if _CANCEL.is_set():
@@ -657,8 +758,7 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
                 _set(percent=100.0)
             _set(done_status=status)
         except DownloadPause:
-            log(L("⏸ 已暂停下载，已下载部分已保留，点「恢复下载」可从断点续传",
-                 "⏸ Download paused, downloaded parts kept; click Resume to continue from breakpoint"), "WARN")
+            # 暂停文案已由 pause() 写入，这里只兜底状态（避免重复刷日志）
             _set(done_status="paused")
         except DownloadCancel:
             _cleanup_part()
@@ -672,7 +772,6 @@ def start(catalog: list[dict[str, Any]], model_ids: list[str], target_dir: Path,
             # 暂停/网络失败时保留 .part 分段；只有终止或完成才清残留 .part 容器。
             _set(running=False, phase="", current_model="", current_file="", speed=0.0)
 
-    global _WORKER
     _WORKER = threading.Thread(target=run, daemon=True, name="jv-model-download")
     _WORKER.start()
     return True
@@ -682,6 +781,7 @@ def stop() -> None:
     """终止：立即取消、清理已缓存分段并翻转状态，不等 worker 走到 finally。"""
     _PAUSE.clear()
     _CANCEL.set()
+    _abort_active_connections()
     _cleanup_part()
     with _LOCK:
         if _STATE["done_status"] == "running":
@@ -692,13 +792,20 @@ def stop() -> None:
 
 
 def pause() -> bool:
-    """暂停：停下载但保留 .part 分段缓存。返回 False 表示当前没有运行中的任务。"""
+    """暂停：立刻断连并翻转 UI 状态，保留 .part 分段缓存供续传。返回 False 表示当前无任务。"""
     with _LOCK:
         running = bool(_STATE["running"])
     if not running:
         return False
     _PAUSE.set()
-    log(L("正在暂停，已下载部分将保留…", "Pausing, downloaded parts will be kept..."), "WARN")
+    _abort_active_connections()  # 打断 resp.read() 长阻塞，worker 秒退
+    with _LOCK:
+        _STATE["running"] = False
+        _STATE["done_status"] = "paused"
+        _STATE["phase"] = ""
+        _STATE["speed"] = 0.0
+    log(L("⏸ 已暂停下载，已下载部分已保留，点「恢复下载」可从断点续传",
+         "⏸ Download paused, downloaded parts kept; click Resume to continue from breakpoint"), "WARN")
     return True
 
 
@@ -726,7 +833,9 @@ def scan_partial_caches(models_dirs: list[str], catalog: list[dict[str, Any]]) -
 
     resumable=True 表示文件名能匹配 catalog 条目（意味着可复用断点续传）；
     无法匹配的孤立缓存仍会列出，但 resumable=False，仅建议删除。
+    正在下载中的模型缓存由 active_download_names() 排除，避免把活动分段误报为残留。
     """
+    exclude = active_download_names()
     name_to_model: dict[str, dict[str, Any]] = {}
     for entry in catalog or []:
         for fn in ([entry.get("filename", "")] + list(entry.get("alt_filenames") or [])):
@@ -761,7 +870,7 @@ def scan_partial_caches(models_dirs: list[str], catalog: list[dict[str, Any]]) -
                 elif nm.endswith(".part"):
                     base = nm[:-len(".part")]
                     is_seg = True
-                if not is_seg:
+                if not is_seg or base.lower() in exclude:
                     continue
                 bkey = f"{key_dir}|{base.lower()}"
                 g = groups.get(bkey)

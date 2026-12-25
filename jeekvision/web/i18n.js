@@ -5,7 +5,7 @@
   const languages = { 'zh-CN': '中文', en: 'English' };
   const han = /[\u3400-\u9fff]+/g;
   const attributes = ['title', 'placeholder', 'data-placeholder', 'aria-label', 'alt', 'label', 'data-tip'];
-  const excluded = 'script,style,[data-i18n-skip],#pCliOut,#hudPre';
+  const excluded = 'script,style,[data-i18n-skip],[contenteditable="true"],#pCliOut,#hudPre';
   const records = new WeakMap();
   const missing = new Set();
   let language = 'zh-CN';
@@ -72,10 +72,12 @@
 
   function visit(root, textFrozen) {
     if (root.nodeType === 3) {
-      if (!textFrozen && !root.parentElement?.closest(excluded + ',textarea')) {
-        const key = root.parentElement?.getAttribute('data-i18n-key');
-        if (key) root.nodeValue = dictionaries[language]?.[key] ?? root.nodeValue;
-        else update(root, 'text', () => root.nodeValue, v => { root.nodeValue = v; });
+      const key = root.parentElement?.getAttribute('data-i18n-key');
+      if (key) {
+        const val = dictionaries[language]?.[key];
+        if (val) root.nodeValue = val;
+      } else if (!textFrozen && !root.parentElement?.closest(excluded + ',textarea')) {
+        update(root, 'text', () => root.nodeValue, v => { root.nodeValue = v; });
       }
       return;
     }
@@ -108,7 +110,7 @@
     observer?.disconnect();
     visit(document.body);
     document.documentElement.lang = language;
-    document.title = dictionaries[language]?.['brand.title'] || 'JeekVision-H3-Tela v0.1.0';
+    document.title = dictionaries[language]?.['brand.title'] || 'JeekVision-H3-Tela v0.1.7';
     document.querySelectorAll('[data-language]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.language === language));
     });
