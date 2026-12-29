@@ -49,6 +49,7 @@ ALLOWED_TOP_FILES: frozenset[str] = frozenset({
 
 ALLOWED_DIR_PREFIXES: tuple[str, ...] = (
     "jeekvision/",
+    "jeektoolkit/",
     "docs/",
 )
 
@@ -88,7 +89,6 @@ def is_update_asset_candidate(name: str) -> bool:
 ARCHIVE_TOP_FOLDER = "jeekvision-h3-tela"
 # 源码包里随源码附带、但不安装到用户目录的文档/辅助目录（只忽略，不写入）。
 IGNORABLE_TOP_DIRS: frozenset[str] = frozenset({
-    "jeektoolkit",
     "system_prompts",
     "icon",
 })
@@ -168,11 +168,43 @@ def parse_semver(ver: str) -> tuple[int, int, int] | None:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
+# 兼容三段/两段版本号与带或不带连字符的预发布后缀：
+# 0.1.8 / v0.1.8-beta / 0.1.8beta / 1.0 / 1.0-beta / 1.0beta / 1.0.0-rc.2
+_VERSION_WITH_PRERELEASE_RE = re.compile(
+    r"^\s*[vV]?(\d+)\.(\d+)(?:\.(\d+))?"
+    r"(?:\s*[-_.]?\s*([0-9A-Za-z][0-9A-Za-z.\-_]*))?\s*$"
+)
+
+
+def _prerelease_label(ver: str) -> str:
+    m = _VERSION_WITH_PRERELEASE_RE.match(ver or "")
+    return (m.group(4) or "") if m else ""
+
+
 def _parse_version_with_prerelease(ver: str) -> tuple[tuple[int, int, int], bool] | None:
-    m = re.search(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z][0-9A-Za-z.\-]*))?", ver or "")
+    m = _VERSION_WITH_PRERELEASE_RE.match(ver or "")
     if not m:
         return None
-    return (int(m.group(1)), int(m.group(2)), int(m.group(3))), bool(m.group(4))
+    core = (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+    return core, bool(m.group(4))
+
+
+def _prerelease_tokens(label: str) -> tuple[tuple[int, Any], ...]:
+    """预发布标签拆成可比较 token：数字标识符低于字母标识符，数字按数值比较。"""
+    tokens: list[tuple[int, Any]] = []
+    for part in re.split(r"[.\-_]+", (label or "").lower()):
+        if not part:
+            continue
+        m = re.fullmatch(r"([a-z]*)(\d*)", part)
+        if not m:
+            tokens.append((1, part))
+            continue
+        alpha, num = m.group(1), m.group(2)
+        if alpha:
+            tokens.append((1, alpha))
+        if num:
+            tokens.append((0, int(num)))
+    return tuple(tokens)
 
 
 def compare_versions(a: str, b: str) -> int | None:
@@ -180,15 +212,17 @@ def compare_versions(a: str, b: str) -> int | None:
     pb = _parse_version_with_prerelease(b)
     if pa is None or pb is None:
         return None
-    if pa[0] < pb[0]:
-        return -1
-    if pa[0] > pb[0]:
-        return 1
-    # 同一主版本号下，正式版高于预发布版（如 0.1.7-beta < 0.1.7）。
-    if pa[1] and not pb[1]:
-        return -1
-    if not pa[1] and pb[1]:
-        return 1
+    if pa[0] != pb[0]:
+        return -1 if pa[0] < pb[0] else 1
+    # 同一版本号下，正式版高于任意预发布版（如 1.0beta < 1.0、0.1.8-beta < 0.1.8）。
+    if pa[1] != pb[1]:
+        return -1 if pa[1] else 1
+    # 两边都是预发布版时按 SemVer 细分（beta.1 < beta.2 < beta.3 < rc.1）。
+    if pa[1] and pb[1]:
+        ta = _prerelease_tokens(_prerelease_label(a))
+        tb = _prerelease_tokens(_prerelease_label(b))
+        if ta != tb:
+            return -1 if ta < tb else 1
     return 0
 
 

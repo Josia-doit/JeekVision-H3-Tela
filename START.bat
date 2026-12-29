@@ -12,7 +12,7 @@ title JeekVision-H3-Tela
 color 07
 cls
 echo =====================================================================
-echo ★★  吉客视界 · JeekVision-H3-Tela v0.1.7  ★★
+echo ★★  吉客视界 · JeekVision-H3-Tela v0.1.8  ★★
 echo ---------------------------------------------------------------------
 echo Build on the open-source project sfumato-ai/tela
 echo ---------------------------------------------------------------------
@@ -21,7 +21,14 @@ echo https://space.bilibili.com/3706973113551694
 echo =====================================================================
 echo ^>^> 正在清理残留进程，释放 17890 端口 ...
 echo ^>^> Cleaning up leftover processes to free port 17890 ...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0jeektoolkit\kill_processes.ps1"
+if exist "%~dp0jeektoolkit\kill_processes.ps1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0jeektoolkit\kill_processes.ps1" -RootDir "%~dp0"
+) else if exist "%~dp0jeekvision\jeektoolkit\kill_processes.ps1" (
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0jeekvision\jeektoolkit\kill_processes.ps1" -RootDir "%~dp0"
+) else (
+    echo ^>^> 未找到残留清理脚本，跳过（启动引导将兜底释放端口）
+    echo ^>^> Cleanup script not found; bootstrap will free the port.
+)
 echo =====================================================================
 echo ^>^> 正在启动吉客视界，请稍候 ...
 echo ^>^> Starting JeekVision, please wait ...

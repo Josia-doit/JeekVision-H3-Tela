@@ -1,4 +1,4 @@
-﻿# JeekVision-H3-Tela v0.1.7 启动引导 (UTF-8 with BOM)
+﻿# JeekVision-H3-Tela v0.1.8 启动引导 (UTF-8 with BOM)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -6,6 +6,35 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $RootDir = Split-Path -Parent $PSScriptRoot
 Set-Location -Path $RootDir
+# 老用户自更新不会安装 jeektoolkit 辅助目录；若残留清理脚本缺失，这里兜底释放端口。
+$cleanupFallback = Join-Path $RootDir "jeektoolkit\kill_processes.ps1"
+$cleanupFallbackNested = Join-Path $RootDir "jeekvision\jeektoolkit\kill_processes.ps1"
+if (-not (Test-Path -LiteralPath $cleanupFallback -PathType Leaf) -and
+    -not (Test-Path -LiteralPath $cleanupFallbackNested -PathType Leaf)) {
+    $selfChainPids = @([int]$PID)
+    $chainCur = Get-CimInstance Win32_Process -Filter "ProcessId = $PID" -ErrorAction SilentlyContinue
+    while ($chainCur -and [int]$chainCur.ParentProcessId -gt 0) {
+        $parentId = [int]$chainCur.ParentProcessId
+        if ($selfChainPids -contains $parentId) { break }
+        $selfChainPids += $parentId
+        $chainCur = Get-CimInstance Win32_Process -Filter "ProcessId = $parentId" -ErrorAction SilentlyContinue
+    }
+    $fallbackPorts = @(17890)
+    $fallbackPortFile = Join-Path $RootDir "data\runtime_port.txt"
+    if (Test-Path -LiteralPath $fallbackPortFile -PathType Leaf) {
+        try {
+            $recordedPort = ([System.IO.File]::ReadAllText($fallbackPortFile) -replace '\s', '')
+            if ($recordedPort -match '^\d+$' -and [int]$recordedPort -gt 0) { $fallbackPorts += [int]$recordedPort }
+        } catch {}
+    }
+    foreach ($port in @($fallbackPorts | Select-Object -Unique)) {
+        foreach ($conn in @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)) {
+            $owner = [int]$conn.OwningProcess
+            if ($owner -le 4 -or $selfChainPids -contains $owner) { continue }
+            try { Stop-Process -Id $owner -Force -ErrorAction Stop } catch {}
+        }
+    }
+}
 # Startup output is bilingual because browser language storage is not available here.
 $MsgZh = Get-Content -LiteralPath (Join-Path $PSScriptRoot "web\locales\zh-CN.json") -Raw -Encoding UTF8 | ConvertFrom-Json
 $MsgEn = Get-Content -LiteralPath (Join-Path $PSScriptRoot "web\locales\en.json") -Raw -Encoding UTF8 | ConvertFrom-Json

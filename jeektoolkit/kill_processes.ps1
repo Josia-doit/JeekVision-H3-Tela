@@ -1,7 +1,7 @@
 ﻿# JeekVision 残留进程清理：只处理本项目启动器、操作台窗口、渲染引擎及启动引导进程。
-param([switch]$DryRun)
+param([switch]$DryRun, [string]$RootDir = '')
 $ErrorActionPreference = 'SilentlyContinue'
-$root = Split-Path -Parent $PSScriptRoot
+$root = if ($RootDir) { $RootDir.TrimEnd('\') } else { Split-Path -Parent $PSScriptRoot }
 
 # 排除脚本自身及其父进程链，避免误杀当前命令行。
 $selfChain = @([int]$PID)

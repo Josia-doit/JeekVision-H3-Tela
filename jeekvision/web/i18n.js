@@ -110,7 +110,7 @@
     observer?.disconnect();
     visit(document.body);
     document.documentElement.lang = language;
-    document.title = dictionaries[language]?.['brand.title'] || 'JeekVision-H3-Tela v0.1.7';
+    document.title = dictionaries[language]?.['brand.title'] || 'JeekVision-H3-Tela v0.1.8';
     document.querySelectorAll('[data-language]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.language === language));
     });
@@ -157,7 +157,7 @@
   }
 
   const ready = Promise.all(Object.keys(languages).map(async locale => {
-    const response = await fetch(`/static/locales/${locale}.json`);
+    const response = await fetch(`/static/locales/${locale}.json?v=${Date.now()}`);
     if (!response.ok) throw new Error(`Could not load ${locale} translations`);
     dictionaries[locale] = await response.json();
     const messages = Object.keys(dictionaries[locale]).filter(key => /[\u3400-\u9fff]/.test(key) && /[^\u3400-\u9fff]/.test(key));

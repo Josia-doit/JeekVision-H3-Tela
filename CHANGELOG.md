@@ -12,32 +12,69 @@
 
 ## 🇨🇳 中文
 
+### v0.1.8 (2026-12-29)
+
+**新增功能**
+
+- **采样与解码分步执行（先存 Latent，再独立解码）**：用于避免长视频、高分辨率出片时解码阶段内存不足导致整次生成失败。视频生成、人物替换、动作迁移在 tela 0.6.1 及以上默认采用：第一步只做采样，把生成的 Latent 文件直接存进成品视频目录，采样进程随即退出、彻底释放显存与主机内存；第二步由全新的独立进程专门解码出片，采样占用的显存不会与解码叠加。万一解码中断，Latent 文件仍在，可直接重新解码而不必重跑采样。配套「保存 Latent」三档（不保存 / 同时保存 / 只保存）与「Latent 文件解码」面板，支持一次选多个文件批量解码并实时查看每段状态；Latent 与成品视频同目录存放，清理缓存不会误删。
+- **动作迁移**玩法开放：参考图决定人物、背景与光影，动作视频提供精确动作、表情、运镜与节奏，原声 1:1 沿用；支持 5 秒试片、原比例与清晰度档位、外观识别与 AI 提示词补全，并提供原片与成品对照。
+- **数字人**玩法开放：音频驱动静态人像的口型与表情同步，参考图锁定身份与画面，原声 1:1 复用；支持 5 秒试片与完整音频两种时长，默认 736P，画面与音频按引擎帧网格自动对齐。
+- 人物替换与动作迁移的 **AI 提示词改写**：接入支持看图的视觉模型，直接阅读全部角色参考图并按六段式结构生成英文提示词，可一键重试；手动撰写的内容始终保留。
+- 全模型与全 LoRA 自由搭配：视频生成、人物替换、动作迁移除图像生成模型外全部可选，已安装的 LoRA 全部列出；模型管理新增「+ 添加 LoRA 下载源」，可自行登记魔搭 / Hugging Face 的自定义 LoRA 并直接下载。
+- 引擎高级参数扩充：按本机引擎能力自动显示潜空间续接、前缀噪声增强、GPU 占用上限、QKV 分块、编解码器预载、严格快速路径与请求保存等选项；模型清单补齐未剪枝底座与写实滑杆 LoRA，并调整同类模型的展示排序。
+- 外观主题与玩法配色：全局设置新增亮色 / 暗色与「各页独立 / 海洋蓝 / 日落橙」配色切换并持久保存；人物替换、动作迁移、数字人等玩法页各自使用独立配色，便于区分。
+- 全站拖入上传与媒体库一键清空：14 处上传区支持直接把本地文件拖入，与点击上传等价；图像页新增「清空图片」、视频页新增「清空媒体」，确认后连同缩略图缓存一起清理，不触碰正式作品。
+- 显存 / 内存预算滑块与刻度提示：全局设置提供「不设置 / 自动 / 自定义」三档，滑块带最小 / 最大 / 自动推荐刻度，默认交由引擎自动判断。
+- 引擎运行模式：全局设置可选「单次渲染」或「常驻服务」，默认单次渲染；常驻服务适合连续出片，预热后排队执行，闲置时自动释放资源。
+- 作品详情一键复制提示词：成品详情的提示词一栏新增复制按钮。
+
+**功能修改与体验优化**
+
+- 引擎升级至 tela 0.6.1：主流 CUDA 13.4 与 RTX 20 系 sm_75 两个版本同步升级；本机引擎低于 0.6.1 时，更新页会提示升级到适配版本。
+- 首帧画面按页区分提示：人物替换 / 动作迁移标「（可选）」并说明用于避免角色替换失败，数字人标「（推荐）」并说明用于强化参考角色一致性。
+- 视频生成页提示词区上方三个开关加大间距，开关与名称对应关系更清晰。
+- 人物替换进度条增加百分比与计时，悬浮「全部图片」面板点击缩略图可打开大窗预览。
+- 资产库补齐类型筛选与媒体数量显示，批量删除收拢为图标按钮；历史记录界面精简。
+- 图像页媒体库文案精简为「仅限图片素材 · 支持拖入」；未开发玩法占位卡片放大居中，只保留开发中提示。
+- 成品预览按浏览器自动播放策略静音起播并尝试恢复原声；只保存 Latent 而不解码时，不显示视频播放器。
+- 新增与修改的界面文案补齐中英词条，明暗主题同步覆盖。
+- 升级判断的版本比较规则增强：兼容两段与三段版本号，预发布标签按 SemVer 细分（如 beta.1 < beta.2 < rc.1），同号正式版恒高于预发布版。
+
+**问题修复**
+
+- 修复人物替换提示词映射左右颠倒、成片退回原视频人物的问题：支持双向人物映射描述与具体外貌锚定。
+- 修复人物替换计时与运行窗不一致、切换生成时长后原片预览被裁短、双播放器循环重播自动静音的问题。
+- 修复未开发玩法页仍露出工作区控件的问题：视频编辑 / 视频续写 / 视频配音 / 面部修复只显示「开发中」占位卡片，悬浮生成栏同步隐藏。
+- 修复解码末段主机内存预检失败导致生成中止的问题：内存紧张时自动降低引擎预留并重试一次。
+- 修复从旧版自更新后缺少清理脚本导致启动报错的问题：自更新白名单补齐配套工具目录，启动脚本增加路径容错，启动引导增加端口释放兜底。
+- 修复语言包缓存滞后导致界面语言切换或文案更新后不生效的问题。
+
 ### v0.1.7 (2026-12-25)
 
 **新增功能**
 
-- \*新增「人物替换」页面：从零重绘的独立工作台，按 Viggle-Remake 六段式链路完成换人，拥有独立于视频生成的一整套功能：
+- 新增「人物替换」页面：从零重绘的独立工作台，按 Viggle-Remake 六段式链路完成换人，拥有独立于视频生成的一整套功能：
   - 独立配置与重置：自动 / 手动配置模型组合（按显存与内存推荐 INT8 / INT4，缺失时跳转模型管理一键获取）、一键重置本页；Plato Key 自动注入仅对 2B / 4B 文本编码器生效，并隔离视频页专属参数与 `ref_cache`，避免与 32B 文本编码器冲突。
   - 原片与成品对照：双播放器同步播放、对齐时长对比、5 秒试片（按 17k+5 帧网格补齐尾帧后裁回精确帧数）、原音轨自动沿用（`--audio forced`）。
   - 原比例与清晰度档位：按原片宽高比重算并严格 32 像素向上对齐（如 1280×720 → 1280×736），日志与独立生成窗均以 `run_meta.out_size` 为权威尺寸；独立生成窗按人物替换真实任务元数据展示分辨率与步数。
   - 外观识别与人物锚定：开启外观识别 API 后自动描述参考角色与原片人物并注入六段式 `<Subject 1/2>` 定义，支持性别中性描述与多人一一映射（如「图 1 换左边的人、图 2 换蓝衣服的人」）；视觉模型自动切换同服务商可用模型、本地接口自动重试；API 与提示词强化共用配置，支持开关、连通性测试及本地 Ollama / llama.cpp 视觉模型。
   - 六段式提示词自动完善与预览、独立输出命名模板（支持 `{seed}` 等通配符）、成片实时收录到作品与资产库。
-- \*公共素材与公共提示词复用体系：公共素材配一次，所有视频片段自动复用并占据各类型头部编号，在片段素材库里以橙色锁定格展示、只能在公共区改删；公共提示词以整段只读卡片显示，可点「去编辑」回到公共区；六段标签按同名自动合并（公共在前、片段在后）。公共提示词区支持 `@` 呼出素材列表、`<Picture N>` 等标签大小写/无空格容错与卡片化、简易格式模板；公共素材与关键帧钉帧双向确认切换。
-- \*素材容量扩展与「仅注入引用素材」：图像槽位 9→27、视频与音频 3→16；超出九宫格的素材放入图像/视频/音频三个独立附加面板，各 12 格、可同时打开；解除关键帧钉帧对参考视频/音频与一图多用的限制；「仅注入引用素材」开关只把提示词真正引用的素材下发引擎并自动重编号，公共素材不计入过滤、自动保留。
-- \*提示词框撤销 / 重做：视频片段与公共提示词两个富文本编辑器各自独立维护撤销历史（上限 60 条、连续打字合并），支持头部按钮与 Ctrl+Z、Ctrl+Y / Ctrl+Shift+Z 快捷键。
-- \*全局设置页「重启程序 / 关闭程序」：就地确认后执行，重启以退出码 43 让监管进程直接重新拉起并自动开窗（不应用更新），关闭以退出码 0 结束程序并精确关闭本程序窗口；任务运行中返回 409 拦截。
-- \*长视频分段「所见即所得」：智能模式段数完全由系统按时长/显存预测，时间轴直接读取后端 preview 的权威预测值，生成严格按同一段数编排；智能/关闭模式隐藏分段帧数按钮，仅手动模式可调；提示词手写的 `||` 一律屏蔽、不参与分段；自动编排按原文时间轴切分递进段落并切 `--window-rope global`，逐字台词各保留一次、不重演剧情。
-- \*内存溢出目录默认改到程序目录 `cache/spill`，老配置空值自动迁移；设置面板提供「默认」及按本机磁盘生成的 `X:/tela-spill` 一键快捷按钮。
-- \*生成前自检「永久忽略」：可继续生成的黄/蓝提醒右侧新增永久忽略按钮，红色阻断不给忽略；全部忽略后直接放行生成。
-- \*模型管理与下载体系升级：模型管理「重新扫描」一键重扫所有目录并刷新列表、跳转胶囊与主界面下拉；模型清单补齐至 tela 0.5.26 官方 57 项，魔搭替补源按 SHA-256 核验一致后优先直连、HF 兜底；新增 Qwen3-VL-2B 文本编码器与 Plato Keys 校准模型自动识别（默认「自动」、2B 恒排编码器末位、校准模型紧邻右侧），NVFP4-AWQ 文本编码器与手动改名下载的模型均可识别；下载暂停秒退、缓存扫描排除正在下载项。
-- \*LoRA 与文本编码器体系改造：图像页风格 LoRA 改为最多 8 个叠加、每行独立强度；视频主 LoRA 槽只列加速 LoRA、风格 LoRA 独立叠加区；文本编码器按底座架构隔离（H3-Image/视频 32B、Ideogram 8B）；补全 H3-Image 底座禁挂视频加速 LoRA 的识别红线。
-- \*媒体库拖拽排序持久化：顺序写入项目目录 `outputs/uploads/.media_order.json`（按文件名记录），随项目迁移、换机器依然有效。
-- \*更新系统支持源码单包升级：识别 `Source-` 前缀资产并优先选择，支持 pre-release 版本比较；自动剥离单一顶层目录、只安装白名单程序文件并排除个人配置；从 v0.1.8 起可只发纯净源码包 + 更新清单。
-- \*文件名随机种子通配符与命名模板：真跑前掷出具体种子写回请求与运行元数据，保证 `--seed`、日志与 `{seed}` 一致可复现；支持 `{种子}` / `{随机种子}` / 全角 `｛seed｝` 与人物替换页模板；默认命名带时长，`{size}` 渲染为 `<MP>MP_宽x高`，生图自动去掉时长占位符。
-- \*引擎 0.5.26 全面适配与默认策略：主流 cu134 与 20 系 sm75 同步 tela 0.5.26；能力探测兼容新版 CLI 语法，分段融合默认 warmup、采样预览默认神经预览（缺 TAEH3 解码器自动降级线性并提示下载）、视频页新增预览刷新 FPS 节流；移除无实际作用的文本编码器精度开关与 SwiGLU 自动档，显存/内存预算默认不设置、仅手动填写数值时注入；专用模型跨模式由硬阻断改为友好提醒、允许尝试。
-- \*悬浮工具条新增「释放模型和缓存」「智能加速」快捷按钮（直接执行）；新增「运行视窗」入口，关闭独立生成窗后可重开并自动挂接运行中任务恢复进度。
-- \*运行日志增强：HUD 多行择优选取、逐步记录采样里程碑（不再折叠为一步）、任务开头写入版本/设备/模型/参数信息、阶段用中文明确「文本编码」。
-- \*英文界面全站深度适配：补齐动态文案、模型目录、提示与技术说明的中英词条，并保护内容可编辑提示词区不被语言切换覆盖。
+- 公共素材与公共提示词复用体系：公共素材配一次，所有视频片段自动复用并占据各类型头部编号，在片段素材库里以橙色锁定格展示、只能在公共区改删；公共提示词以整段只读卡片显示，可点「去编辑」回到公共区；六段标签按同名自动合并（公共在前、片段在后）。公共提示词区支持 `@` 呼出素材列表、`<Picture N>` 等标签大小写/无空格容错与卡片化、简易格式模板；公共素材与关键帧钉帧双向确认切换。
+- 素材容量扩展与「仅注入引用素材」：图像槽位 9→27、视频与音频 3→16；超出九宫格的素材放入图像/视频/音频三个独立附加面板，各 12 格、可同时打开；解除关键帧钉帧对参考视频/音频与一图多用的限制；「仅注入引用素材」开关只把提示词真正引用的素材下发引擎并自动重编号，公共素材不计入过滤、自动保留。
+- 提示词框撤销 / 重做：视频片段与公共提示词两个富文本编辑器各自独立维护撤销历史（上限 60 条、连续打字合并），支持头部按钮与 Ctrl+Z、Ctrl+Y / Ctrl+Shift+Z 快捷键。
+- 全局设置页「重启程序 / 关闭程序」：就地确认后执行，重启以退出码 43 让监管进程直接重新拉起并自动开窗（不应用更新），关闭以退出码 0 结束程序并精确关闭本程序窗口；任务运行中返回 409 拦截。
+- 长视频分段「所见即所得」：智能模式段数完全由系统按时长/显存预测，时间轴直接读取后端 preview 的权威预测值，生成严格按同一段数编排；智能/关闭模式隐藏分段帧数按钮，仅手动模式可调；提示词手写的 `||` 一律屏蔽、不参与分段；自动编排按原文时间轴切分递进段落并切 `--window-rope global`，逐字台词各保留一次、不重演剧情。
+- 内存溢出目录默认改到程序目录 `cache/spill`，老配置空值自动迁移；设置面板提供「默认」及按本机磁盘生成的 `X:/tela-spill` 一键快捷按钮。
+- 生成前自检「永久忽略」：可继续生成的黄/蓝提醒右侧新增永久忽略按钮，红色阻断不给忽略；全部忽略后直接放行生成。
+- 模型管理与下载体系升级：模型管理「重新扫描」一键重扫所有目录并刷新列表、跳转胶囊与主界面下拉；模型清单补齐至 tela 0.5.26 官方 57 项，魔搭替补源按 SHA-256 核验一致后优先直连、HF 兜底；新增 Qwen3-VL-2B 文本编码器与 Plato Keys 校准模型自动识别（默认「自动」、2B 恒排编码器末位、校准模型紧邻右侧），NVFP4-AWQ 文本编码器与手动改名下载的模型均可识别；下载暂停秒退、缓存扫描排除正在下载项。
+- LoRA 与文本编码器体系改造：图像页风格 LoRA 改为最多 8 个叠加、每行独立强度；视频主 LoRA 槽只列加速 LoRA、风格 LoRA 独立叠加区；文本编码器按底座架构隔离（H3-Image/视频 32B、Ideogram 8B）；补全 H3-Image 底座禁挂视频加速 LoRA 的识别红线。
+- 媒体库拖拽排序持久化：顺序写入项目目录 `outputs/uploads/.media_order.json`（按文件名记录），随项目迁移、换机器依然有效。
+- 更新系统支持源码单包升级：识别 `Source-` 前缀资产并优先选择，支持 pre-release 版本比较；自动剥离单一顶层目录、只安装白名单程序文件并排除个人配置；从 v0.1.8 起可只发纯净源码包 + 更新清单。
+- 文件名随机种子通配符与命名模板：真跑前掷出具体种子写回请求与运行元数据，保证 `--seed`、日志与 `{seed}` 一致可复现；支持 `{种子}` / `{随机种子}` / 全角 `｛seed｝` 与人物替换页模板；默认命名带时长，`{size}` 渲染为 `<MP>MP_宽x高`，生图自动去掉时长占位符。
+- 引擎 0.5.26 全面适配与默认策略：主流 cu134 与 20 系 sm75 同步 tela 0.5.26；能力探测兼容新版 CLI 语法，分段融合默认 warmup、采样预览默认神经预览（缺 TAEH3 解码器自动降级线性并提示下载）、视频页新增预览刷新 FPS 节流；移除无实际作用的文本编码器精度开关与 SwiGLU 自动档，显存/内存预算默认不设置、仅手动填写数值时注入；专用模型跨模式由硬阻断改为友好提醒、允许尝试。
+- 悬浮工具条新增「释放模型和缓存」「智能加速」快捷按钮（直接执行）；新增「运行视窗」入口，关闭独立生成窗后可重开并自动挂接运行中任务恢复进度。
+- 运行日志增强：HUD 多行择优选取、逐步记录采样里程碑（不再折叠为一步）、任务开头写入版本/设备/模型/参数信息、阶段用中文明确「文本编码」。
+- 英文界面全站深度适配：补齐动态文案、模型目录、提示与技术说明的中英词条，并保护内容可编辑提示词区不被语言切换覆盖。
 
 **问题修复**
 
@@ -139,32 +176,69 @@
 
 ## 🇬🇧 English
 
+### v0.1.8 (2026-12-29)
+
+**New features**
+
+- **Separate sampling and decoding (save Latent first, decode in a clean process)**: prevents decode-stage memory shortages from failing an entire long or high-resolution generation. Video generation, face/person swap and motion transfer use it by default on tela 0.6.1 and newer: sampling runs first and writes the Latent file directly beside the finished video, then the sampling process exits and fully releases VRAM and host RAM; a fresh, dedicated process handles pure decoding, so memory used by sampling never stacks onto decoding. If decoding is interrupted, the Latent file remains and can be decoded again without re-running sampling. Includes "Save Latent" three modes (Off / Save both / Latent only) and the "Latent file decode" panel for batch decoding multiple files with live status; Latent files stay beside finished videos so cache cleaning will not delete them.
+- **Motion transfer** mode is now available: the reference image defines the character, background and lighting while the motion video provides exact movement, expression, camera work and timing, with the original audio reused 1:1. Includes a 5-second test clip, original aspect / quality presets, appearance recognition, AI prompt completion and source/result comparison.
+- **Avatar** mode is now available: audio drives lip sync and expressions for a still portrait, the reference image locks identity and framing, and the original audio is reused 1:1. Supports a 5-second test clip and full audio, defaults to 736P, and aligns frames and audio to the engine's frame grid.
+- **AI prompt rewriting** for face/person swap and motion transfer: a vision-capable model reads all character reference images and writes a six-section English prompt, with a one-click retry; manually written prompts are always preserved.
+- All models and all LoRAs are freely selectable: video generation, face/person swap and motion transfer accept every non-image model and list all installed LoRAs; Model management adds "+ Add LoRA source" so you can register custom LoRAs from ModelScope / Hugging Face and download them directly.
+- Advanced engine options expanded: latent continuation, prefix noise augmentation, GPU usage limit, QKV chunking, codec preloading, strict fast path and request saving appear automatically according to the detected engine; the model catalog adds unpruned base models and the Realism Slider LoRA with improved ordering of similar models.
+- Appearance theme and per-mode colors: global settings add Light / Dark and "Per mode / Ocean / Sunset" palettes with persistent choice; face/person swap, motion transfer, avatar and other modes each use their own accent color.
+- Drag-and-drop upload across the app and one-click media clearing: 14 upload areas accept local files directly, equivalent to browse; "Clear images" on the image page and "Clear media" on the video page remove the selected media and its thumbnail cache after confirmation, leaving finished outputs untouched.
+- VRAM / RAM budget sliders with tick labels: Off / Auto / Custom with minimum, maximum and auto-recommended ticks; the default leaves the decision to the engine.
+- Engine run mode: choose "Single render" (default) or "Resident service" in global settings; the resident service warms up and queues consecutive jobs, releasing resources when idle.
+- One-click prompt copy in result details: the prompt row in the result detail view now has a copy button.
+
+**Feature changes and experience improvements**
+
+- Upgraded to tela 0.6.1: both the mainstream CUDA 13.4 build and the RTX 20-series sm_75 build are updated; the update page prompts an upgrade when the local engine is older than 0.6.1.
+- First-frame hints are tailored per mode: "Optional" with a note about avoiding failed character replacement for face/person swap and motion transfer, and "Recommended" with a note about stronger character consistency for avatar.
+- Increased spacing between the three toggles above the video prompt area so each label clearly belongs to its switch.
+- Added percentage and elapsed time to the swap progress bar, and large-image preview when clicking thumbnails in the floating "All images" panel.
+- Added type filters and media counts to the asset library, collapsed batch delete into an icon button, and streamlined the history view.
+- Simplified the image-page media library hint to "Images only · drop files here"; enlarged and centered the "In development" placeholder card with only the development notice.
+- Result playback starts muted under browser autoplay rules and tries to restore the original audio; no video player is shown when only the Latent is saved.
+- All added and modified UI text has matching Chinese and English entries, with both light and dark themes updated in step.
+- Version comparison for update checks now supports two- and three-part version numbers, SemVer-aware pre-release ordering (beta.1 < beta.2 < rc.1), and always ranks a final release above a pre-release with the same version number.
+
+**Bug fixes**
+
+- Fixed face/person swap prompts mapping the wrong person left/right and results reverting to the original person: bidirectional mapping descriptions and concrete appearance anchoring are now supported.
+- Fixed swap elapsed time disagreeing with the run window, the source preview being trimmed after switching duration, and looped dual playback re-muting the result.
+- Fixed unfinished modes still showing workspace controls: video editing, video continuation, video dubbing and face fix now show only an "In development" placeholder card and hide the floating generate bar.
+- Fixed generation aborted by the host RAM pre-check near the end of decoding: the engine reservation is lowered and retried automatically when memory is tight.
+- Fixed a startup error when upgrading from an older build left the process cleanup script missing: the self-update whitelist now includes companion tool scripts, startup tolerates missing script paths, and bootstrap frees the port as a fallback.
+- Fixed stale language-pack caching that prevented language switches or updated text from taking effect.
+
 ### v0.1.7 (2026-12-25)
 
 **New features**
 
-- \*New "Face/person swap" page: a redrawn standalone workspace built from scratch around the Viggle-Remake six-section pipeline, with a feature set independent of video generation:
+- New "Face/person swap" page: a redrawn standalone workspace built from scratch around the Viggle-Remake six-section pipeline, with a feature set independent of video generation:
   - Dedicated setup and reset: auto / manual model configuration (recommends INT8 / INT4 model sets from VRAM and RAM and links to model management when models are missing) and one-click page reset; automatic Plato Key injection applies only to 2B / 4B text encoders, and Remake isolates video-page-only parameters and `ref_cache` so a 2B Plato Key cannot interfere with a 32B text encoder.
   - Source / result comparison: synced dual players, duration-aligned comparison, a 5-second test clip (tail padded to the 17k+5 frame grid and trimmed back to the exact frame count), and automatic reuse of the original audio track (`--audio forced`).
   - Original aspect and quality presets: output is derived from the source aspect ratio and strictly aligned up to multiples of 32 (e.g. 1280×720 → 1280×736), with `run_meta.out_size` authoritative in logs and the dedicated generation window; that window shows resolution and step counts from the real swap task metadata.
   - Appearance recognition and subject anchoring: with the appearance-recognition API enabled, the reference character and the original subject are described automatically and injected into six-section `<Subject 1/2>` definitions, enabling gender-neutral wording and one-to-one multi-person mapping (e.g. "the person in Picture 1 replaces the one on the left, Picture 2 replaces the one in blue"). Vision models fall back automatically within the same provider and local endpoints retry automatically; API settings are shared with prompt enhancement and support an on/off switch, connection testing and local Ollama / llama.cpp vision models.
   - Six-section prompt completion and preview, an independent output naming template (including `{seed}` and other placeholders), and immediate addition of finished swaps to the gallery and asset library.
-- \*Common media & common prompts: configure common media once and every video clip reuses it automatically, taking the leading indices of each media type and shown as orange locked cells editable only in the common area. Common prompts appear as a whole read-only card with a "Go edit" link; six-section tags are merged by section name (common first, clip second). The common prompt area supports `@` reference menus, case/space-tolerant `<Picture N>` thumbnail cards, and a simple format template; common media and frame pins switch via a two-way confirmation dialog.
-- \*Expanded media capacity & reference-only injection: image slots 9→27, video and audio slots 3→16; slots beyond the main grid live in three independent add-on panels (image / video / audio, 12 slots each, open at the same time). Frame pins can now be combined with reference video/audio and reused across prompt tags. The "Inject referenced media only" switch sends only media actually referenced in the prompt and renumbers tags, while common media is always preserved.
-- \*Undo / redo for prompt editors: the clip prompt and common prompt rich-text editors each keep an independent history (up to 60 entries, consecutive typing coalesced), available via header buttons and Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z.
-- \*Restart / Close app in global settings: inline confirmation triggers a restart with exit code 43 so the supervisor relaunches the worker and opens a new window without applying updates, or exit code 0 to end the program and close only this app's window; requests are rejected with 409 while generation is running.
-- \*What-you-see-is-what-you-get long-video segmentation: in smart mode the segment count is predicted entirely from duration and VRAM, the timeline reads the authoritative backend preview prediction, and generation uses the exact same count. The segment frame count control is hidden in smart/off modes and available only in manual mode; hand-written `||` is ignored. Automatic orchestration splits the prompt along the original timeline into progressive beats with `--window-rope global`, preserving every verbatim line of dialogue once and avoiding repeated plot.
-- \*Memory spill directory defaults to `cache/spill` inside the program folder, with old empty settings migrated automatically; Settings offers one-click "Default" and `X:/tela-spill` shortcuts for each detected drive.
-- \*Permanent ignore for pre-run self-check warnings: dismissible yellow/blue warnings gain a "Never show again" button; red blockers cannot be ignored, and once all warnings are ignored generation proceeds directly.
-- \*Model management and download upgrades: a one-click "Rescan" button refreshes all directories, the catalog, jump chips and main selectors; the catalog now covers 57 official tela 0.5.26 models, with SHA-256-verified ModelScope mirrors preferred and HF as fallback. Added Qwen3-VL-2B text encoder and automatic detection/selection of Plato Keys calibration models (default "Auto", 2B always last in the encoder list, calibration field beside it), NVFP4-AWQ encoder recognition and detection of manually renamed local files. Downloads pause immediately and cache scans exclude active downloads.
-- \*LoRA and text encoder organization: image style LoRAs stack up to 8 rows with independent strengths; video primary LoRA lists acceleration LoRAs only, with style LoRAs in a separate stack; text encoders are filtered by base architecture (32B for H3-Image/video, 8B for Ideogram); expanded detection of distillation acceleration LoRAs so H3-Image base models cannot be paired with them.
-- \*Persistent media library order: drag order is saved to `outputs/uploads/.media_order.json` by file name, so it travels with the project and survives machine changes.
-- \*Single-package updates from clean source archives: the updater recognizes and prefers `Source-` assets, compares pre-release versions, strips a single top-level folder, installs only whitelisted program files and excludes personal configuration. From v0.1.8 onward a clean source archive plus the update manifest is enough.
-- \*Random seed placeholders and output name template: a concrete seed is rolled before rendering and written back to the request and run metadata, so `--seed`, logs and `{seed}` always agree; `{种子}`, `{随机种子}` and full-width `｛seed｝` are supported, as is the template on the face/person swap page. Default names include duration, `{size}` renders as `<MP>MP_WxH`, and image results drop the duration placeholder automatically.
-- \*tela 0.5.26 adaptation and new defaults: both the mainstream cu134 and RTX 20-series sm75 builds ship tela 0.5.26; capability detection matches the new CLI syntax, warmup is the default segment blend, neural sampling preview is the default (auto-falling back to linear with a download hint when TAEH3 is missing), and video pages add a preview refresh FPS throttle. Removed the no-op text encoder precision toggle and SwiGLU auto option; VRAM/RAM budgets remain unset by default and are injected only when you enter explicit values. Mode-specific models now show a friendly warning and can still be tried instead of being hard-blocked.
-- \*Floating toolbar shortcuts "Free model & cache" and "Smart boost" execute directly; a "Run window" entry reopens a closed generation window and reattaches to the running task with progress restored.
-- \*Richer run logs: best HUD line selection per frame, per-step sampling milestones instead of collapsing all steps into one, version / device / model / parameter header at task start, and explicit Chinese "text encoding" phase labels.
-- \*Full-site English adaptation: completed dynamic labels, model directory names, hints and technical descriptions, and protected contenteditable prompt areas from language-switch rewrites.
+- Common media & common prompts: configure common media once and every video clip reuses it automatically, taking the leading indices of each media type and shown as orange locked cells editable only in the common area. Common prompts appear as a whole read-only card with a "Go edit" link; six-section tags are merged by section name (common first, clip second). The common prompt area supports `@` reference menus, case/space-tolerant `<Picture N>` thumbnail cards, and a simple format template; common media and frame pins switch via a two-way confirmation dialog.
+- Expanded media capacity & reference-only injection: image slots 9→27, video and audio slots 3→16; slots beyond the main grid live in three independent add-on panels (image / video / audio, 12 slots each, open at the same time). Frame pins can now be combined with reference video/audio and reused across prompt tags. The "Inject referenced media only" switch sends only media actually referenced in the prompt and renumbers tags, while common media is always preserved.
+- Undo / redo for prompt editors: the clip prompt and common prompt rich-text editors each keep an independent history (up to 60 entries, consecutive typing coalesced), available via header buttons and Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z.
+- Restart / Close app in global settings: inline confirmation triggers a restart with exit code 43 so the supervisor relaunches the worker and opens a new window without applying updates, or exit code 0 to end the program and close only this app's window; requests are rejected with 409 while generation is running.
+- What-you-see-is-what-you-get long-video segmentation: in smart mode the segment count is predicted entirely from duration and VRAM, the timeline reads the authoritative backend preview prediction, and generation uses the exact same count. The segment frame count control is hidden in smart/off modes and available only in manual mode; hand-written `||` is ignored. Automatic orchestration splits the prompt along the original timeline into progressive beats with `--window-rope global`, preserving every verbatim line of dialogue once and avoiding repeated plot.
+- Memory spill directory defaults to `cache/spill` inside the program folder, with old empty settings migrated automatically; Settings offers one-click "Default" and `X:/tela-spill` shortcuts for each detected drive.
+- Permanent ignore for pre-run self-check warnings: dismissible yellow/blue warnings gain a "Never show again" button; red blockers cannot be ignored, and once all warnings are ignored generation proceeds directly.
+- Model management and download upgrades: a one-click "Rescan" button refreshes all directories, the catalog, jump chips and main selectors; the catalog now covers 57 official tela 0.5.26 models, with SHA-256-verified ModelScope mirrors preferred and HF as fallback. Added Qwen3-VL-2B text encoder and automatic detection/selection of Plato Keys calibration models (default "Auto", 2B always last in the encoder list, calibration field beside it), NVFP4-AWQ encoder recognition and detection of manually renamed local files. Downloads pause immediately and cache scans exclude active downloads.
+- LoRA and text encoder organization: image style LoRAs stack up to 8 rows with independent strengths; video primary LoRA lists acceleration LoRAs only, with style LoRAs in a separate stack; text encoders are filtered by base architecture (32B for H3-Image/video, 8B for Ideogram); expanded detection of distillation acceleration LoRAs so H3-Image base models cannot be paired with them.
+- Persistent media library order: drag order is saved to `outputs/uploads/.media_order.json` by file name, so it travels with the project and survives machine changes.
+- Single-package updates from clean source archives: the updater recognizes and prefers `Source-` assets, compares pre-release versions, strips a single top-level folder, installs only whitelisted program files and excludes personal configuration. From v0.1.8 onward a clean source archive plus the update manifest is enough.
+- Random seed placeholders and output name template: a concrete seed is rolled before rendering and written back to the request and run metadata, so `--seed`, logs and `{seed}` always agree; `{种子}`, `{随机种子}` and full-width `｛seed｝` are supported, as is the template on the face/person swap page. Default names include duration, `{size}` renders as `<MP>MP_WxH`, and image results drop the duration placeholder automatically.
+- tela 0.5.26 adaptation and new defaults: both the mainstream cu134 and RTX 20-series sm75 builds ship tela 0.5.26; capability detection matches the new CLI syntax, warmup is the default segment blend, neural sampling preview is the default (auto-falling back to linear with a download hint when TAEH3 is missing), and video pages add a preview refresh FPS throttle. Removed the no-op text encoder precision toggle and SwiGLU auto option; VRAM/RAM budgets remain unset by default and are injected only when you enter explicit values. Mode-specific models now show a friendly warning and can still be tried instead of being hard-blocked.
+- Floating toolbar shortcuts "Free model & cache" and "Smart boost" execute directly; a "Run window" entry reopens a closed generation window and reattaches to the running task with progress restored.
+- Richer run logs: best HUD line selection per frame, per-step sampling milestones instead of collapsing all steps into one, version / device / model / parameter header at task start, and explicit Chinese "text encoding" phase labels.
+- Full-site English adaptation: completed dynamic labels, model directory names, hints and technical descriptions, and protected contenteditable prompt areas from language-switch rewrites.
 
 **Bug fixes**
 

@@ -10,7 +10,7 @@
 | 对象 | 版本来源 | 通道 | 是否参与程序自更新包 |
 | --- | --- | --- | --- |
 | 程序本体（吉客视界） | GitHub Release 正式版 | 程序自更新器（整包 / 清单） | 是 |
-| Tela 引擎 | **本程序适配版**（`BEST_TELA_VERSION`，如 v0.5.26） | 环境管理 → 引擎下载 | 否（体积太大，不进更新包） |
+| Tela 引擎 | **本程序适配版**（`BEST_TELA_VERSION`，如 v0.6.1） | 环境管理 → 引擎下载 | 否（体积太大，不进更新包） |
 
 **核心原则：引擎版本永远跟随本程序的适配版，不跟随 GitHub 最新版。**
 例如本程序基于 tela 0.5.21 开发，则下载引擎拉取 0.5.21；用户更新到基于 0.5.22 开发的
@@ -25,7 +25,7 @@
 
 1. **自动**：启动时若 `auto_check_update ≠ false`，静默检查一次（`checkAppUpdate(false, {silent:true})`）。
 2. **手动**：设置页「检查更新」按钮 → `checkAppUpdate(true)` → `GET /api/update/check?force=1`。
-3. **顶栏版本标签**：点击 `v0.1.7` 标签打开设置页并触发检查。
+3. **顶栏版本标签**：点击 `v0.1.8` 标签打开设置页并触发检查。
 
 检查读取 GitHub Releases latest 的元数据；若 API 受限，回退到 `update-manifest.json`
 （可用加速镜像）。所有结果带缓存（`CHECK_CACHE_TTL_SEC`），避免频繁请求。
@@ -44,20 +44,16 @@
 6. 前端轮询任务完成后，显示「应用已就绪更新并重启」按钮。
 
 **白名单机制**（`updater.py`）：只覆盖 `run_jeekvision.py` / `requirements.txt` / `START.bat`
-及 `jeekvision/`、`docs/` 目录；禁止覆盖 `jeekvision_config.json`、`models/`、`outputs/`、
+及 `jeekvision/`、`docs/`、`jeektoolkit/` 目录；禁止覆盖 `jeekvision_config.json`、`models/`、`outputs/`、
 `python_embeded/`、`bin/` 等用户数据与运行时目录。路径穿越、绝对路径、`..` 一律拒绝。
 
-**单包升级（v0.1.7 起）**：Release 只需上传 `Source-JeekVision-H3-Tela-v<版本>-windows-x86_64.zip`
-与 `update-manifest.json`。更新器识别 `Source-` 前缀资产，自动剥离 `JeekVision-H3-Tela/` 顶层目录，
-只安装白名单内的程序文件，忽略 README / CHANGELOG / `jeektoolkit/` / `system_prompts/` 等文档与辅助文件；
-同时仍兼容旧的扁平更新包。版本比较识别预发布后缀，`0.1.7-beta` 可正常升级到正式版 `0.1.7`。
-v0.1.5 及更早版本的更新器不认识此格式，升级到 v0.1.7 时需保留一份过渡用的专用更新包，
-从下一个版本起不再需要。
-
-**资产名放宽（v0.1.8 起）**：Release 中的 `.zip` 资产不再要求带 `Source-` / `-update` 前缀，
-任意命名的程序源码压缩包都能被识别；仅排除便携整合包、引擎包、模型包、旧名备份等非更新包。
-选择优先级为：`update-manifest.json` 指定的 `asset_name` > `Source-` > `jeekvision-` > 其他 `.zip`，
-最终能否安装仍由 SHA-256、路径白名单与核心文件校验兜底。
+**单包发布（下载与自更新共用）**：Release 只上传 `JeekVision-H3-Tela-v<版本>-windows-x86_64.zip`
+与 `update-manifest.json`。压缩包保留固定顶层目录 `JeekVision-H3-Tela/`，最终用户解压即可使用；
+更新器通过 `update-manifest.json` 的 `asset_name` 锁定该资产，自动剥离顶层目录、只安装白名单内的程序文件，
+忽略 README / CHANGELOG / `system_prompts/` 等文档与辅助文件，并补齐 `jeektoolkit/` 配套工具目录。
+资产识别不依赖文件名前缀，仅排除便携整合包、引擎包、模型包、旧名备份等非更新包；
+最终能否安装仍由 SHA-256、路径白名单与核心文件校验兜底。版本比较识别预发布后缀，
+`0.1.8-beta` 可正常升级到正式版 `0.1.8`。
 
 ### 2.3 重启策略
 
@@ -91,7 +87,7 @@ v0.1.5 及更早版本的更新器不认识此格式，升级到 v0.1.7 时需�
 
 `POST /api/env/engine/download/start` → 后台任务 `engine_installer.start`：
 
-1. 版本锁定为 `BEST_TELA_VERSION`，压缩包文件名带版本后缀，如 `tela-cu134-v0.5.26.zip`。
+1. 版本锁定为 `BEST_TELA_VERSION`，压缩包文件名带版本后缀，如 `tela-cu134-v0.6.1.zip`。
 2. 并行测速多个下载源，按速度排序，慢源/失败源自动切换。
 3. 校验压缩包路径安全 → 解压到暂存目录 `_engine_stage_new` → **确认 `tela.exe` 存在**。
 4. 全部校验通过后，**永久删除旧引擎目录内容（不进回收站，用户明确要求）**。

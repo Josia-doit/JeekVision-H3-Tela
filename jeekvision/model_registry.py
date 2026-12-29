@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.7."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.8."""
 
 from __future__ import annotations
 
@@ -311,7 +311,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "dit_viggle_remake_swap_int8",
-        "name": "Viggle Remake 参考生视频底座（6 步 INT8）",
+        "name": "Viggle Remake 人物替换底座（6 步 INT8）",
         "category": "diffusion_models",
         "filename": "viggle_remake_swap_pruned_int8_convrot.safetensors",
         "alt_filenames": [],
@@ -319,8 +319,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "group": "remake",
         "role": "remake_swap",
         "precision": "int8",
-        "badge": "6 步参考生视频",
-        "desc": "6 步参考生视频底座，支持多视图参考和关键帧锚定。需 tela v0.4.19 以上。",
+        "badge": "6 步人物替换",
+        "desc": "6 步人物替换底座，内置 6 步加速曲线，无需额外搭配 LoRA；支持多视图参考和关键帧锚定，叠加加速 LoRA 可能导致画面异常。需 tela v0.4.19 以上。",
         "ms_repo": "Viggle/Viggle-Remake",
         "ms_path": "int8/viggle_remake_swap_pruned_int8_convrot.safetensors",
         "hf_repo": "Viggle/Viggle-Remake",
@@ -337,7 +337,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "role": "remake_edit",
         "precision": "int8",
         "badge": "6 步编辑",
-        "desc": "6 步视频编辑底座，可去物体、改场景，支持关键帧锚定。需 tela v0.4.19 以上。",
+        "desc": "6 步视频编辑底座，内置 6 步加速曲线，无需额外搭配 LoRA；可去物体、改场景并支持关键帧锚定，叠加加速 LoRA 可能导致画面异常。需 tela v0.4.19 以上。",
         "ms_repo": "Viggle/Viggle-Remake",
         "ms_path": "int8/viggle_remake_edit_pruned_int8_convrot.safetensors",
         "hf_repo": "Viggle/Viggle-Remake",
@@ -354,7 +354,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "role": "remake_swap",
         "precision": "int4",
         "badge": "6 步轻量",
-        "desc": "Viggle Remake 人物替换底座的轻量四比特版，6 步出片，30/40/50 系显卡通用。",
+        "desc": "Viggle Remake 人物替换底座的轻量四比特版，内置 6 步加速曲线、无需额外搭配 LoRA，30/40/50 系显卡通用；叠加加速 LoRA 可能导致画面异常。",
         "ms_repo": None,
         "ms_path": None,
         "hf_repo": "sfumato-ai/Viggle-Remake-INT4",
@@ -371,7 +371,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "role": "remake_edit",
         "precision": "int4",
         "badge": "6 步轻量",
-        "desc": "Viggle Remake 视频编辑底座的轻量四比特版，支持关键帧锚定，30/40/50 系通用。",
+        "desc": "Viggle Remake 视频编辑底座的轻量四比特版，内置 6 步加速曲线、无需额外搭配 LoRA，支持关键帧锚定，30/40/50 系通用；叠加加速 LoRA 可能导致画面异常。",
         "ms_repo": None,
         "ms_path": None,
         "hf_repo": "sfumato-ai/Viggle-Remake-INT4",
@@ -388,7 +388,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "role": "remake_swap",
         "precision": "nvfp4",
         "badge": "50 系人物替换",
-        "desc": "Viggle Remake 人物替换底座的 FP4 版本，专供 RTX 50 系，6 步出片无需额外 LoRA。",
+        "desc": "Viggle Remake 人物替换底座的 FP4 版本，专供 RTX 50 系，内置 6 步加速曲线、无需额外搭配 LoRA；叠加加速 LoRA 可能导致画面异常。",
         "ms_repo": None,
         "ms_path": None,
         "hf_repo": "sfumato-ai/Viggle-Remake-NVFP4",
@@ -405,7 +405,7 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "role": "remake_edit",
         "precision": "nvfp4",
         "badge": "50 系编辑",
-        "desc": "Viggle Remake 视频编辑底座的 FP4 版本，专供 RTX 50 系，支持关键帧锚定。",
+        "desc": "Viggle Remake 视频编辑底座的 FP4 版本，专供 RTX 50 系，内置 6 步加速曲线、无需额外搭配 LoRA，支持关键帧锚定；叠加加速 LoRA 可能导致画面异常。",
         "ms_repo": None,
         "ms_path": None,
         "hf_repo": "sfumato-ai/Viggle-Remake-NVFP4",
@@ -1055,6 +1055,113 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "hf_repo_type": "dataset",
         "hf_path": "plato-keys/keys/qwen3vl_2b_to_h3_32b_ridge.safetensors",
     },
+
+    # ===== tela 0.6.0 官方支持：未剪枝 Comfy-Org H3 底座（加载时动态 rank-8 AdaLN 投影） =====
+    {
+        "id": "dit_ref2va_bf16_unpruned",
+        "name": "Ref2VA 主模型（BF16 未剪枝原版）",
+        "name_en": "Ref2VA DiT (BF16 unpruned original)",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_ref2va_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 66.28,
+        "group": "dit_bf16",
+        "role": "ref2va",
+        "precision": "bf16",
+        "unpruned": True,
+        "badge": "未剪枝·满血",
+        "badge_en": "Unpruned · full",
+        "desc": "官方未剪枝 Comfy-Org 原版，引擎加载时动态生成 rank-8 AdaLN 投影（无额外显存/延迟）。仅作原版精度对照；不支持 ControlNet 和 AdaLN 类 LoRA。",
+        "desc_en": "Official unpruned Comfy-Org checkpoint; tela projects rank-8 AdaLN on load with zero extra runtime VRAM or latency. Reference fidelity only; incompatible with ControlNet and AdaLN-targeting LoRAs.",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_ref2va_bf16.safetensors",
+    },
+    {
+        "id": "dit_fl2va_bf16_unpruned",
+        "name": "FL2VA 主模型（BF16 未剪枝原版）",
+        "name_en": "FL2VA DiT (BF16 unpruned original)",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_fl2va_bf16.safetensors",
+        "alt_filenames": [],
+        "size_gb": 66.28,
+        "group": "dit_bf16",
+        "role": "fl2va",
+        "precision": "bf16",
+        "unpruned": True,
+        "badge": "未剪枝·满血",
+        "badge_en": "Unpruned · full",
+        "desc": "文生/首尾帧的官方未剪枝原版，加载时动态 rank-8 AdaLN 投影。不支持 ControlNet 和 AdaLN 类 LoRA；常规使用推荐剪枝版。",
+        "desc_en": "Official unpruned FL2VA checkpoint for T2V/first-last-frame; dynamic rank-8 AdaLN projection on load. Incompatible with ControlNet and AdaLN-targeting LoRAs; use the pruned build for regular work.",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_fl2va_bf16.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_fl2va_bf16.safetensors",
+    },
+    {
+        "id": "dit_ref2va_int8_unpruned",
+        "name": "Ref2VA 主模型（INT8 ConvRot 未剪枝原版）",
+        "name_en": "Ref2VA DiT (INT8 ConvRot unpruned original)",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_ref2va_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 34.04,
+        "group": "dit_int8",
+        "role": "ref2va",
+        "precision": "int8",
+        "unpruned": True,
+        "badge": "未剪枝·INT8",
+        "badge_en": "Unpruned · INT8",
+        "desc": "官方未剪枝 INT8 ConvRot 原版，加载时动态 rank-8 AdaLN 投影，体积约 34 GB。不支持 ControlNet 和 AdaLN 类 LoRA。",
+        "desc_en": "Official unpruned INT8 ConvRot checkpoint (~34 GB) with dynamic rank-8 AdaLN projection on load. Incompatible with ControlNet and AdaLN-targeting LoRAs.",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_ref2va_int8_convrot.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_ref2va_int8_convrot.safetensors",
+    },
+    {
+        "id": "dit_fl2va_int8_unpruned",
+        "name": "FL2VA 主模型（INT8 ConvRot 未剪枝原版）",
+        "name_en": "FL2VA DiT (INT8 ConvRot unpruned original)",
+        "category": "diffusion_models",
+        "filename": "minimax_h3_fl2va_int8_convrot.safetensors",
+        "alt_filenames": [],
+        "size_gb": 34.04,
+        "group": "dit_int8",
+        "role": "fl2va",
+        "precision": "int8",
+        "unpruned": True,
+        "badge": "未剪枝·INT8",
+        "badge_en": "Unpruned · INT8",
+        "desc": "文生/首尾帧的官方未剪枝 INT8 ConvRot 原版，加载时动态 rank-8 AdaLN 投影。不支持 ControlNet 和 AdaLN 类 LoRA。",
+        "desc_en": "Official unpruned INT8 ConvRot FL2VA checkpoint with dynamic rank-8 AdaLN projection on load. Incompatible with ControlNet and AdaLN-targeting LoRAs.",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "diffusion_models/minimax_h3_fl2va_int8_convrot.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "diffusion_models/minimax_h3_fl2va_int8_convrot.safetensors",
+    },
+
+    # ===== tela 0.6.0 官方指南推荐的第三方写实滑杆 LoRA =====
+    {
+        "id": "lora_realism_slider",
+        "name": "MMH3 写实滑杆 LoRA（Realism Slider V1）",
+        "name_en": "MMH3 Realism Slider LoRA (V1)",
+        "category": "loras",
+        "filename": "MMH3-RealismSlider-V1.safetensors",
+        "alt_filenames": [],
+        "size_gb": 0.0027,
+        "size_mb": 2.7,
+        "group": "advanced",
+        "role": "any",
+        "badge": "写实滑杆",
+        "badge_en": "Realism slider",
+        "desc": "官方模型指南推荐的第三方风格滑杆，正向更偏纪实手持实拍、负向更偏插画；INT4/NVFP4 用 :0.5:branch，INT8 用 :0.5，H3-Image 生图请跳过。",
+        "desc_en": "Third-party style slider recommended by the official model guide: positive weights lean candid handheld realism, negative lean illustration. Use :0.5:branch on INT4/NVFP4 or :0.5 on INT8; skip on H3-Image stills.",
+        "ms_repo": None, "ms_path": None,
+        "hf_repo": "Kendrick222/RealismSliderH3",
+        "hf_path": "MMH3-RealismSlider-V1.safetensors",
+    },
 ]
 
 # 魔搭替补源：仅收录与 HF 源文件 SHA-256 完全一致的镜像，下载器优先魔搭直连、HF 兜底。
@@ -1280,6 +1387,16 @@ def inspect_h3_lora_header(file_path: Path) -> dict[str, Any]:
     return res
 
 
+# tela 0.5.26+/0.6.0 支持直接加载未剪枝 Comfy-Org H3 底座：加载时动态投影 rank-8 AdaLN，
+# 无额外运行显存/延迟；但 --controlnet 与 AdaLN-targeting LoRA 仍要求剪枝版权重。
+UNPRUNED_H3_CHECKPOINTS = frozenset({
+    "minimax_h3_ref2va_bf16.safetensors",
+    "minimax_h3_fl2va_bf16.safetensors",
+    "minimax_h3_ref2va_int8_convrot.safetensors",
+    "minimax_h3_fl2va_int8_convrot.safetensors",
+})
+
+
 def inspect_safetensors_header(file_path: Path, gpu_cc: int = 0) -> dict[str, Any]:
     """Reads safetensors JSON header (<2ms) to check completeness, format, and Tela compatibility."""
     info: dict[str, Any] = {
@@ -1289,6 +1406,7 @@ def inspect_safetensors_header(file_path: Path, gpu_cc: int = 0) -> dict[str, An
         "has_adaln_table": False,
         "precision": "other",
         "is_pdd_image": False,
+        "unpruned": False,
         "reason": "",
     }
     name_low = file_path.name.lower()
@@ -1354,8 +1472,12 @@ def inspect_safetensors_header(file_path: Path, gpu_cc: int = 0) -> dict[str, An
         return info
 
     if has_time_embedder and not has_adaln_table and precision not in ("int4", "nvfp4"):
-        info["reason"] = "未剪枝原版（缺 adaln_t_table），Tela 不支持；请使用带 pruned / int4 / nvfp4 的权重"
-        return info
+        if file_path.name.lower() in UNPRUNED_H3_CHECKPOINTS:
+            info["unpruned"] = True
+            info["reason"] = "未剪枝原版：引擎加载时动态 rank-8 AdaLN 投影；不支持 ControlNet / AdaLN 类 LoRA"
+        else:
+            info["reason"] = "未剪枝原版（缺 adaln_t_table），Tela 不支持；请使用带 pruned / int4 / nvfp4 的权重"
+            return info
 
     if precision == "nvfp4" and gpu_cc > 0 and gpu_cc < 120:
         info["reason"] = f"Blackwell RTX 50 系专属 (sm_120+)，当前显卡 (sm_{gpu_cc}) 无法运行，请用 INT4 或 INT8"
@@ -2157,17 +2279,32 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 "reason": h["reason"],
                 "catalog": _is_catalog_file(p.name),
                 "label": dit_meta.get("name", ""),
+                "label_en": dit_meta.get("name_en", ""),
+                "unpruned": bool(h.get("unpruned")),
             }
             if rec["compatible"]:
                 result["available_dit"].append(rec)
             else:
                 result["incompatible_dit"].append(rec)
 
-        prec_order = {"nvfp4": 0, "int4": 1, "int8": 2, "bf16": 3, "w4a8": 8} if gpu_cc >= 120 else {"int4": 0, "int8": 1, "bf16": 2, "nvfp4": 9, "w4a8": 8}
+        # 列表顺序：同角色下先按「未剪枝 → 剪枝」×「未量化 → 量化」四档排，
+        # 量化档内从高比特到低比特（int8/fp8 → w4a8 → int4 → NVFP4 放最后）。
+        # 未剪枝底座仅展示/手选用，自动选模由 resolve_auto_checkpoint_and_lora 优先剪枝版。
+        prec_order = {
+            "bf16": 0, "fp16": 0, "f32": 0, "fp32": 0,
+            "int8": 10, "fp8": 11,
+            "w4a8": 20, "w4a16": 21, "int4": 22, "w4_grouped": 23,
+            "nvfp4": 30, "nvfp4_awq": 31,
+            "other": 40,
+        }
         role_order = {"ref2va": 0, "fl2va": 1, "remake_swap": 2, "remake_edit": 3, "general": 4, "image": 5}
-        result["available_dit"].sort(
-            key=lambda d: (role_order.get(d["role"], 9), prec_order.get(d["precision"], 9), d["filename"].lower())
-        )
+
+        def _dit_sort_key(d: dict[str, Any]) -> tuple:
+            rank = prec_order.get(d.get("precision"), 40)
+            group = (0 if d.get("unpruned") else 2) + (0 if rank < 10 else 1)
+            return (role_order.get(d["role"], 9), group, rank, d["filename"].lower())
+
+        result["available_dit"].sort(key=_dit_sort_key)
 
     # 2b. Scan RelayVSR / SeedVR2 upscaler checkpoints (diffusion_models/ + upscale_models/) and their VAEs
     seen_upscalers: set[str] = set()
@@ -2243,6 +2380,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         "adapter_pih3_4step_dwd": "4 步免视频 VAE 解码",
         "lora_anyflow2_ref2va_4step": "人物替换 4 步加速",
         "lora_anyflow2_t2va_4step": "文生 4 步加速",
+        "lora_realism_slider": "写实滑杆",
     }
     lora_meta_by_name: dict[str, dict[str, Any]] = {}
     for item in MODEL_CATALOG:
@@ -2274,6 +2412,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                     "is_dwd_adapter": lh["is_dwd_adapter"],
                     "catalog": _is_catalog_file(p.name),
                     "label": meta.get("name", ""),
+                    "label_en": meta.get("name_en", ""),
                     "purpose": lora_purposes.get(meta.get("id", "")) or meta.get("badge", ""),
                     "desc": meta.get("desc", ""),
                 }
