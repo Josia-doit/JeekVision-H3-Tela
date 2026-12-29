@@ -2541,6 +2541,7 @@ html[data-theme="dark"][data-palette="sunset"] #stPageSwap[data-pane] {
 .jv-sw-blink { animation: jvSwBlink 2.8s ease-in-out infinite; }
 /* 本地文件拖入上传：通用高亮框，沿用各页面主题色（人物替换蓝 / 动作迁移青绿 / 其他页紫） */
 .jv-dropzone { position:relative; }
+.st-media-float.jv-dropzone { position:absolute; }   /* 媒体浮层要保持绝对定位，不被拖入区相对定位顶进文档流 */
 .jv-dropzone.jv-drop-hover { outline:2px dashed var(--purple); outline-offset:2px; background:var(--blue-s) !important; box-shadow:0 0 0 4px rgba(var(--sw-accent-rgb, 124, 58, 237), .12); }
 .jv-dropzone.jv-drop-hover[data-drop-hint]::after { content:attr(data-drop-hint); position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:80; padding:6px 12px; border-radius:8px; background:var(--purple); color:#fff; font-size:12px; font-weight:700; white-space:nowrap; pointer-events:none; box-shadow:0 6px 18px rgba(0,0,0,.2); }
 .jv-sw-cfg-manual { display:flex; gap:8px; flex:1; min-width:0; }
@@ -3042,7 +3043,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <div class="st-field"><span class="lbl">随机种子 (-1=随机)</span><input class="st-input" type="number" id="stSeed" value="-1" oninput="stOnSampling()" /></div>
           </div>
           <div class="st-grid2" style="margin-top:9px;">
-            <div class="st-field"><span class="lbl" data-i18n-key="stPreviewModeLabel">采样预览</span><select class="st-select" id="stPreviewOn" onchange="stOnSampling()"><option value="neural" data-i18n-key="stPreviewModeNeural">神经预览（推荐）</option><option value="linear" data-i18n-key="stPreviewModeLinear">线性预览</option><option value="off" data-i18n-key="stPreviewModeOff">关闭预览</option></select></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="stPreviewModeLabel">采样预览</span><select class="st-select" id="stPreviewOn" onchange="stOnSampling()"><option value="linear" selected data-i18n-key="stPreviewModeLinear">线性预览</option><option value="neural" data-i18n-key="stPreviewModeNeural">神经预览</option><option value="off" data-i18n-key="stPreviewModeOff">关闭预览</option></select></div>
             <div class="st-field" data-cap="preview_scale"><span class="lbl" data-i18n-key="stPreviewSizeLabel">采样预览尺寸 (0.5–4)</span><div style="display:flex;gap:6px;align-items:center;"><input class="st-input" type="number" id="stPreviewScale" value="4" min="0.5" max="4" step="0.1" oninput="stOnSampling()" style="flex:1;min-width:0;" /><span class="lbl" style="flex:0 0 auto;" data-i18n-skip title="预览刷新节流：限制每秒最多刷新多少帧预览，调低可降低开销（不影响成片帧率）。0=引擎默认，1-24=手动限制；仅视频有效">FPS</span><input class="st-input" type="number" id="stPreviewFps" value="0" min="0" max="24" step="1" oninput="stOnSampling()" style="flex:1;min-width:0;" data-i18n-skip /></div></div>
           </div>
           <div class="st-grid2" style="margin-top:9px;">
@@ -3146,14 +3147,14 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 <button type="button" class="btn btn-sm" onclick="pickFile('extendFile')">选择</button>
               </span>
             </div>
-            <div class="st-field" data-cap="extend_latent"><span class="lbl">*锚定帧数 / 起始位置</span>
+            <div class="st-field" data-cap="extend_latent"><span class="lbl">*锚定帧数 / 锚点位置</span>
               <span style="display:flex;gap:5px;">
-                <input class="st-input mono" type="number" id="stExtendFrames" min="0" step="1" placeholder="帧数" data-tip="*锚定帧数（:&#60;frames&#62;）：取锚点素材末尾多少帧作为续写依据；留空用引擎默认。" oninput="stOnCompatChange()" />
-                <input class="st-input mono" type="number" id="stExtendAt" min="0" step="1" placeholder="at 位置" data-tip="*起始位置（:at=&#60;idx&#62;）：从锚点素材的第几帧（0 起）开始衔接；留空用引擎默认（第 0 帧）。" oninput="stOnCompatChange()" />
+                <input class="st-input mono" type="number" id="stExtendFrames" min="0" step="1" placeholder="帧数" data-tip="*锚定帧数（:&#60;frames&#62;）：从锚点素材沿用多少帧并直接冻结到输出视频里；留空按引擎默认对齐（纯视频 5+17k，带原声 39+51k）。输出总帧数 − 锚定帧数 = 新生成帧数，无需另外设置重叠帧；衔接处僵硬可用下面的冻结前缀加噪增强缓解。" oninput="stOnCompatChange()" />
+                <input class="st-input mono" type="number" id="stExtendAt" min="-999" step="1" placeholder="at 位置（可负）" data-tip="*锚点位置（:at=&#60;idx&#62;）：锚点帧锁在输出视频的第几帧。0（默认）=锁在输出开头，后面生成新帧，即接着已有视频末尾往后续写；负数如 -39=从输出末尾倒数，锚点放在结尾、前面生成新帧（向前续写或桥接两段视频）。" oninput="stOnCompatChange()" />
               </span>
             </div>
-            <div class="st-field" data-cap="extend_latent"><span class="lbl">*续写方向</span>
-              <select class="st-select" id="stExtendDir" data-tip="*head=向锚点之前续写（前置）；tail=向锚点之后续写（后置）。留空由引擎按规则自动决定：只有填了 at 位置时默认 tail，否则默认 head；视频文件默认 head。" onchange="stOnCompatChange()"><option value="">默认（自动）</option><option value="tail">tail 向后续写</option><option value="head">head 向前续写</option></select>
+            <div class="st-field" data-cap="extend_latent"><span class="lbl">*锚点取帧端</span>
+              <select class="st-select" id="stExtendDir" data-tip="*head=取锚点素材开头若干帧；tail=取锚点素材末尾若干帧。留空自动：视频文件默认 head；.safetensors 潜变量在 at≥0 时默认 tail、at<0 时默认 head。续写方向由上面的 at 正负决定，不由这里决定。" onchange="stOnCompatChange()"><option value="">默认（自动）</option><option value="tail">tail 取素材末尾</option><option value="head">head 取素材开头</option></select>
             </div>
             <div class="st-field" data-cap="extend_latent"><span class="lbl">*续写选项</span>
               <span style="display:flex;gap:12px;align-items:center;min-height:32px;flex-wrap:wrap;">
@@ -3548,7 +3549,6 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <button type="button" class="jv-sw-pill danger jv-sw-hidden" id="jvSwGetModelBtn" onclick="jvSwJumpGetModels()">获取模型</button>
           </div>
           <div class="jv-sw-cfg-manual jv-sw-hidden" id="jvSwCfgManual">
-            <select id="jvSwManualEngine" onchange="jvSwOnManualChange()" data-tip="生成链路（Viggle Remake / Ref2VA）"></select>
             <select id="jvSwManualCkpt" onchange="jvSwOnManualChange()" data-tip="主模型底模（仅排除图像生成模型）"></select>
             <select id="jvSwManualTe" onchange="jvSwOnManualChange()" data-tip="文本编码器"></select>
             <select id="jvSwManualLora" onchange="jvSwOnManualChange()" data-tip="LoRA（全部已安装 LoRA 可选）"></select>
@@ -3809,7 +3809,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <div class="st-field"><span class="lbl">随机种子（−1 随机）</span><input class="st-input mono" type="number" id="stImgSeed" value="-1" oninput="stSyncImage()" /></div>
           </div>
           <div class="st-grid2" style="margin-top:9px;">
-            <div class="st-field" data-cap="preview_scale"><span class="lbl" data-i18n-key="stPreviewModeLabel">采样预览</span><select class="st-select" id="stImgPreviewOn" onchange="stSyncImage()"><option value="neural" data-i18n-key="stPreviewModeNeural">神经预览（推荐）</option><option value="linear" data-i18n-key="stPreviewModeLinear">线性预览</option><option value="off" data-i18n-key="stPreviewModeOff">关闭预览</option></select></div>
+            <div class="st-field" data-cap="preview_scale"><span class="lbl" data-i18n-key="stPreviewModeLabel">采样预览</span><select class="st-select" id="stImgPreviewOn" onchange="stSyncImage()"><option value="linear" selected data-i18n-key="stPreviewModeLinear">线性预览</option><option value="neural" data-i18n-key="stPreviewModeNeural">神经预览</option><option value="off" data-i18n-key="stPreviewModeOff">关闭预览</option></select></div>
             <div class="st-field" data-cap="preview_scale"><span class="lbl" data-i18n-key="stPreviewSizeLabel">采样预览尺寸 (0.5–4)</span><input class="st-input" type="number" id="stImgPreviewScale" value="4" min="0.5" max="4" step="0.1" oninput="stSyncImage()" /></div>
           </div>
           <div class="st-grid2" style="margin-top:9px;">
@@ -4515,7 +4515,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           <div class="lbl" style="margin:0;">显存预算设置</div>
           <div class="sub" style="line-height:1.55;">渲染时引擎会把模型按层搬进显存。这里决定最多用多少 GB 来缓存模型层：调低更不容易爆显存，但换层更频繁、略慢；调高更快，但更贴近显卡天花板。「不设置」让引擎自行判断，「自动」按显卡容量算安全线，「自定义」可手动拖动或输入。</div>
           <div class="cfg-vram-info-row">
-            <span class="mono" id="cfgVramCardInfo" data-i18n-key="cfg.detecting">检测中…</span>
+            <span class="mono" id="cfgVramCardInfo" data-i18n-skip>检测中…</span>
             <span id="cfgVramRecHints"></span>
             <span id="cfgVramCustomRange"></span>
           </div>
@@ -4544,7 +4544,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           <div class="lbl" style="margin:0;">内存预算设置</div>
           <div class="sub" style="line-height:1.55;">对应引擎的主机内存预算（--ram-budget）。调低可减少模型与编解码缓存占用的系统内存，换层更频繁、略慢；调高更快，但会挤占其他程序内存。「不设置」不注入预算，「自动」交给引擎按物理内存决定，「自定义」可手动拖动或输入。</div>
           <div class="cfg-vram-info-row">
-            <span class="mono" id="cfgRamHostInfo" data-i18n-key="cfg.detecting">检测中…</span>
+            <span class="mono" id="cfgRamHostInfo" data-i18n-skip>检测中…</span>
             <span id="cfgRamCustomRange"></span>
           </div>
           <div class="cfg-vram-ctrl-row">
@@ -4569,7 +4569,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
 
         <!-- 内存溢出目录：等效 --spill-dir，低内存时把模型权重临时换出到磁盘 -->
         <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
-          <div class="lbl" style="margin:0;">内存溢出目录（<code class="mono">--spill-dir</code>）</div>
+          <div class="lbl" style="margin:0;display:block;">内存溢出目录（<code class="mono">--spill-dir</code>）</div>
           <div class="sub" style="line-height:1.55;">对应引擎的磁盘换页区。主机内存不够放全部模型权重时，引擎把权重切片暂存到这个目录，用高速 NVMe 磁盘换取可跑的模型规模（类似系统虚拟内存，但只换模型权重、且走磁盘直写）。默认放在程序目录的 <code class="mono">cache/spill</code>（不会占用 C 盘），也可用下方快捷按钮切到某个磁盘根目录，或手动填写。路径必须是<b>纯英文、不含中文/空格</b>，否则会被忽略。正常工作结束引擎会删除本次换出文件；异常中断（强杀/崩溃）残留的会话目录，会在下次启动生成时由引擎自动扫描清理；也可在「清理缓存」脚本里清掉。</div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <input type="text" id="cfgSpillDir" placeholder="默认 程序目录/cache/spill · 如 D:/tela-spill" data-tip="引擎磁盘换页目录（--spill-dir）。默认程序目录 cache/spill；可用下方快捷按钮切换。填了必须是纯英文、无中文无空格的路径，否则忽略。" style="flex:1;min-width:180px;" />
@@ -5670,8 +5670,26 @@ function wfPersistTemp(immediate) {
   wf._tempTimer = setTimeout(write, 150);
 }
 
+// 旧缓存中的神经预览来自上一版默认值；一次性迁回线性预览，之后仍可手动选神经。
+function wfMigratePreviewDefault() {
+  const FLAG = 'jvPreviewLinearDefaultV1';
+  try { if (localStorage.getItem(FLAG)) return; } catch (_) { return; }
+  try {
+    const snap = JSON.parse(localStorage.getItem(WF_TEMP_KEY) || 'null');
+    if (snap && snap.controls) {
+      let changed = false;
+      for (const k of ['stPreviewOn', 'stImgPreviewOn']) {
+        if (snap.controls[k]?.v === 'neural') { snap.controls[k] = { v: 'linear' }; changed = true; }
+      }
+      if (changed) localStorage.setItem(WF_TEMP_KEY, JSON.stringify(snap));
+    }
+    localStorage.setItem(FLAG, '1');
+  } catch (_) {}
+}
+
 // 启动时从临时缓存恢复；文件名与红点一起还原，做到「关掉时啥样、打开还啥样」。
 function wfRestoreTemp() {
+  wfMigratePreviewDefault();
   let snap;
   try { snap = JSON.parse(localStorage.getItem(WF_TEMP_KEY) || 'null'); } catch (_) { return false; }
   if (!snap || snap.app !== 'jeekvision') return false;
@@ -5701,15 +5719,19 @@ function wfClone(v) {
 }
 
 const WF_SKIP_IDS = new Set(['globalFileInput', 'wfNameInput']);
+// 工作流只服务视频生成页；这三个视频分段参数位于全局设置弹窗内，仍需随视频工作流还原。
+const WF_VIDEO_EXTRA_IDS = ['stShotOv', 'stWinF', 'stWinO'];
 
-// 采集所有表单控件的值（含富文本），供界面精确还原。
+// 仅采集视频页表单控件的值（含富文本），全局设置与图像/其他玩法页控件一律不进工作流快照。
 function wfSnapshotControls() {
   const out = {};
-  document.querySelectorAll('input[id], select[id], textarea[id]').forEach(el => {
+  const collect = el => {
     if (WF_SKIP_IDS.has(el.id) || el.dataset.wfSkip !== undefined) return;
     if (el.type === 'checkbox' || el.type === 'radio') out[el.id] = { c: !!el.checked };
     else out[el.id] = { v: el.value };
-  });
+  };
+  document.querySelectorAll('#stPageVideo input[id], #stPageVideo select[id], #stPageVideo textarea[id]').forEach(collect);
+  WF_VIDEO_EXTRA_IDS.forEach(id => { const el = document.getElementById(id); if (el) collect(el); });
   const rich = document.getElementById('stPromptRich');
   // 提示词引用只存 <Picture N> 序号文本，不存带缩略图 URL / 文件名的 HTML。
   // 打开别人工作流时用本机素材库重建标签，既避免带入对方文件名，也不会因本机已补素材而误报。
@@ -5849,6 +5871,8 @@ function wfVideoOnlySnapshot(full) {
   JV_NON_VIDEO_STATE_SECTIONS.forEach(k => {
     snap.state[k] = wfClone(defaults[k] || {});
   });
+  // 其他玩法页（动作迁移/视频编辑/续写/配音/面部修复）仅内存态，不落盘工作流缓存。
+  if (snap.state) delete snap.state.sp;
   // 快照的当前任务固定成 video：启动永远回视频页，避免恢复到超分/图像页。
   snap.task = 'video';
   // 控件同样只保留视频页部分。
@@ -5954,6 +5978,8 @@ function wfApplySnapshot(snap, opts) {
       else el.value = '2';
     });
     if (typeof stOnUpscalerChange === 'function') stOnUpscalerChange();
+    // 控件全部回填后再刷新一次预览，确保时间轴/体检对应恢复后的当前页参数。
+    if (typeof schedulePreview === 'function') schedulePreview(true);
   } finally {
     setTimeout(() => {
       wf.restoring = false;
@@ -6281,6 +6307,9 @@ async function loadStatus() {
     if (typeof renderUpscaleModelStatus === 'function') renderUpscaleModelStatus();
     if (typeof stFillLatentModels === 'function') stFillLatentModels();
     if (typeof jvSwFillManualSelects === 'function') jvSwFillManualSelects();
+    if (document.getElementById('settingsModal')?.classList.contains('open') &&
+        (document.getElementById('cfgVramCardInfo')?.textContent || '').includes('检测中') &&
+        typeof refreshSettingsGpuAndVram === 'function') refreshSettingsGpuAndVram();
     window.dispatchEvent(new Event('jvStatusUpdated'));
   } catch (e) {
     toast('加载后端状态失败：' + e.message);
@@ -8059,9 +8088,7 @@ function stSpSwitch(pane) {
   const ic = document.getElementById('stSpTabIcon');
   if (ic) ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (ST_SP_ICONS[pane] || ST_SP_ICONS.swap) + '</svg>';
   if (isOpen) {
-    // 旧 UI 的 swap 固定 Ref2VA，避免 hidden 旧联动切到 viggle；新人物替换工作台与动作迁移均走 viggle_swap（Viggle Remake）。
-    if (pane === 'swap' && state.swap.engine !== 'ref2va' && typeof swSetEngine === 'function') swSetEngine('ref2va');
-    if (pane === 'remake') state.swap.engine = 'viggle_swap';
+    // 各玩法页的链路由 jvSw 自己的快照与当前页派生，不写旧 UI 的 state.swap.engine，避免跨页联动。
     if (typeof spRenderAll === 'function' && pane === 'remake') spRenderAll();
     if (typeof jvSwOnTabChange === 'function') jvSwOnTabChange(pane);
   }
@@ -10686,7 +10713,7 @@ async function runLivePreview() {
   try {
     const plan = await apiJson('/api/preview-cmd', {
       method: 'POST',
-      body: JSON.stringify({ task, mode, params: buildTaskPayload(false) })
+      body: JSON.stringify({ task, mode, params: buildTaskPayload(false, task) })
     });
     if (seq !== previewSeq) return;
     renderConflictsAndVram(plan);
@@ -10757,7 +10784,7 @@ function openPreflightModal(plan) {
 async function preflightRecheck() {
   const pre = await apiJson('/api/preview-cmd', {
     method: 'POST',
-    body: JSON.stringify({ task, mode, fresh: true, params: buildTaskPayload(false) })
+    body: JSON.stringify({ task, mode, fresh: true, params: buildTaskPayload(false, task) })
   });
   renderConflictsAndVram(pre);
   openPreflightModal(pre);
@@ -10819,10 +10846,12 @@ async function submitGeneration(skipWarningConfirm = false) {
       return toast('请先选择要放大的图片或视频');
     }
 
+    // 锁定点击时的页面类型，await 期间即使切页也不读取其他页的参数。
+    const launchTask = task;
     // Mandatory fresh pre-flight parameter & real-time VRAM check before EVERY launch!
     const pre = await apiJson('/api/preview-cmd', {
       method: 'POST',
-      body: JSON.stringify({ task, mode, fresh: true, params: buildTaskPayload(false) })
+      body: JSON.stringify({ task: launchTask, mode, fresh: true, params: buildTaskPayload(false, launchTask) })
     });
     renderConflictsAndVram(pre);
 
@@ -10831,12 +10860,12 @@ async function submitGeneration(skipWarningConfirm = false) {
       return;
     }
 
-    if (task === 'swap') {
-      await apiJson('/api/generate/swap', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
-    } else if (task === 'video') {
-      await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
+    if (launchTask === 'swap') {
+      await apiJson('/api/generate/swap', { method: 'POST', body: JSON.stringify(buildTaskPayload(true, launchTask)) });
+    } else if (launchTask === 'video') {
+      await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(buildTaskPayload(true, launchTask)) });
     } else {
-      await apiJson('/api/generate/image', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
+      await apiJson('/api/generate/image', { method: 'POST', body: JSON.stringify(buildTaskPayload(true, launchTask)) });
     }
     loadPromptBank();
     startTaskWatch();
@@ -16531,7 +16560,8 @@ function stSwitchPage(page) {
   if (page === 'swap') {
     task = 'swap';
     if (typeof swFillModelOptions === 'function') swFillModelOptions();
-    if (typeof swSetEngine === 'function') swSetEngine('ref2va');
+    // 静默同步旧 UI 默认链路，不触发显存策略/兼容下拉/预览联动，避免切页改写其他参数。
+    if (typeof swSetEngine === 'function') swSetEngine('ref2va', { silent: true, preserveMp: true, preserveCkpt: true });
     if (typeof swFillFromState === 'function') swFillFromState();
     if (typeof stWipRestore === 'function') stWipRestore();
     // 同步玩法标签图标与悬浮栏生成按钮（按当前 stSpCurPane，默认人物替换）。
@@ -16974,8 +17004,8 @@ function stCollectCompatFields(task) {
   const onImagePage = !!document.getElementById('stPageImage')?.classList.contains('active');
   const pvScaleId = onImagePage ? 'stImgPreviewScale' : 'stPreviewScale';
   const pvOnId = onImagePage ? 'stImgPreviewOn' : 'stPreviewOn';
-  const pvModeRaw = document.getElementById(pvOnId)?.value || 'neural';
-  const pvMode = ['linear', 'neural', 'off'].includes(pvModeRaw) ? pvModeRaw : 'neural';
+  const pvModeRaw = document.getElementById(pvOnId)?.value || 'linear';
+  const pvMode = ['linear', 'neural', 'off'].includes(pvModeRaw) ? pvModeRaw : 'linear';
   // 0.5.26 预览帧率只对视频有意义（图像只有一帧）：0=跟随引擎默认；1..24 才下发。
   const pvFps = onImagePage ? 0 : Math.max(0, Math.min(24, Number(g('stPreviewFps') || 0) || 0));
   // 人物替换独占链路：绝不继承视频生成页的 guidance/slg/spectral/latent/controlnet/dials/upscaler，
@@ -17031,7 +17061,7 @@ function stCollectCompatFields(task) {
     // tela 0.6.0 新增：续写锚点 / 前缀加噪 / 显存上限 / 分块预载 / 请求导出。老引擎或控件缺失时自动为空跳过。
     extend: g('stExtendPath'),
     extend_frames: g('stExtendFrames') ? Math.max(0, Math.floor(Number(g('stExtendFrames')) || 0)) : 0,
-    extend_at: g('stExtendAt') !== '' && Number.isFinite(Number(g('stExtendAt'))) ? Math.max(0, Math.floor(Number(g('stExtendAt')))) : -1,
+    extend_at: g('stExtendAt') !== '' && Number.isFinite(Number(g('stExtendAt'))) ? Math.trunc(Number(g('stExtendAt'))) : -1,
     extend_dir: g('stExtendDir'),
     extend_no_audio: !!document.getElementById('stExtendNoAudio')?.checked,
     extend_soft: !!document.getElementById('stExtendSoft')?.checked,
@@ -23456,22 +23486,9 @@ function jvSwFillManualSelects() {
     !String(d.role || '').includes('image') && d.role !== 'ideogram');
   const tes = appStatus?.models?.available_text_encoders || [];
   const loras = appStatus?.models?.available_loras || [];
-  const eng = jvSwEl('jvSwManualEngine'), ck = jvSwEl('jvSwManualCkpt');
+  const ck = jvSwEl('jvSwManualCkpt');
   const te = jvSwEl('jvSwManualTe'), lo = jvSwEl('jvSwManualLora');
-  if (eng) {
-    const prev = eng.value;
-    eng.innerHTML = [
-      ['viggle_swap', jvSwEV('Viggle Remake Swap（换人/动作迁移）', 'Viggle Remake Swap (swap / motion)')],
-      ['viggle_edit', jvSwEV('Viggle Remake Edit（视频编辑）', 'Viggle Remake Edit (video edit)')],
-      ['ref2va', jvSwEV('MiniMax-H3 Ref2VA（参考生成）', 'MiniMax-H3 Ref2VA (reference generation)')]
-    ].map(([v, lbl]) => `<option value="${v}">${esc(lbl)}</option>`).join('');
-    if (jvSw.curPane === 'avatar') {
-      eng.value = 'ref2va';
-      if (jvSw.manual) jvSw.manual.engine = 'ref2va';
-    } else {
-      eng.value = [...eng.options].some(o => o.value === prev) ? prev : 'viggle_swap';
-    }
-  }
+  if (jvSw.manual) jvSw.manual.engine = jvSw.curPane === 'avatar' ? 'ref2va' : 'viggle_swap';
   if (ck) {
     const prev = ck.value;
     ck.innerHTML = jvSwEV('<option value="auto">自动（推荐底模）</option>', '<option value="auto">Auto (recommended)</option>') + dits.map(d =>
@@ -23501,7 +23518,7 @@ function jvSwSetCfgMode(mode) {
   jvSwSyncStatus();
 }
 function jvSwOnManualChange() {
-  jvSw.manual.engine = jvSwEl('jvSwManualEngine')?.value || 'viggle_swap';
+  jvSw.manual.engine = jvSw.curPane === 'avatar' ? 'ref2va' : 'viggle_swap';
   jvSw.manual.ckpt = jvSwEl('jvSwManualCkpt')?.value || 'auto';
   jvSw.manual.te = jvSwEl('jvSwManualTe')?.value || '';
   jvSw.manual.lora = jvSwEl('jvSwManualLora')?.value || 'none';
@@ -25570,7 +25587,7 @@ const JV_SW_STATE_KEYS = [
   '_retrying', '_apiForm'
 ];
 const JV_SW_INPUT_IDS = [
-  'jvSwCfgModeSel', 'jvSwManualEngine', 'jvSwManualCkpt', 'jvSwManualTe', 'jvSwManualLora', 'jvSwPreloadCodecs', 'jvSwNeg', 'jvSwSteps', 'jvSwCfg',
+  'jvSwCfgModeSel', 'jvSwManualCkpt', 'jvSwManualTe', 'jvSwManualLora', 'jvSwPreloadCodecs', 'jvSwNeg', 'jvSwSteps', 'jvSwCfg',
   'jvSwSampler', 'jvSwShift', 'jvSwSeed', 'jvSwWinMode', 'jvSwAutoSeg',
   'jvSwCustW', 'jvSwCustH', 'jvSwApiEnable', 'jvSwApiProvider', 'jvSwApiModel',
   'jvSwApiModelCustom', 'jvSwApiBase', 'jvSwApiKey'
@@ -25588,7 +25605,7 @@ function jvSwDefaultPaneState(pane) {
     alignUrl: '', alignInfo: null, trimMode: 'aligned', alignEpoch: 0, pvOpen: false,
     promptText: jvSwDefaultPromptFor(pane),
     inputs: {
-      jvSwCfgModeSel: 'auto', jvSwManualEngine: pane === 'avatar' ? 'ref2va' : 'viggle_swap', jvSwManualCkpt: 'auto', jvSwManualTe: '', jvSwManualLora: 'none', jvSwPreloadCodecs: '', jvSwNeg: '',
+      jvSwCfgModeSel: 'auto', jvSwManualCkpt: 'auto', jvSwManualTe: '', jvSwManualLora: 'none', jvSwPreloadCodecs: '', jvSwNeg: '',
       jvSwSteps: 0, jvSwCfg: 1, jvSwSampler: 'auto', jvSwShift: '', jvSwSeed: -1,
       jvSwWinMode: 'auto', jvSwAutoSeg: true, jvSwCustW: 736, jvSwCustH: 1312
     },

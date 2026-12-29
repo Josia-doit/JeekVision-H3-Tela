@@ -2226,7 +2226,7 @@
   "stPreviewOnNo": "关闭采样预览",
   "stPreviewModeLabel": "采样预览",
   "stPreviewModeLinear": "线性预览",
-  "stPreviewModeNeural": "神经预览（推荐）",
+  "stPreviewModeNeural": "神经预览",
   "stPreviewModeOff": "关闭预览",
   "stPreviewSizeLabel": "采样预览尺寸 (0.5–4)",
   "stSigmaLabel": "自定义 Sigma",
@@ -3029,7 +3029,6 @@
   "tag.pinReplace": "请替换素材",
   "slot.missing": "⚠️ 缺少素材",
   "准备就绪": "准备就绪",
-  "cfg.detecting": "检测中…",
   "cfg.budget.range": "允许范围：{min} ~ {max} GB",
   "cfg.budget.tickAuto": "自动(推荐)",
   "cfg.budget.tickSafe": "自动(保守)",
@@ -3052,5 +3051,12 @@
   "sp.pinLabelOptional": "首帧画面（可选）",
   "sp.pinLabelRecommended": "首帧画面（推荐）",
   "sp.pinHintOptional": "上传图像，锁定首帧画面，避免最终生成视频内的角色替换失败。",
-  "sp.pinHintRecommended": "上传图像，锁定首帧画面，强化参考角色一致性。"
+  "sp.pinHintRecommended": "上传图像，锁定首帧画面，强化参考角色一致性。",
+  "*锚定帧数 / 锚点位置": "Anchor frames / anchor position",
+  "at 位置（可负）": "at position (can be negative)",
+  "tail 取素材末尾": "tail: take from clip end",
+  "head 取素材开头": "head: take from clip start",
+  "*锚定帧数（:<frames>）：从锚点素材沿用多少帧并直接冻结到输出视频里；留空按引擎默认对齐（纯视频 5+17k，带原声 39+51k）。输出总帧数 − 锚定帧数 = 新生成帧数，无需另外设置重叠帧；衔接处僵硬可用下面的冻结前缀加噪增强缓解。": "Anchor frames (:<frames>): how many frames from the anchor clip to freeze into the output video. Leave blank for the engine's default alignment (5+17k for video only, 39+51k with audio). Total output frames minus anchor frames equals newly generated frames; no separate overlap setting is needed. If the seam looks stiff, use the prefix noise augmentation below.",
+  "*锚点位置（:at=<idx>）：锚点帧锁在输出视频的第几帧。0（默认）=锁在输出开头，后面生成新帧，即接着已有视频末尾往后续写；负数如 -39=从输出末尾倒数，锚点放在结尾、前面生成新帧（向前续写或桥接两段视频）。": "Anchor position (:at=<idx>): which frame of the OUTPUT video the anchor frames are locked to. 0 (default) locks them at the start so new frames are generated after the existing clip; a negative value such as -39 counts back from the end, placing the anchor at the end and generating new frames before it (prepend or bridge two clips).",
+  "*head=取锚点素材开头若干帧；tail=取锚点素材末尾若干帧。留空自动：视频文件默认 head；.safetensors 潜变量在 at≥0 时默认 tail、at<0 时默认 head。续写方向由上面的 at 正负决定，不由这里决定。": "head takes frames from the start of the anchor clip; tail takes frames from its end. Leave blank for automatic: video files default to head; .safetensors latents default to tail when at >= 0 and head when at < 0. The extension direction is controlled by the sign of at above, not by this option."
 }

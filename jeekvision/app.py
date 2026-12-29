@@ -3137,7 +3137,7 @@ def _serve_preview_mode(req: Any, cfg: dict[str, Any] | None = None) -> str:
     安装了解码器时下发 vae，HTTP 预览帧为带纹理细节的真彩 PNG；缺解码器时
     降级 linear，避免预览失败拖垮生成。
     """
-    mode = str(getattr(req, "preview_mode", "neural") or "neural").strip().lower()
+    mode = str(getattr(req, "preview_mode", "linear") or "linear").strip().lower()
     if mode == "off":
         return "off"
     if mode == "neural" and _taeh3_preview_installed(cfg):
@@ -4226,8 +4226,8 @@ def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = N
         return cmd
     mode = str(getattr(req, "preview_mode", "") or "").strip().lower()
     if mode not in ("linear", "neural", "off"):
-        # 旧请求体：只有 preview_enabled 布尔值。缺省按神经预览（装了解码器时生效）。
-        mode = "neural" if bool(getattr(req, "preview_enabled", True)) else "off"
+        # 旧请求体：只有 preview_enabled 布尔值。缺省按线性预览。
+        mode = "linear" if bool(getattr(req, "preview_enabled", True)) else "off"
     supports = engine_supports("preview_neural")
 
     # 0.5.26：--preview <mode>[:fps=<N>] 控制预览解码频率，降低开销。
@@ -4631,7 +4631,7 @@ def append_compat_engine_flags(
                 ex_at = int(getattr(req, "extend_at", -1))
             except (TypeError, ValueError):
                 ex_at = -1
-            if ex_at >= 0:
+            if ex_at != -1:
                 ex_spec += f":at={ex_at}"
             ex_dir = str(getattr(req, "extend_dir", "") or "").strip().lower()
             if ex_dir in ("head", "tail") and engine_supports("extend_latent"):
@@ -6607,7 +6607,7 @@ def compile_video_plan(
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
     )
 
-    use_window = bool(vplan["use_window"]) and not remake_mode
+    use_window = bool(vplan["use_window"])
     wf = int(vplan["window_frames"])
     wo = int(vplan["window_overlap"])
     actual_windows = int(vplan.get("actual_windows") or 1)
@@ -8551,10 +8551,9 @@ class Tela520Fields(BaseModel):
     ref_prompt_only: bool = False  # --ref :prompt 仅提示词引用（跳过 VAE）
     ref_size_mode: str = "auto"  # auto | match | max（0.5.20 参考图尺寸模式）
     preview_enabled: bool = True  # 向后兼容：false → --preview off（preview_mode 缺省时生效）
-    # 三模式：off=关闭 / linear=线性色块预览（老逻辑，零额外下载）/ neural=TAEH3 神经预览
-    # （0.5.22 新增，画质更真实，首次自动下载 9.9MB 解码器）。取值缺省时回退 preview_enabled。
-    # 0.1.6 B27：默认改神经预览（缺解码器时后端自动降级 linear，不阻塞出片）。
-    preview_mode: str = "neural"
+    # 三模式：off=关闭 / linear=线性色块预览（零额外下载）/ neural=TAEH3 神经预览
+    # （需引擎支持并已安装 9.9MB 解码器）。取值缺省时回退 preview_enabled。
+    preview_mode: str = "linear"
     # 0.5.26：预览解码帧率 1..24，0=跟随引擎默认（不注入）。
     preview_fps: int = 0
     # 0.5.21/0.5.22 新增：可组合引导 / skip-layer 引导 / 元数据 / 离线 / refiner 常驻。
@@ -8707,8 +8706,8 @@ class VideoGenReq(Tela520Fields):
     # ===== tela 0.6.0 =====
     extend: str = ""             # --extend <path> 续写锚点：已有视频或 latent.safetensors
     extend_frames: int = 0       # :<frames> 锚定帧数；0=引擎默认
-    extend_at: int = -1          # :at=<idx> 锚点起始帧位置；-1=不指定
-    extend_dir: str = ""         # ""|head|tail 续写方向（:head 向前 / :tail 向后）
+    extend_at: int = -1          # :at=<idx> 锚点在输出视频中的帧位置（0=开头，负数=从末尾倒数）；-1=不指定
+    extend_dir: str = ""         # ""|head|tail 锚点取帧端（head=素材开头 / tail=素材末尾）
     extend_no_audio: bool = False  # :no-audio 不续接原音频
     extend_soft: bool = False    # :soft 允许任意帧数 / 搭配 latent 二采
     prefix_noise_aug: float | None = None  # --prefix-noise-aug <0..0.5> 冻结前缀加噪增强

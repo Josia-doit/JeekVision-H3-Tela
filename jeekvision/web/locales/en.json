@@ -2953,7 +2953,7 @@
   "stPreviewOnNo": "Disable sample preview",
   "stPreviewModeLabel": "Sample preview",
   "stPreviewModeLinear": "Linear preview",
-  "stPreviewModeNeural": "Neural preview (recommended)",
+  "stPreviewModeNeural": "Neural preview",
   "stPreviewModeOff": "Preview off",
   "stPreviewSizeLabel": "Preview size (0.5-4)",
   "stSigmaLabel": "Custom Sigma",
@@ -5424,7 +5424,6 @@
   "视频续写：指定一段已有视频，让模型接着它往后续出新画面，可设置锚定帧数、起点、是否复用原声。引擎已支持，生成链路接入中。": "Video extend: continue an existing video with new frames; set anchor frames, start position and soundtrack reuse. Supported by the engine; UI pipeline in progress.",
   "视频配音：为已生成的视频自动配音或配乐，可上传参考音频并填写台词，让口型与声音对齐。引擎已支持，生成链路接入中。": "Video dub: add voice-over or music to a generated video with optional reference audio and script for lip-sync. Supported by the engine; UI pipeline in progress.",
   "面部修复：对视频中的人脸做逐帧修复，改善五官细节与闪烁抖动，可用遮罩只修指定区域。引擎已支持，生成链路接入中。": "Face fix: restore faces frame by frame for sharper facial detail and less flicker, with an optional mask. Supported by the engine; UI pipeline in progress.",
-  "cfg.detecting": "Detecting…",
   "cfg.budget.range": "Allowed range: {min} ~ {max} GB",
   "cfg.budget.tickAuto": "Auto (rec)",
   "cfg.budget.tickSafe": "Auto (safe)",
@@ -5447,5 +5446,12 @@
   "sp.pinLabelOptional": "First frame (Optional)",
   "sp.pinLabelRecommended": "First frame (Recommended)",
   "sp.pinHintOptional": "Upload an image to lock the first frame and prevent character replacement failure in the final video.",
-  "sp.pinHintRecommended": "Upload an image to lock the first frame and strengthen reference character consistency."
+  "sp.pinHintRecommended": "Upload an image to lock the first frame and strengthen reference character consistency.",
+  "*锚定帧数 / 锚点位置": "Anchor frames / anchor position",
+  "at 位置（可负）": "at position (can be negative)",
+  "tail 取素材末尾": "tail: take from clip end",
+  "head 取素材开头": "head: take from clip start",
+  "*锚定帧数（:<frames>）：从锚点素材沿用多少帧并直接冻结到输出视频里；留空按引擎默认对齐（纯视频 5+17k，带原声 39+51k）。输出总帧数 − 锚定帧数 = 新生成帧数，无需另外设置重叠帧；衔接处僵硬可用下面的冻结前缀加噪增强缓解。": "Anchor frames (:<frames>): how many frames from the anchor clip to freeze into the output video. Leave blank for the engine's default alignment (5+17k for video only, 39+51k with audio). Total output frames minus anchor frames equals newly generated frames; no separate overlap setting is needed. If the seam looks stiff, use the prefix noise augmentation below.",
+  "*锚点位置（:at=<idx>）：锚点帧锁在输出视频的第几帧。0（默认）=锁在输出开头，后面生成新帧，即接着已有视频末尾往后续写；负数如 -39=从输出末尾倒数，锚点放在结尾、前面生成新帧（向前续写或桥接两段视频）。": "Anchor position (:at=<idx>): which frame of the OUTPUT video the anchor frames are locked to. 0 (default) locks them at the start so new frames are generated after the existing clip; a negative value such as -39 counts back from the end, placing the anchor at the end and generating new frames before it (prepend or bridge two clips).",
+  "*head=取锚点素材开头若干帧；tail=取锚点素材末尾若干帧。留空自动：视频文件默认 head；.safetensors 潜变量在 at≥0 时默认 tail、at<0 时默认 head。续写方向由上面的 at 正负决定，不由这里决定。": "head takes frames from the start of the anchor clip; tail takes frames from its end. Leave blank for automatic: video files default to head; .safetensors latents default to tail when at >= 0 and head when at < 0. The extension direction is controlled by the sign of at above, not by this option."
 }
