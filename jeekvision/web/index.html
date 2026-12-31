@@ -2769,6 +2769,15 @@ input.jv-nb-num-inp:read-only { color:var(--ink-3); cursor:default; }
 .jv-nb-stage-acts .jv-nb-act-btn svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 #jvNbMediaGrid .jv-ex-asset-tag { pointer-events:auto; z-index:5; cursor:pointer; border:none; font-family:inherit; }
 #jvNbMediaGrid .jv-ex-asset-tag:hover { background:rgba(124,58,237,.92); }
+/* 新手「参考生视频」与其他玩法「视频续写」素材库占位格（两面板样式统一）：图像与视频图标自带外框，直接把 SVG 放大到格子宽 1/2，不再额外套 CSS 边框；音频图标本身无外框，先补一个同风格外框再放大。注意 jvExMediaGrid 为其他玩法各页共用面板（人物替换/动作迁移/数字人/视频续写等），按用户要求统一改法。 */
+#jvNbMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico,
+#jvExMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico { border:none; border-radius:0; }
+#jvNbMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico svg,
+#jvExMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico svg { width:100%; height:100%; }
+#jvNbMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico,
+#jvExMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico { border:1.5px solid currentColor; border-radius:8px; }
+#jvNbMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico svg,
+#jvExMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico svg { width:58%; height:58%; }
 .jv-nb-promptbox { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:var(--surface); box-shadow:var(--sh-sm); }
 .jv-nb-prompt-wrap { display:flex; gap:12px; align-items:stretch; }
 .jv-nb-media-col { flex:0 0 104px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; position:relative; }
@@ -2833,8 +2842,8 @@ input.jv-nb-num-inp:read-only { color:var(--ink-3); cursor:default; }
   .jv-nb-hist-item .st-kind-ico svg { width:11px; height:11px; }
   .jv-nb-hist-item .e { font-size:9px; color:var(--ink-3); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; display:flex; align-items:center; gap:2px; }
   .jv-nb-hist-item .e .dur { flex:0 0 auto; font-weight:700; color:var(--ink-2); }
-  .jv-nb-hist-item .e .hg { flex:0 0 9px; width:9px; height:9px; display:inline-flex; }
-  .jv-nb-hist-item .e .hg svg { width:9px; height:9px; display:block; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .jv-nb-hist-item .e .hg { flex:0 0 10px; width:10px; height:10px; display:inline-flex; margin-left:5px; margin-right:1px; }
+  .jv-nb-hist-item .e .hg svg { width:10px; height:10px; display:block; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
   .jv-nb-hist-item .e .tm { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .jv-nb-hist-foot { flex:0 0 auto; padding:6px; border-top:1px solid var(--line); }
 .jv-nb-hist-assets { box-sizing:border-box; width:100%; height:32px; display:flex; align-items:center; justify-content:center; gap:5px; border:1px solid var(--blue-l); border-radius:7px; background:var(--blue-s); color:var(--purple); font-size:11px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap; }
@@ -30076,15 +30085,16 @@ function jvNbRenderHistory() {
   const box = jvNbEl('jvNbHistList');
   if (!box) return;
   const items = galleryItems || [];
-  const hgSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v3.5c0 1.9 4 3.4 4 5.5s-4 3.6-4 5.5V21M16 3v3.5c0 1.9-4 3.4-4 5.5s4 3.6 4 5.5V21"/></svg>';
+  // 怀表图标（替代原沙漏，笔画更大更易辨认）：顶部提环 + 表冠 + 圆形表盘 + 时分针。
+  const hgSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5V4M9.5 4h5"/><circle cx="12" cy="14" r="7.3"/><path d="M12 14V10M12 14l2.8 1.7"/></svg>';
   box.innerHTML = items.length ? items.map(it => {
     const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(String(it.name || it.url || '').split('?')[0]) || it.kind === 'image';
     const th = it.url
       ? `<img src="${esc(stThumbUrl({ url: it.url, media_type: isImg ? 'image' : 'video', name: it.name }))}" alt="" loading="lazy" />`
       : '<span style="font-size:16px;">🎬</span>';
-    // 视频时长（秒→如 5S / 11.5S）：短视频元数据用 seconds，换人类视频用 duration。
+    // 视频时长（秒→如 5s / 11.5s，小写 s）：短视频元数据用 seconds，换人类视频用 duration。
     const dur = Number(it.meta?.seconds ?? it.meta?.duration ?? 0);
-    const durTxt = dur > 0 ? (Math.round(dur * 10) / 10).toFixed(1).replace(/\.0$/, '') + 'S' : '';
+    const durTxt = dur > 0 ? (Math.round(dur * 10) / 10).toFixed(1).replace(/\.0$/, '') + 's' : '';
     // 生成耗时：分钟:秒（分钟可超过 60，不折成小时）。
     const elapsedRaw = Number(it.meta?.elapsed_sec ?? it.elapsed_sec ?? 0);
     let elTxt = '';
