@@ -4286,9 +4286,10 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           <span class="jv-ex-seg" id="jvExSegModeSeg">
             <button type="button" class="jv-ex-seg-btn active" data-val="auto" onclick="jvExSetSegMode('auto')" data-i18n-key="ex.segAuto">自动分段</button>
             <button type="button" class="jv-ex-seg-btn" data-val="manual" onclick="jvExSetSegMode('manual')" data-i18n-key="ex.segManual">手动分段</button>
+            <button type="button" class="jv-ex-seg-btn" data-val="off" onclick="jvExSetSegMode('off')" data-i18n-key="ex.segOff" data-tip="整段直出：不分段，整段一次生成完成；仅适合短时长或显存充足的情况。">整段直出</button>
           </span>
           <span class="jv-sw-tool-wrap" id="jvExSegCountWrap">
-            <button type="button" class="jv-sw-tool jv-ex-tool-btn jv-ex-seg-count is-readonly" id="jvExSegCountBtn" onclick="jvExOnSegCountClick()" data-i18n-skip data-tip="*分段数量：自动分段时按续写时长与显存自动判断（不分段显示整段直出，分段显示分几段）；手动分段时点击可打开分段参数面板，面板改动后这里实时显示分了几段。">整段直出</button>
+            <button type="button" class="jv-sw-tool jv-ex-tool-btn jv-ex-seg-count is-readonly" id="jvExSegCountBtn" onclick="jvExOnSegCountClick()" data-i18n-skip data-tip="*分段数量：自动分段时按续写时长与显存自动判断（不分段显示整段直出，分段显示分几段）；手动分段时点击可打开分段参数面板，面板改动后这里实时显示分了几段；整段直出模式固定不分段。">整段直出</button>
             <div class="jv-sw-pop" id="jvExPopManualSeg">
               <h4 data-i18n-key="ex.segDetailTitle">手动分段参数</h4>
               <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segFramesLbl">每段帧数</span><b id="jvExSegFramesVal">175</b></label><input type="range" id="jvExSegFrames" min="30" max="400" step="1" value="175" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segFramesHint">每个生成窗口的长度（帧），越短越省显存</small></div>
@@ -27634,7 +27635,7 @@ function jvExTotalFrames() {
   return Math.max(22, jvEx.durFrames + (jvEx.overlapIncluded ? 0 : jvEx.overlap));
 }
 function jvExSetSegMode(mode) {
-  jvEx.segMode = mode === 'manual' ? 'manual' : 'auto';
+  jvEx.segMode = ['auto', 'manual', 'off'].includes(mode) ? mode : 'auto';
   document.querySelectorAll('#jvExSegModeSeg .jv-ex-seg-btn').forEach(b => b.classList.toggle('active', b.dataset.val === jvEx.segMode));
   if (jvEx.segMode !== 'manual') jvExEl('jvExPopManualSeg')?.classList.add('jv-sw-hidden');
   jvExRefreshSegCount();
@@ -27687,6 +27688,13 @@ function jvExRefreshSegCount() {
     clearTimeout(__jvExSegCountTimer);
     __jvExSegCountSeq++;
     jvExApplySegCount(jvExManualSegCount(), true);
+    return;
+  }
+  if (jvEx.segMode === 'off') {
+    // 整段直出：固定不分段，只读展示，无需请求后端预测。
+    clearTimeout(__jvExSegCountTimer);
+    __jvExSegCountSeq++;
+    jvExApplySegCount(1, false);
     return;
   }
   jvExApplySegCount(jvEx.autoSegCount || 1, false);
@@ -28365,7 +28373,7 @@ function jvExBuildPayload() {
     shift: (jvExEl('jvExShift')?.value || '').trim(),
     seed: Number(jvExEl('jvExSeed')?.value ?? -1),
     prefix_noise_aug: Number.isFinite(pn) && pn > 0 ? pn : null,
-    window_mode: jvEx.segMode === 'manual' ? 'manual' : 'auto',
+    window_mode: jvEx.segMode === 'manual' ? 'manual' : (jvEx.segMode === 'off' ? 'off' : 'auto'),
     window_frames: jvEx.segMode === 'manual' ? jvEx.segFrames : 0,
     window_overlap: jvEx.segMode === 'manual' ? jvEx.segOverlap : 0,
     preload_codecs: jvExEl('jvExPreloadCodecs')?.value || '',
@@ -28413,8 +28421,8 @@ async function jvExStart() {
       }));
     } catch {}
     if (typeof startTaskWatch === 'function') startTaskWatch();
-    jvExAppendLog(jvExEV(`[提交] ${jvEx.dir === 'after' ? '后向续写' : '前向续写'} · 过渡帧 ${jvEx.overlap} 帧（${jvEx.overlapIncluded ? '包含在内' : '不包含'}）· 续写 ${jvEx.durFrames} 帧 · 视频总帧数 ${jvExTotalFrames()} 帧 · ${jvEx.segMode === 'manual' ? '手动分段' : '自动分段'}`,
-      `[Submit] ${jvEx.dir === 'after' ? 'Continue after' : 'Continue before'} · bridge ${jvEx.overlap}f (${jvEx.overlapIncluded ? 'included' : 'excluded'}) · continuation ${jvEx.durFrames}f · total ${jvExTotalFrames()}f · ${jvEx.segMode === 'manual' ? 'Manual' : 'Auto'} segmentation`));
+    jvExAppendLog(jvExEV(`[提交] ${jvEx.dir === 'after' ? '后向续写' : '前向续写'} · 过渡帧 ${jvEx.overlap} 帧（${jvEx.overlapIncluded ? '包含在内' : '不包含'}）· 续写 ${jvEx.durFrames} 帧 · 视频总帧数 ${jvExTotalFrames()} 帧 · ${jvEx.segMode === 'manual' ? '手动分段' : (jvEx.segMode === 'off' ? '整段直出' : '自动分段')}`,
+      `[Submit] ${jvEx.dir === 'after' ? 'Continue after' : 'Continue before'} · bridge ${jvEx.overlap}f (${jvEx.overlapIncluded ? 'included' : 'excluded'}) · continuation ${jvEx.durFrames}f · total ${jvExTotalFrames()}f · ${jvEx.segMode === 'manual' ? 'Manual' : (jvEx.segMode === 'off' ? 'Single pass' : 'Auto')} segmentation`));
     if (typeof loadGallery === 'function') loadGallery();
   } catch (err) {
     jvEx.running = false; jvEx.submitting = false; jvEx.runSeq = 0;

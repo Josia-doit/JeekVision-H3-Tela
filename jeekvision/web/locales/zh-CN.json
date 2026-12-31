@@ -3106,6 +3106,7 @@
   "ex.frame": "帧",
   "ex.segAuto": "自动分段",
   "ex.segManual": "手动分段",
+  "ex.segOff": "整段直出",
   "ex.segDetailBtn": "⚙ 分段参数",
   "ex.segDetailTitle": "手动分段参数",
   "ex.segFramesLbl": "每段帧数",
