@@ -2772,13 +2772,18 @@ html[data-theme="dark"] .jv-nb-cta.running { background:var(--red-s); color:var(
 /* ==== 新手模式 · 模型配置卡 + 独立预览/提示词卡 + 窄历史栏 ==== */
 .jv-nb-card-sec { border:1px solid var(--line); border-radius:11px; padding:10px 12px; background:var(--surface); box-shadow:var(--sh-sm); display:flex; flex-direction:column; gap:8px; min-width:0; }
 .jv-nb-model-hd { flex-wrap:wrap; gap:6px; align-items:center; justify-content:flex-start; }
-.jv-nb-model-switches { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-left:0; justify-content:flex-start; }
+.jv-nb-model-switches { display:flex; align-items:center; gap:5px; flex-wrap:nowrap; margin-left:0; justify-content:flex-start; min-width:0; }
 .jv-nb-pill-switch { display:inline-flex; align-items:center; padding:2px; border-radius:999px; background:var(--soft); border:1px solid var(--line); flex:0 0 auto; }
 .jv-nb-pill-switch button { height:23px; padding:0 9px; border:none; border-radius:999px; background:transparent; color:var(--ink-3); font-size:10.5px; font-weight:600; cursor:pointer; font-family:inherit; white-space:nowrap; }
 .jv-nb-pill-switch button:hover { color:var(--ink); }
 .jv-nb-pill-switch button.active { background:var(--purple); color:#fff; box-shadow:0 1px 4px rgba(124,58,237,.22); }
-.jv-nb-pill-get { height:27px; padding:0 12px; border-radius:999px; border:1px solid var(--purple); background:var(--purple); color:#fff; font-size:11px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap; flex:0 0 auto; box-shadow:0 2px 8px rgba(124,58,237,.28); }
-.jv-nb-pill-get:hover { filter:brightness(1.12); }
+.jv-nb-model-switches .jv-nb-pill-switch button { padding:0 7px; font-size:10px; }
+.jv-nb-pill-get { height:25px; padding:0 9px; margin-left:auto; border-radius:999px; border:1px solid #F97316; background:#F97316; color:#fff; font-size:10.5px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap; flex:0 0 auto; animation:jvNbGetPulse 1.5s ease-in-out infinite; }
+.jv-nb-pill-get:hover { filter:brightness(1.1); }
+@keyframes jvNbGetPulse {
+  0%, 100% { box-shadow:0 0 0 0 rgba(249,115,22,.45); }
+  50% { box-shadow:0 0 0 4px rgba(239,68,68,.22), 0 0 12px 1px rgba(249,115,22,.65); }
+}
 .jv-nb-model-caps { display:flex; flex-direction:column; gap:5px; }
 .jv-nb-model-cap { position:relative; display:flex; align-items:center; gap:6px; min-width:0; height:32px; padding:0 6px 0 4px; border-radius:999px; border:1px solid var(--line); background:var(--soft); }
 .jv-nb-model-cap .k { flex:0 0 40px; width:40px; text-align:left; padding-left:4px; font-size:10.5px; font-weight:700; color:var(--ink-2); }
@@ -29259,6 +29264,19 @@ function jvNbBuildPayload() {
   const size = jvNbResolvedSize(aspect, mp);
   const prompt = String(jvNb.prompt || '').trim();
   const custom = jvNb.customMode;
+  // 手动设置采样规则：不使用 LoRA → 固定完整 25 步；设置了 LoRA → 按 LoRA 自动识别的步数执行。
+  const loraSel = custom ? (jvNb.custom.lora || 'auto') : 'auto';
+  const loraOff = custom && ['none', ''].includes(loraSel);
+  const autoLoraSteps = (() => {
+    const s = String(loraSel || '').toLowerCase();
+    const mm = s.match(/(?:^|[^\d])([468])\s*step/);
+    if (mm) return Number(mm[1]);
+    if (/lcm6|pika/.test(s)) return 6;
+    if (/lightx2v|8step/.test(s)) return 8;
+    return 6;
+  })();
+  const manualSteps = jvNb.stepsMode === 'auto' ? 0 : (Number(jvNb.stepsManual) || 0);
+  const resolvedSteps = loraOff ? 25 : (manualSteps || autoLoraSteps);
   const body = {
     prompt,
     prompt_neg: String(jvNb.negPrompt || '').trim(),
@@ -29279,7 +29297,7 @@ function jvNbBuildPayload() {
     vae_dec_quant: 'auto',
     cuda_graph: 'auto',
     sampler: 'auto',
-    steps: jvNb.stepsMode === 'auto' ? 0 : (Number(jvNb.stepsManual) || 0),
+    steps: resolvedSteps,
     cfg: jvNb.cfgMode === 'auto' ? 1.0 : (Number(jvNb.cfgManual) || 1.0),
     seed: Number.isFinite(Number(jvNb.seed)) ? Number(jvNb.seed) : -1,
     aspect,
@@ -30274,23 +30292,12 @@ function jvNbResolveModelCaps(eff) {
           { cls: 'prec', text: loraSteps ? jvNbEV(`${loraSteps} 步加速`, `${loraSteps}-Step`) : jvNbLoraLabel(lora).replace(/\s+/g, ' ').slice(0, 14).toUpperCase() },
           { cls: 'role', text: jvNbRoleOf(lora) },
           { cls: 'extra', text: jvNbEV('低显存加速', 'Low VRAM') }
-        ] },
-    { key: 'vvae', label: jvNbEV('视频 VAE', 'Video VAE'), name: jvNbBaseName(vVae.name), installed: vVae.installed,
-      tags: [
-        { cls: 'prec', text: 'INT8' },
-        { cls: 'role', text: 'VAE' },
-        { cls: 'extra', text: jvNbEV('画面解码', 'Decode') }
-      ] },
-    { key: 'avae', label: jvNbEV('音频 VAE', 'Audio VAE'), name: jvNbBaseName(aVae.name), installed: aVae.installed,
-      tags: [
-        { cls: 'prec', text: 'FP32' },
-        { cls: 'role', text: 'VAE' },
-        { cls: 'extra', text: jvNbEV('声音生成', 'Audio') }
-      ] }
+        ] }
   ];
-  const capFixedIds = { vvae: 'video_vae_int8', avae: 'audio_vae_fp32' };
+  // VAE 不在计划卡展示（下载即可用，无需配置），但生成防呆仍要求两件齐全。
+  jvNb.vaeCaps = { video: vVae, audio: aVae };
   caps.forEach(c => {
-    c.catId = capFixedIds[c.key] || jvNbCatalogIdFor(c.name);
+    c.catId = jvNbCatalogIdFor(c.name);
     c.tags.push({ cls: c.installed ? 'ready' : 'missing', text: c.installed ? jvNbEV('就绪', 'Ready') : jvNbEV('缺失', 'Missing') });
   });
   return caps;
@@ -30340,6 +30347,10 @@ function jvNbRenderPlanCard(errText = '') {
   const eff = jvNb.plan?.effective || {};
   const caps = jvNbResolveModelCaps(eff);
   jvNb.missingModels = caps.filter(c => !c.installed);
+  // VAE 不展示但仍是必装件：缺失时进「获取模型」的勾选清单（catId 固定）。
+  const vaeCaps = jvNb.vaeCaps || {};
+  if (vaeCaps.video && !vaeCaps.video.installed) jvNb.missingModels.push({ key: 'vvae', label: jvNbEV('视频 VAE', 'Video VAE'), catId: 'video_vae_int8' });
+  if (vaeCaps.audio && !vaeCaps.audio.installed) jvNb.missingModels.push({ key: 'avae', label: jvNbEV('音频 VAE', 'Audio VAE'), catId: 'audio_vae_fp32' });
   const getBtn = jvNbEl('jvNbGetModelBtn');
   if (getBtn) getBtn.classList.toggle('jv-nb-hide', !jvNb.missingModels.length);
   const rows = caps.map(c => `<div class="jv-nb-model-cap" data-tip="${esc(c.name)}"><span class="k">${esc(c.label)}</span><span class="v jv-nb-cap-tags">${c.tags.map(t => `<span class="jv-nb-cap-tag ${t.cls}">${esc(t.text)}</span>`).join('')}</span></div>`).join('');
@@ -30527,6 +30538,28 @@ async function jvNbStart() {
   }
   if (jvNb.mode === 'ref2v' && !jvNb.assets.length) {
     toast(jvNbEV('参考生视频请先在素材库上传至少 1 个参考素材', 'Add at least one reference media item in the asset library'));
+    return;
+  }
+  // 生成防呆：新手模式 5 件必装（主模型 / CLIP / LoRA / 视频 VAE / 音频 VAE），
+  // 缺任一件都拦截并引导去模型管理下载；手动设置选「不使用 LoRA」时 LoRA 可缺（走完整 25 步）。
+  const capsNow = jvNbResolveModelCaps(jvNb.plan?.effective || {});
+  const loraOff = jvNb.customMode && ['none', ''].includes(String(jvNb.custom?.lora || ''));
+  const needMiss = capsNow.filter(c => !(c.key === 'lora' && loraOff) && !c.installed)
+    .map(c => ({ label: c.label, catId: c.catId }));
+  const vCaps = jvNb.vaeCaps || {};
+  if (vCaps.video && !vCaps.video.installed) needMiss.push({ label: jvNbEV('视频 VAE', 'Video VAE'), catId: 'video_vae_int8' });
+  if (vCaps.audio && !vCaps.audio.installed) needMiss.push({ label: jvNbEV('音频 VAE', 'Audio VAE'), catId: 'audio_vae_fp32' });
+  if (needMiss.length) {
+    jvNb.missingModels = needMiss;
+    const ok = await jvShowDialog({
+      title: jvNbEV('缺少模型，无法开始生成', 'Missing required models'),
+      desc: jvNbEV('以下必需模型尚未安装：', 'The following required models are not installed:') + '\n'
+        + needMiss.map(m => '· ' + m.label).join('\n') + '\n'
+        + jvNbEV('请先在模型管理中下载勾选的模型，再回来开始生成。', 'Download the checked models in Model Manager first, then start generating.'),
+      okText: jvNbEV('去下载模型', 'Download models'),
+      cancelText: jvNbEV('取消', 'Cancel')
+    });
+    if (ok) jvNbGetMissingModels();
     return;
   }
   jvNbToggleMedia(false);
