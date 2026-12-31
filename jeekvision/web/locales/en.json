@@ -5524,6 +5524,7 @@
   "ex.clearOut": "✕",
   "ex.statusReady": "Ready · upload the source video to continue",
   "ex.logBtn": "📄 Run log",
+  "ex.logBtnText": "Run Log",
   "ex.aiPrompt": "✦ AI Prompt Enhance",
   "ex.sixTpl": "6-Part Tpl",
   "ex.simpleTpl": "Simple Tpl",

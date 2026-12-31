@@ -2527,6 +2527,27 @@ html[data-theme="dark"] .jv-ex-media-float {
 #jvExAtPop .jv-sw-at-item .at-type { margin-left:auto; font-size:10.5px; color:var(--ink-3); font-weight:600; }
 #jvExAtPop .at-head { padding:4px 8px 6px; font-size:10.5px; color:var(--ink-3); border-bottom:1px solid var(--line); margin-bottom:4px; }
 #jvExAtPop .at-empty { padding:10px 8px; font-size:11px; color:var(--ink-3); text-align:center; }
+/* 视频续写页预览窗：参考新手模式深色舞台 + spinner 动态提示 + 成品关闭按钮 */
+#jvExOutBox.jv-sw-player { position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 40%,#1D263B 0%,#0B0F19 78%); border-color:rgba(15,23,42,.35); }
+#jvExOutBox .jv-sw-player-empty { color:#CBD5E1; }
+#jvExOutBox .jv-sw-player-empty svg { stroke:#64748B; }
+#jvExOutBox .jv-ex-pv-stage { background:transparent; }
+#jvExOutBox .jv-ex-pv-hint { inset:0; color:#CBD5E1; font-size:13px; letter-spacing:0; gap:12px; }
+#jvExOutBox .jv-ex-pv-hint::before { width:28px; height:28px; border:3px solid rgba(167,139,250,.25); border-top-color:#A78BFA; }
+#jvExOutBox .jv-ex-out-video { background:#05070D; }
+.jv-ex-pv-close { position:absolute; top:10px; right:10px; z-index:7; display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 11px; border-radius:999px; border:1px solid rgba(148,163,184,.4); background:rgba(11,15,25,.72); color:#E2E8F0; font-family:inherit; font-size:11.5px; font-weight:600; cursor:pointer; backdrop-filter:blur(6px); }
+.jv-ex-pv-close svg { width:12px; height:12px; display:block; }
+.jv-ex-pv-close:hover { background:rgba(124,58,237,.4); border-color:rgba(167,139,250,.6); }
+/* 新手模式进度条内容下沉到视频续写页预览窗下方的浅色状态条 */
+.jv-sp-help-row > .jv-ex-prog-bar { flex:1 1 auto; min-width:0; box-sizing:border-box; min-height:42px; padding:7px 14px; border:1px solid var(--line); border-radius:10px; background:var(--surface); display:flex; flex-direction:column; gap:5px; justify-content:center; }
+.jv-ex-prog-top { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px; font-weight:600; color:var(--ink); }
+.jv-ex-prog-top .txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.jv-ex-prog-top .pct { flex:0 0 auto; font-variant-numeric:tabular-nums; color:var(--purple); font-weight:700; }
+.jv-ex-prog-track { height:5px; border-radius:999px; background:var(--blue-l); overflow:hidden; }
+.jv-ex-prog-fill { height:100%; width:0%; background:linear-gradient(90deg,#8B5CF6,#38BDF8); border-radius:999px; transition:width .35s ease; }
+.jv-ex-prog-bot { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:10.5px; color:var(--ink-3); }
+.jv-ex-prog-log { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:monospace; }
+.jv-ex-prog-time { flex:0 0 auto; font-variant-numeric:tabular-nums; }
 /* 其他玩法页统一沿用全局默认 UI 主色，不再为单页叠加背景色 */
 #stPageSwap[data-pane] { background: var(--bg); }
 #stPageSwap .st-sp-pane { padding-bottom: 0; }
@@ -4211,10 +4232,10 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           </span>
           <span class="jv-ex-dur" data-tip="续写时长：秒与帧互相联动，按 MiniMax-H3 5+17k 相位网格自动对齐。">
             <span data-i18n-key="ex.durLabel">续写时长</span>
-            <input type="number" id="jvExSeconds" min="1" max="120" step="1" value="15" oninput="jvExOnSeconds()" aria-label="续写秒数" />
+            <input type="number" id="jvExSeconds" min="1" max="120" step="1" value="5" oninput="jvExOnSeconds()" aria-label="续写秒数" />
             <span data-i18n-key="ex.sec">秒</span>
             <span class="jv-ex-dur-eq">⇄</span>
-            <input type="number" id="jvExDurFrames" min="22" max="2885" step="1" value="362" oninput="jvExOnDurFrames()" aria-label="续写帧数" />
+            <input type="number" id="jvExDurFrames" min="22" max="2885" step="1" value="124" oninput="jvExOnDurFrames()" aria-label="续写帧数" />
             <span data-i18n-key="ex.frame">帧</span>
           </span>
           <span class="jv-ex-seg" id="jvExSegModeSeg">
@@ -4351,11 +4372,12 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               <span data-i18n-key="ex.outLabel">续写视频</span>
               <small data-i18n-key="ex.outHint">生成时显示预览，完成后播放成品</small>
             </div>
-            <div class="jv-sw-pv-wrap jv-sw-hidden" id="jvExPvWrap">
-              <div class="jv-sw-pv-hint" id="jvExPvHint">正在启动线性预览…</div>
-              <div id="jvExPvPicBox" class="jv-sw-pv-box jv-sw-hidden"><div id="jvExPvCanvas" class="jv-sw-pv-canvas"><div id="jvExPvFrame" class="jv-sw-pv-frame"><canvas id="jvExPvBitmap"></canvas></div></div></div>
+            <div class="jv-sw-pv-wrap jv-ex-pv-stage jv-sw-hidden" id="jvExPvWrap">
+              <div class="jv-sw-pv-hint jv-ex-pv-hint" id="jvExPvHint"><span id="jvExPvHintText" data-i18n-skip></span></div>
+              <div id="jvExPvPicBox" class="jv-sw-pv-box hidden"><div id="jvExPvCanvas" class="jv-sw-pv-canvas"><div id="jvExPvFrame" class="jv-sw-pv-frame"><canvas id="jvExPvBitmap"></canvas></div></div></div>
             </div>
-            <video id="jvExOutVideo" class="jv-sw-video jv-sw-hidden" muted playsinline controls preload="metadata"></video>
+            <video id="jvExOutVideo" class="jv-sw-video jv-ex-out-video jv-sw-hidden" muted playsinline controls preload="metadata"></video>
+            <button type="button" class="jv-ex-pv-close jv-sw-hidden" id="jvExCloseOutBtn" onclick="jvExClearOutput()" data-tip="关闭成品视频，恢复预览空态" aria-label="关闭成品视频"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-i18n-key="nb.closePreview">关闭</span></button>
             <span class="jv-sw-res-badge jv-sw-hidden" id="jvExOutRes"></span>
             <div class="jv-sw-player-acts jv-sw-hidden" id="jvExOutActs">
               <button type="button" onclick="jvExClearOutput()" data-i18n-key="ex.clearOut">✕</button>
@@ -4363,22 +4385,21 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           </div>
         </div>
 
-        <!-- 4. 使用帮助（独立容器） + 状态条 + 进度 + 运行日志 -->
+        <!-- 4. 使用帮助（独立容器） + 新手模式进度条（中间状态条） + 运行日志（独立容器） -->
         <div class="jv-sp-help-row">
           <button type="button" class="st-sp-help-btn" onclick="stSpOpenGuide()" data-tip="查看当前玩法使用说明"><span class="st-sp-help-ico">📖</span><span data-i18n-key="spGuide.helpBtn">使用帮助</span></button>
-          <div class="jv-sw-statusbar">
-            <div class="jv-sw-status-main">
-              <span class="jv-sw-status-dot" id="jvExStatusDot"></span>
-              <span id="jvExStatusText" data-i18n-key="ex.statusReady">就绪 · 请上传续写原片视频</span>
-              <span class="jv-sw-status-meta" id="jvExStatusMeta"></span>
+          <div class="jv-ex-prog-bar" id="jvExProgBar">
+            <div class="jv-ex-prog-top">
+              <span class="txt" id="jvExProgText" data-i18n-skip>就绪 · 请上传续写原片视频</span>
+              <span class="pct" id="jvExProgPct">0%</span>
             </div>
-            <div class="jv-sw-prog-wrap">
-              <div class="jv-sw-prog"><i id="jvExProgFill"></i></div>
-              <span class="jv-sw-prog-pct" id="jvExProgPct">0%</span>
-              <span class="jv-sw-prog-time" id="jvExProgTime" data-tip="已用时">⏱ 00:00:00</span>
+            <div class="jv-ex-prog-track"><div class="jv-ex-prog-fill" id="jvExProgFill"></div></div>
+            <div class="jv-ex-prog-bot">
+              <span class="jv-ex-prog-log" id="jvExProgLog"></span>
+              <span class="jv-ex-prog-time" id="jvExProgTime">00:00:00</span>
             </div>
-            <button type="button" class="jv-sw-log-btn" onclick="jvExToggleLog()" data-i18n-key="ex.logBtn">📄 运行日志</button>
           </div>
+          <button type="button" class="st-sp-help-btn jv-ex-log-btn" onclick="jvExToggleLog()" data-tip="查看运行日志"><span class="st-sp-help-ico">📄</span><span data-i18n-key="ex.logBtnText">运行日志</span></button>
         </div>
 
         <!-- 5. 提示词框：@ 引用媒体素材 -->
@@ -13677,22 +13698,19 @@ function startTaskWatch(resume = false) {
       // 新手模式一页工作台：同步大预览框进度与生成完成/失败回填（切页也保持状态跟踪）
       const wasJvNbTask = !!(window.jvNb?.running && (!window.jvNb.runSeq || Number(st.run_seq) === window.jvNb.runSeq));
       if (wasJvNbTask && typeof jvNbTickTask === 'function') jvNbTickTask(st);
-      // 视频续写独立页：同步本窗口进度条、状态与成品播放器
+      // 视频续写独立页：同步预览窗 spinner、进度条状态与成品播放器
       if (window.jvEx?.running && window.stSpCurPane === 'extend' && (!window.jvEx.runSeq || Number(st.run_seq) === window.jvEx.runSeq)) {
         const exPct = Number(st.progress_pct ?? st.progress ?? 0);
-        jvExSetProgress(exPct, st.progress_text || (st.running ? (I18n.language === 'en' ? 'Generating…' : '正在生成') : ''));
-        const exDot = document.getElementById('jvExStatusDot');
-        if (exDot) exDot.className = 'jv-sw-status-dot' + (st.running ? ' busy' : '');
-        const exMeta = document.getElementById('jvExStatusMeta');
-        if (exMeta) exMeta.textContent = st.elapsed_text ? ('⏱ ' + st.elapsed_text) : '';
+        const exText = (window.I18n?.taskText ? I18n.taskText(st.progress_text) : st.progress_text)
+          || (st.running ? (I18n.language === 'en' ? 'Generating…' : '正在生成') : '');
+        jvExSetProgress(exPct, exText);
         const exTime = document.getElementById('jvExProgTime');
-        if (exTime) exTime.textContent = '⏱ ' + (st.elapsed_text || '00:00:00');
+        if (exTime) exTime.textContent = st.elapsed_text || '';
         if (!st.running) {
           window.jvEx.running = false;
           window.jvEx.runSeq = 0;
           if (st.last_error) {
             jvExSetProgress(0, (I18n.language === 'en' ? 'Failed: ' : '生成失败：') + st.last_error);
-            if (exDot) exDot.className = 'jv-sw-status-dot error';
             jvExAppendLog('[Error] ' + st.last_error);
           } else if (st.last_result?.url && ['video', 'image'].includes(st.last_result.kind)) {
             jvExSetProgress(100, I18n.language === 'en' ? 'Done' : '生成完毕');
@@ -27343,12 +27361,14 @@ const JV_EX_VIDEO_SIZE_MAP = {
 const jvExEl = id => document.getElementById(id);
 const jvEx = {
   cfgMode: 'auto', tier: 'int4', effectiveTier: 'int4', rec: JV_EX_CATALOG.int4,
-  dir: 'after', overlap: 39, seconds: 15, durFrames: 362,
+  dir: 'after', overlap: 39, seconds: 5, durFrames: 124,
   segMode: 'auto', segFrames: 175, segOverlap: 39,
   aspect: 'auto', res: 'auto', custW: 736, custH: 1312,
   video: null, assets: [], outUrl: '', running: false, runSeq: 0,
   atActive: -1, mediaOpen: false, logOpen: false, hw: { vram: 0, ram: 0 }
 };
+// 任务轮询（startTaskWatch）通过 window.jvEx 读取续写页运行态，顶层 const 不会挂到 window。
+window.jvEx = jvEx;
 function jvExEV(zh, en) { return window.I18n?.language === 'en' ? en : zh; }
 function jvExSecondsToFrames(sec) {
   const s = Math.max(1, Math.min(120, Number(sec) || 1));
@@ -27356,6 +27376,13 @@ function jvExSecondsToFrames(sec) {
 }
 function jvExFramesToSeconds(fr) {
   return Math.max(1, Math.round((Number(fr) - 5) / 24));
+}
+// 后端按 aspect × mp 查表生成 --size，会忽略前端 size；自动/自定义比例必须由实际宽高反推 aspect。
+function jvExSizeToAspect(size) {
+  const m = /^(\d+)x(\d+)$/i.exec(String(size || ''));
+  if (!m) return '16:9';
+  const r = Number(m[1]) / Number(m[2]);
+  return r > 1.45 ? '16:9' : (r < 0.72 ? '9:16' : (r > 1.12 ? '4:3' : (r < 0.9 ? '3:4' : '1:1')));
 }
 function jvExOnTabChange() {
   jvExDetectHardware();
@@ -27446,7 +27473,7 @@ function jvExSyncStatus() {
       nm.textContent = (fallbackNote ? fallbackNote + ' ' : '') + '（' + found.join(' · ') + '）';
     }
   }
-  const statusTxt = jvExEl('jvExStatusText');
+  const statusTxt = jvExEl('jvExProgText');
   if (statusTxt && !jvEx.running) {
     statusTxt.textContent = jvEx.video
       ? jvExEV('就绪 · 点击「开始生成」续写视频', 'Ready · click "Start" to continue the video')
@@ -27573,8 +27600,11 @@ function jvExClearOutput() {
   if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.classList.add('jv-sw-hidden'); }
   jvExEl('jvExOutEmpty')?.classList.remove('jv-sw-hidden');
   jvExEl('jvExOutActs')?.classList.add('jv-sw-hidden');
+  jvExEl('jvExCloseOutBtn')?.classList.add('jv-sw-hidden');
   jvExEl('jvExOutRes')?.classList.add('jv-sw-hidden');
   jvExEl('jvExPvWrap')?.classList.add('jv-sw-hidden');
+  jvExEl('jvExPvPicBox')?.classList.add('hidden');
+  jvExEl('jvExPvHintText') && (jvExEl('jvExPvHintText').textContent = '');
 }
 function jvExShowOutput(url) {
   if (!url) return;
@@ -27584,6 +27614,7 @@ function jvExShowOutput(url) {
   jvExEl('jvExPvWrap')?.classList.add('jv-sw-hidden');
   if (v) { v.src = url; v.classList.remove('jv-sw-hidden'); v.load(); if (typeof stPlayVideoUnmuted === 'function') stPlayVideoUnmuted(v); else v.play().catch(() => {}); }
   jvExEl('jvExOutActs')?.classList.remove('jv-sw-hidden');
+  jvExEl('jvExCloseOutBtn')?.classList.remove('jv-sw-hidden');
 }
 function jvExSetAspect(val) {
   jvEx.aspect = val;
@@ -28066,13 +28097,20 @@ function jvExAppendLog(line) {
   const box = jvExEl('jvExLogBody'); if (!box) return;
   box.textContent += (box.textContent ? '\n' : '') + line;
   box.scrollTop = box.scrollHeight;
+  const pl = jvExEl('jvExProgLog');
+  if (pl) pl.textContent = line;
 }
 function jvExSetProgress(pct, text) {
-  const f = jvExEl('jvExProgFill'), p = jvExEl('jvExProgPct'), t = jvExEl('jvExStatusText');
+  const f = jvExEl('jvExProgFill'), p = jvExEl('jvExProgPct'), t = jvExEl('jvExProgText');
   const v = Math.max(0, Math.min(100, Number(pct) || 0));
-  if (f) f.style.width = v + '%';
+  if (f) f.style.width = v.toFixed(1) + '%';
   if (p) p.textContent = Math.round(v) + '%';
   if (t && text) t.textContent = text;
+  const hintTxt = jvExEl('jvExPvHintText');
+  if (hintTxt && text) hintTxt.textContent = text + (v > 0 ? ` · ${Math.round(v)}%` : '');
+  // HUD 位图出画面后隐藏 spinner 提示，与新手指引台行为一致
+  const box = jvExEl('jvExPvPicBox'), hint = jvExEl('jvExPvHint');
+  if (box && hint) hint.classList.toggle('jv-sw-hidden', !box.classList.contains('hidden'));
 }
 function jvExBuildPayload() {
   const manual = jvEx.cfgMode === 'manual';
@@ -28080,7 +28118,11 @@ function jvExBuildPayload() {
   const te = manual ? (jvExEl('jvExManualTe')?.value || '') : '';
   const lora = manual ? (jvExEl('jvExManualLora')?.value || 'none') : 'auto';
   const size = jvExTargetSize();
-  const mp = jvEx.aspect === 'custom' ? (Number(size.split('x')[0]) * Number(size.split('x')[1]) / 1e6).toFixed(2) : (JV_EX_RES_MP[jvEx.res] || '0.98');
+  // 后端 resolve_video_size 优先按 aspect × mp 查表，会忽略 size。
+  // 原比例必须从原片尺寸反推真实 aspect；自定义尺寸走 mp="WxH" + 空 aspect 的 custom 分支。
+  const isCustom = jvEx.aspect === 'custom';
+  const aspect = isCustom ? '' : (jvEx.aspect === 'auto' ? jvExSizeToAspect(size) : jvEx.aspect);
+  const mp = isCustom ? size : (JV_EX_RES_MP[jvEx.res] || '0.98');
   const pn = Number(jvExEl('jvExPrefixNoiseAug')?.value);
   return {
     prompt: jvExFinalPrompt(),
@@ -28095,7 +28137,7 @@ function jvExBuildPayload() {
     checkpoint: ck,
     lora: lora,
     text_encoder: te,
-    aspect: jvEx.aspect === 'auto' || jvEx.aspect === 'custom' ? '16:9' : jvEx.aspect,
+    aspect: aspect,
     mp: mp,
     size: size,
     steps: Number(jvExEl('jvExSteps')?.value) || 0,
@@ -28126,13 +28168,14 @@ async function jvExStart() {
   const payload = jvExBuildPayload();
   const btn = jvExEl('jvExGenBtn');
   if (btn) { btn.disabled = true; btn.textContent = jvExEV('⏳ 提交中...', '⏳ Submitting…'); }
-  jvExSetProgress(0, jvExEV('正在提交续写任务', 'Submitting continuation task'));
   jvExEl('jvExLogBody') && (jvExEl('jvExLogBody').textContent = '');
   jvExClearOutput();
   jvExEl('jvExOutEmpty')?.classList.add('jv-sw-hidden');
   jvExEl('jvExPvWrap')?.classList.remove('jv-sw-hidden');
-  jvExEl('jvExPvHint')?.classList.remove('jv-sw-hidden');
-  jvExEl('jvExPvPicBox')?.classList.add('jv-sw-hidden');
+  jvExEl('jvExPvPicBox')?.classList.add('hidden');
+  const pl0 = jvExEl('jvExProgLog'); if (pl0) pl0.textContent = '';
+  const pt0 = jvExEl('jvExProgTime'); if (pt0) pt0.textContent = '00:00:00';
+  jvExSetProgress(0, jvExEV('正在提交续写任务', 'Submitting continuation task'));
   try {
     await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(payload) });
     const st = await apiJson('/api/task');
@@ -28153,7 +28196,6 @@ async function jvExStart() {
   } catch (err) {
     jvEx.running = false; jvEx.runSeq = 0;
     jvExSetProgress(0, jvExEV('提交失败：', 'Submit failed: ') + (err?.message || err));
-    jvExEl('jvExStatusDot')?.classList.add('error');
     jvExAppendLog('[Error] ' + (err?.message || err));
     toast(jvExEV('提交生成失败：', 'Failed to start generation: ') + (err?.message || err));
   } finally {
@@ -28171,14 +28213,14 @@ async function jvExCancel() {
 }
 function jvExReset() {
   jvEx.cfgMode = 'auto'; jvEx.dir = 'after'; jvEx.overlap = 39;
-  jvEx.seconds = 15; jvEx.durFrames = 362; jvEx.segMode = 'auto';
+  jvEx.seconds = 5; jvEx.durFrames = 124; jvEx.segMode = 'auto';
   jvEx.segFrames = 175; jvEx.segOverlap = 39;
   jvEx.aspect = 'auto'; jvEx.res = 'auto'; jvEx.assets = [];
   const onlyRef = jvExEl('jvExOnlyRef'); if (onlyRef) onlyRef.checked = true;
   jvExSetCfgMode('auto'); jvExSetDir('after'); jvExSetOverlap(39);
   jvExSetSegMode('auto'); jvExSetAspect('auto'); jvExSetRes('auto');
   const s = jvExEl('jvExSeconds'), f = jvExEl('jvExDurFrames');
-  if (s) s.value = '15'; if (f) f.value = '362';
+  if (s) s.value = '5'; if (f) f.value = '124';
   const sf = jvExEl('jvExSegFrames'), so = jvExEl('jvExSegOverlap');
   if (sf) sf.value = '175'; if (so) so.value = '39';
   jvExOnManualSeg();
@@ -28190,6 +28232,8 @@ function jvExReset() {
   jvExSetPromptText(jvExDefaultPrompt());
   jvExClearVideo(); jvExClearOutput(); jvExRefreshPromptTags(); jvExRenderAssets();
   jvExSyncSampLabel(); jvExDetectHardware();
+  const rLog = jvExEl('jvExProgLog'); if (rLog) rLog.textContent = '';
+  const rTime = jvExEl('jvExProgTime'); if (rTime) rTime.textContent = '00:00:00';
   jvExSetProgress(0, jvExEV('就绪 · 请上传续写原片视频', 'Ready · upload the source video to continue'));
 }
 window.addEventListener('jvStatusUpdated', () => {

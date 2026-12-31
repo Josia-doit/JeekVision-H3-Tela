@@ -3132,6 +3132,7 @@
   "ex.clearOut": "✕",
   "ex.statusReady": "就绪 · 请上传续写原片视频",
   "ex.logBtn": "📄 运行日志",
+  "ex.logBtnText": "运行日志",
   "ex.aiPrompt": "✦ AI 提示词强化",
   "ex.sixTpl": "六段式模板",
   "ex.simpleTpl": "简易模板",
