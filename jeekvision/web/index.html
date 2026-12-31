@@ -2770,12 +2770,13 @@ input.jv-nb-num-inp:read-only { color:var(--ink-3); cursor:default; }
 .jv-nb-media-btn.is-disabled { color:#A7A3B5; background:var(--soft); border-color:var(--line); cursor:not-allowed; pointer-events:none; }
 .jv-nb-media-btn.is-disabled:hover { border-color:var(--line); background:var(--soft); }
 .jv-nb-media-btn svg { width:92px; height:92px; display:block; }
-/* 「添加媒体」按钮上传后的缩略预览态（仅新手模式）：首尾帧=右上→左下对角分半，参考=迷你缩略图网格 */
+/* 「添加媒体」按钮上传后的缩略预览态（仅新手模式）：首尾帧=右上5分→左下35分对角分半，参考=迷你缩略图网格 */
 .jv-nb-media-btn .jv-nb-media-prev { display:block; position:relative; width:92px; height:92px; border-radius:8px; overflow:hidden; background:var(--soft); }
 .jv-nb-media-btn .jv-nb-media-prev img { width:100%; height:100%; object-fit:cover; display:block; }
 .jv-nb-media-btn .jv-nb-mp-half { position:absolute; inset:0; }
-.jv-nb-media-btn .jv-nb-mp-first { clip-path:polygon(0 0, 100% 0, 0 100%); }
-.jv-nb-media-btn .jv-nb-mp-last { clip-path:polygon(100% 0, 100% 100%, 0 100%); }
+/* 分界线按钟面 5 分（30°）到 35 分（210°）方位：上端点 (75,6.7)、下端点 (25,93.3) */
+.jv-nb-media-btn .jv-nb-mp-first { clip-path:polygon(0 0, 75% 6.7%, 25% 93.3%, 0 100%); }
+.jv-nb-media-btn .jv-nb-mp-last { clip-path:polygon(75% 6.7%, 100% 0, 100% 100%, 25% 93.3%); }
 .jv-nb-media-btn .jv-nb-mp-ph { position:absolute; display:flex; align-items:center; justify-content:center; color:var(--ink-3); opacity:.6; }
 .jv-nb-media-btn .jv-nb-mp-first .jv-nb-mp-ph { top:8px; left:8px; }
 .jv-nb-media-btn .jv-nb-mp-last .jv-nb-mp-ph { bottom:8px; right:8px; }
@@ -2787,7 +2788,8 @@ input.jv-nb-num-inp:read-only { color:var(--ink-3); cursor:default; }
 .jv-nb-media-btn .jv-nb-mp-row.r3 { grid-template-columns:repeat(3,1fr); }
 .jv-nb-media-btn .jv-nb-mp-cell { display:block; min-width:0; min-height:0; border-radius:3px; overflow:hidden; background:var(--soft); }
 .jv-nb-media-btn .jv-nb-mp-cell svg { width:100%; height:100%; display:block; }
-.jv-nb-media-btn .jv-nb-mp-cell .st-audio-art { width:100%; height:100%; padding:6% 4%; box-sizing:border-box; opacity:.7; }
+.jv-nb-media-btn .jv-nb-mp-cell.is-audio { display:flex; align-items:center; justify-content:center; background:var(--blue-s); color:var(--purple); }
+.jv-nb-media-btn .jv-nb-mp-cell.is-audio svg { width:72%; height:64%; }
 .jv-nb-media-btn.has-preview { border-style:solid; background:var(--surface); }
 .jv-nb-media-btn.has-preview:hover { background:var(--blue-s); }
 /* 首尾帧独立面板：只有首帧与尾帧两个占位格子 */
@@ -28728,6 +28730,9 @@ window.jvNb = {
   mode: 't2v',
   prompt: '',
   assets: [],
+  // 三种玩法各自的提示词与素材仓库：prompt/assets 是「当前模式」的工作副本，
+  // 切换玩法时由 jvNbSetMode 存回/取出，实现互不污染、切回可恢复。
+  modeState: { t2v: null, fl2v: null, ref2v: null },
   onlyRef: true,
   mediaOpen: false,
   customMode: false,
@@ -28953,6 +28958,14 @@ function jvNbBuildPayload() {
 /* ---------- Mode & settings ---------- */
 function jvNbSetMode(m) {
   if (!['t2v', 'fl2v', 'ref2v'].includes(m)) return;
+  // 提示词与素材按玩法隔离：离开当前玩法先存快照，进入新玩法取出它的快照（没有则全新空态）。
+  if (m !== jvNb.mode) {
+    jvNb.modeState = jvNb.modeState || { t2v: null, fl2v: null, ref2v: null };
+    jvNb.modeState[jvNb.mode] = { prompt: jvNb.prompt || '', assets: (jvNb.assets || []).slice() };
+    const saved = jvNb.modeState[m];
+    jvNb.prompt = saved ? (saved.prompt || '') : '';
+    jvNb.assets = saved ? (saved.assets || []).slice() : [];
+  }
   jvNb.mode = m;
   document.querySelectorAll('.jv-nb-mode').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   // 切换玩法立即作废旧计划，模型配置卡与示例同步刷新
@@ -29454,8 +29467,9 @@ const JV_NB_MEDIA_SVG = {
   ref2v: '<svg viewBox="0 0 92 92" aria-hidden="true"><g transform="translate(6.5,1)"><rect x="17" y="8" width="52" height="70" rx="5" transform="rotate(7 43 43)" fill="var(--surface)" stroke="currentColor" stroke-width="1.8" opacity=".5"/><rect x="11" y="10" width="52" height="70" rx="5" transform="rotate(-5 37 45)" fill="var(--surface)" stroke="currentColor" stroke-width="1.8" opacity=".72"/><rect x="14" y="12" width="54" height="70" rx="5" fill="var(--surface)" stroke="currentColor" stroke-width="2"/><rect x="20" y="19" width="24" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="27" cy="26" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M22 40l7-8 5 5 4-4 5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><rect x="20" y="46" width="22" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M28 51l9 5-9 5v-10Z" fill="currentColor"/><rect x="45" y="39" width="19" height="19" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M52 50v-7l8-2v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="51" r="2.2" fill="currentColor"/><circle cx="58" cy="49" r="2.2" fill="currentColor"/><text x="41" y="77" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">Media</text></g></svg>'
 };
 /* 「添加媒体」按钮上传后的缩略预览（仅新手模式）：
-   首尾帧 = 方框内右上→左下对角线分半，左上首帧 / 右下尾帧（只传其一则只显示一半）；
-   参考 = 图像 4×3 迷你格 + 视频 1×3 + 音频 1×3。 */
+   首尾帧 = 方框内钟面 5 分（右上）→ 35 分（左下）对角分半，左上首帧 / 右下尾帧（只传其一则只显示一半）；
+   参考 = 图像 4×3 迷你格 + 视频 1×3 + 音频 1×3（音频无缩略图，用波形图标代替）。 */
+const JV_NB_WAVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3 12h.8M6 9v6M9 5.5v13M12 9.5v5M15 3.5v17M18 8v8M20.8 11.5v1"/></svg>';
 function jvNbMediaPreviewHtml() {
   const mode = jvNb.mode;
   if (mode === 'fl2v') {
@@ -29463,14 +29477,14 @@ function jvNbMediaPreviewHtml() {
     if (!imgs.length) return '';
     const ph = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>';
     const half = a => a ? `<img src="${esc(a.url)}" alt="" />` : `<span class="jv-nb-mp-ph">${ph}</span>`;
-    return `<span class="jv-nb-media-prev jv-nb-mp-fl"><span class="jv-nb-mp-half jv-nb-mp-first">${half(imgs[0])}</span><span class="jv-nb-mp-half jv-nb-mp-last">${half(imgs[1])}</span><svg class="jv-nb-mp-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="100" y1="0" x2="0" y2="100" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></span>`;
+    return `<span class="jv-nb-media-prev jv-nb-mp-fl"><span class="jv-nb-mp-half jv-nb-mp-first">${half(imgs[0])}</span><span class="jv-nb-mp-half jv-nb-mp-last">${half(imgs[1])}</span><svg class="jv-nb-mp-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="75" y1="6.7" x2="25" y2="93.3" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></span>`;
   }
   if (mode === 'ref2v') {
     const groups = { image: [], video: [], audio: [] };
     jvNb.assets.forEach(a => groups[jvNbKind(a)].push(a));
     if (!groups.image.length && !groups.video.length && !groups.audio.length) return '';
     const cell = (a, k) => k === 'audio'
-      ? `<span class="jv-nb-mp-cell"><span class="st-audio-art">${typeof ST_AUDIO_WAVE !== 'undefined' ? ST_AUDIO_WAVE : ''}</span></span>`
+      ? `<span class="jv-nb-mp-cell is-audio">${JV_NB_WAVE_SVG}</span>`
       : `<span class="jv-nb-mp-cell"><img src="${esc(k === 'video' ? stThumbUrl({ url: a.url, media_type: 'video', name: a.name }) : a.url)}" alt="" /></span>`;
     let html = '<span class="jv-nb-media-prev jv-nb-mp-ref">';
     if (groups.image.length) html += `<span class="jv-nb-mp-row r4">${groups.image.slice(0, 12).map(a => cell(a, 'image')).join('')}</span>`;
