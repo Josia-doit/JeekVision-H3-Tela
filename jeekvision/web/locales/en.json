@@ -5692,5 +5692,19 @@
   "点击上传视频素材": "Click to upload videos",
   "点击上传音频素材": "Click to upload audio",
   "此处仅支持上传对应类型素材": "Only matching media type is allowed here",
-  "描述续写的新画面… 输入 @ 或 TRY 引用已添加的图像 / 视频 / 音频素材（留空也可直接生成）": "Describe the new continuation scenes… type @ or TRY to reference added image / video / audio media (can also generate without any)"
+  "描述续写的新画面… 输入 @ 或 TRY 引用已添加的图像 / 视频 / 音频素材（留空也可直接生成）": "Describe the new continuation scenes… type @ or TRY to reference added image / video / audio media (can also generate without any)",
+  "stVae.btn": "VAE Models",
+  "stVae.title": "VAE Models",
+  "stVae.videoLabel": "Video VAE",
+  "stVae.audioLabel": "Audio VAE",
+  "stVae.auto": "Auto (default)",
+  "stVae.videoHint": "Default \"Auto\" uses the installed video VAE; you can also pick another installed video VAE model.",
+  "stVae.audioHint": "Default \"Auto\" uses the installed audio VAE; a missing audio VAE makes generation fail.",
+  "stVae.openMgr": "Open Model Manager",
+  "stVae.done": "Done",
+  "stVae.warnTitle": "VAE models incomplete",
+  "stVae.warnVideo": "Video VAE missing",
+  "stVae.warnAudio": "Audio VAE missing",
+  "stVae.warnSuffix": "Download and install the missing VAE in Model Manager first; generation stays blocked until it is installed.",
+  "选择视频 VAE 与音频 VAE（默认自动使用已安装的模型）": "Choose the video VAE and audio VAE (Auto uses installed models by default)"
 }

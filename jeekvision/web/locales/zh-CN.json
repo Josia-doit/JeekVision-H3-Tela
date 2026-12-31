@@ -3267,5 +3267,18 @@
   "spGuide.helpBtn": "使用帮助",
   "ex.defaultPrompt": "从 <Video 1> 结尾自然延续：黑色长发、红色皮夹克的同一位年轻女性在同一条走廊与相同光线下继续向前走，身份、服装、场景与镜头方向保持一致，不新增人物，动作与 <Video 1> 不重复。",
   "nb.fl2vAssetsTitle": "首尾帧图像",
-  "nb.fl2vAssetsNote": "仅使用首帧与尾帧图像作为参考，尾帧可选；点击格子上传或替换。"
+  "nb.fl2vAssetsNote": "仅使用首帧与尾帧图像作为参考，尾帧可选；点击格子上传或替换。",
+  "stVae.btn": "VAE 模型",
+  "stVae.title": "VAE 模型",
+  "stVae.videoLabel": "视频 VAE",
+  "stVae.audioLabel": "音频 VAE",
+  "stVae.auto": "自动（默认）",
+  "stVae.videoHint": "默认「自动」：使用已安装的视频 VAE；也可指定其它已安装的视频 VAE 模型。",
+  "stVae.audioHint": "默认「自动」：使用已安装的音频 VAE；缺失音频 VAE 会导致生成失败。",
+  "stVae.openMgr": "打开模型管理",
+  "stVae.done": "完成",
+  "stVae.warnTitle": "VAE 模型不完整",
+  "stVae.warnVideo": "缺少视频 VAE",
+  "stVae.warnAudio": "缺少音频 VAE",
+  "stVae.warnSuffix": "请先到「模型管理」下载安装缺失的 VAE；补齐前生成会被阻断。"
 }

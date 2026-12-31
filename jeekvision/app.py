@@ -6441,6 +6441,134 @@ def _validate_l0_l2_l3_common(
     return conflicts, valid_knots
 
 
+# ── VAE 模型可用性（视频页「VAE 模型」选择 + 生成前防呆）───────────────────────
+# tela 自动解析 VAE 只认官方固定文件名（从模型根 vae/ 查找）；要指定其它文件需
+# 通过隐藏 CLI 选项显式传绝对路径：render --video-vae-decode/--video-vae/--audio-vae，
+# decode --video-vae-decode/--audio-vae。
+OFFICIAL_VIDEO_VAE_FILES = (
+    "minimax_h3_video_vae_int8_convrot.safetensors",
+)
+OFFICIAL_VIDEO_VAE_FP16_FILE = "minimax_h3_video_vae_fp16.safetensors"
+OFFICIAL_AUDIO_VAE_FILES = (
+    "minimax_h3_audio_vae_fp32.safetensors",
+)
+
+
+def _vae_scan_dirs(cfg: dict[str, Any] | None) -> list[str]:
+    mc = cfg if isinstance(cfg, dict) else {}
+    dirs: list[str] = []
+    primary = str(mc.get("models_dir", "") or "").strip()
+    if primary:
+        dirs.append(primary)
+    for raw in (mc.get("model_dirs") or []):
+        text = str(raw or "").strip().strip('"')
+        if text and text not in dirs:
+            dirs.append(text)
+    return dirs
+
+
+def _installed_vae_files(cfg: dict[str, Any] | None) -> list[Path]:
+    """所有已配置模型目录下 vae/ 内的 safetensors（含子目录）。"""
+    out: list[Path] = []
+    seen: set[str] = set()
+    for base in _vae_scan_dirs(cfg):
+        for p in _vae_files_in(base):
+            key = str(p).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def _installed_vae_names(cfg: dict[str, Any] | None) -> set[str]:
+    return {p.name.lower() for p in _installed_vae_files(cfg)}
+
+
+def _is_auto_vae_choice(value: str | None) -> bool:
+    v = str(value or "").strip().lower()
+    return (not v) or v in ("auto", "default")
+
+
+def _resolve_selected_vae(value: str | None, cfg: dict[str, Any] | None) -> tuple[str, str]:
+    """解析用户选择的 VAE（文件名或绝对路径）→ (绝对路径, 原始选择)。自动/空 → ("", "")。"""
+    raw = str(value or "").strip()
+    if _is_auto_vae_choice(raw):
+        return "", ""
+    abs_p = abs_model_path(raw, cfg or {}, "vae")
+    return str(abs_p or ""), raw
+
+
+def _check_video_vae_requirements(
+    req: Any,
+    cfg: dict[str, Any] | None,
+    conflicts: list[dict[str, Any]] | None = None,
+) -> tuple[str, str]:
+    """生成前 VAE 防呆：缺少视频/音频 VAE 时登记硬错误（阻断生成）。
+
+    返回 (video_vae_arg, audio_vae_arg) —— 用户显式选择且文件存在时的绝对路径，否则 ""。
+    """
+    names = _installed_vae_names(cfg)
+    video_arg, video_raw = _resolve_selected_vae(getattr(req, "video_vae", ""), cfg)
+    audio_arg, audio_raw = _resolve_selected_vae(getattr(req, "audio_vae", ""), cfg)
+    video_ok = bool(video_arg and Path(video_arg).is_file())
+    audio_ok = bool(audio_arg and Path(audio_arg).is_file())
+    add = conflicts if isinstance(conflicts, list) else None
+
+    if video_raw:
+        if not video_ok:
+            if add is not None:
+                _add_conflict(
+                    add,
+                    cid="selected_video_vae_missing",
+                    layer="L1",
+                    severity="error",
+                    hard=True,
+                    message=f"所选的视频 VAE 文件不存在：{video_raw}。请在「VAE 模型」中重新选择，或改回「自动」。",
+                )
+            video_arg = ""
+    elif not (
+        any(n in names for n in OFFICIAL_VIDEO_VAE_FILES)
+        or (
+            OFFICIAL_VIDEO_VAE_FP16_FILE in names
+            and str(getattr(req, "vae_dec_quant", "") or "auto").strip().lower() == "fp16"
+        )
+    ):
+        if add is not None:
+            _add_conflict(
+                add,
+                cid="missing_video_vae",
+                layer="L1",
+                severity="error",
+                hard=True,
+                message="未检测到视频 VAE 模型（缺少 minimax_h3_video_vae_int8_convrot.safetensors）。请先到「模型管理」下载安装视频 VAE，否则生成会失败。",
+            )
+
+    if audio_raw:
+        if not audio_ok:
+            if add is not None:
+                _add_conflict(
+                    add,
+                    cid="selected_audio_vae_missing",
+                    layer="L1",
+                    severity="error",
+                    hard=True,
+                    message=f"所选的音频 VAE 文件不存在：{audio_raw}。请在「VAE 模型」中重新选择，或改回「自动」。",
+                )
+            audio_arg = ""
+    elif not any(n in names for n in OFFICIAL_AUDIO_VAE_FILES):
+        if add is not None:
+            _add_conflict(
+                add,
+                cid="missing_audio_vae",
+                layer="L1",
+                severity="error",
+                hard=True,
+                message="未检测到音频 VAE 模型（缺少 minimax_h3_audio_vae_fp32.safetensors）。请先到「模型管理」下载安装音频 VAE，否则生成会失败。",
+            )
+    return (video_arg if video_ok else ""), (audio_arg if audio_ok else "")
+
+
 def compile_video_plan(
     req: "VideoGenReq",
     cfg: dict[str, Any],
@@ -6942,6 +7070,8 @@ def compile_video_plan(
     lora2_arg = abs_model_path(req.lora2, cfg, "loras")
     dwd_arg = abs_model_path(resolved_dwd, cfg, "loras", "model_patches")
     text_enc_arg = resolve_text_encoder(req.text_encoder, cfg)
+    # 专业模式「VAE 模型」：自动=沿用引擎默认解析；显式选择传绝对路径；缺 VAE 时生成前硬阻断。
+    video_vae_arg, audio_vae_arg = _check_video_vae_requirements(req, cfg, conflicts)
 
     # Build real command
     flags = select_quant_and_lora_flags(
@@ -7005,6 +7135,12 @@ def compile_video_plan(
         "--seed",
         str(req.seed),
     ]
+
+    # 用户显式选择了 VAE：按绝对路径传给引擎（视频 VAE 同时用于解码与编码参考）。
+    if video_vae_arg:
+        cmd += ["--video-vae", video_vae_arg, "--video-vae-decode", video_vae_arg]
+    if audio_vae_arg:
+        cmd += ["--audio-vae", audio_vae_arg]
 
     if pins_csv and not remake_mode:
         # keyframe-until=0 让钉帧贯穿全部采样步；>0 会在窗口渲染下被引擎直接拒绝。
@@ -7139,6 +7275,8 @@ def compile_video_plan(
             "shots_follow_first": bool(req.shots_follow_first),
             "vram_budget": vplan["vram_budget"],
             "audio_arg": audio_arg,
+            "video_vae": (Path(video_vae_arg).name if video_vae_arg else "auto"),
+            "audio_vae": (Path(audio_vae_arg).name if audio_vae_arg else "auto"),
             "ref_cache": req.ref_cache,
             "attn_quant": req.attn_quant,
             "gpu_device": int(doc.get("gpu_device") or 0),
@@ -8838,6 +8976,8 @@ class VideoGenReq(Tela520Fields):
     auto_light_pair: bool = False  # 仅新手模式自动配置：int4 底座联动 int4 文本编码器 + 小体积 INT8 视频 VAE
     lora: str = "auto"
     vae: str = ""  # 新手模式手动配置：用户指定的视频 VAE 偏好（引擎默认按本地模型目录自动选择）
+    video_vae: str = ""  # 专业模式「VAE 模型」：视频 VAE（文件名 / 绝对路径；空或 auto = 自动）
+    audio_vae: str = ""  # 专业模式「VAE 模型」：音频 VAE（文件名 / 绝对路径；空或 auto = 自动）
     lora_strength: float = 1.0
     lora_mode: str = "auto"
     lora2: str = ""
@@ -9145,6 +9285,45 @@ def api_status() -> dict[str, Any]:
             "last_result": TASKS.last_result,
             "run_meta": TASKS.run_meta,
         },
+    }
+
+
+@app.get("/api/models/vaes")
+def api_models_vaes() -> dict[str, Any]:
+    """视频页「VAE 模型」面板：列出各模型目录 vae/ 下已安装的视频/音频 VAE。"""
+    cfg = load_config()
+    video: list[dict[str, Any]] = []
+    audio: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for p in _installed_vae_files(cfg):
+        low = p.name.lower()
+        if "audio_vae" in low:
+            kind = "audio"
+        elif "video_vae" in low:
+            kind = "video"
+        else:
+            continue
+        key = (kind, low)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            size_gb = round(p.stat().st_size / (1024 ** 3), 2)
+        except OSError:
+            size_gb = 0
+        (audio if kind == "audio" else video).append({
+            "filename": p.name,
+            "path": str(p),
+            "size_gb": size_gb,
+        })
+    video.sort(key=lambda x: str(x.get("filename", "")).lower())
+    audio.sort(key=lambda x: str(x.get("filename", "")).lower())
+    names = {str(it["filename"]).lower() for it in video + audio}
+    return {
+        "video": video,
+        "audio": audio,
+        "has_video": any(n in names for n in OFFICIAL_VIDEO_VAE_FILES),
+        "has_audio": any(n in names for n in OFFICIAL_AUDIO_VAE_FILES),
     }
 
 
@@ -15642,6 +15821,13 @@ def _build_latent_decode_cmd(
         qv = str(getattr(req, "vae_video_dec_quant", "") or "").strip() or str(getattr(req, "vae_dec_quant", "") or "").strip()
         if qv in ("int8", "int8:bf16", "int4", "fp16"):
             cmd += ["--quant", f"vae-video-dec={qv}"]
+        # 视频页显式选择的 VAE 同步带到纯解码阶段（两段式保存 Latent 后 decode 出片）。
+        _vv_decode, _ = _resolve_selected_vae(getattr(req, "video_vae", ""), cfg)
+        if _vv_decode and Path(_vv_decode).is_file():
+            cmd += ["--video-vae-decode", _vv_decode]
+        _av_decode, _ = _resolve_selected_vae(getattr(req, "audio_vae", ""), cfg)
+        if _av_decode and Path(_av_decode).is_file():
+            cmd += ["--audio-vae", _av_decode]
     cmd += ["-o", str(out_path)]
     cmd += _device_cli_flags(doc or {}, cfg or {})
     return cmd
@@ -15792,6 +15978,14 @@ def api_gen_video(req: VideoGenReq) -> dict[str, Any]:
     cfg = load_config()
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先配置模型目录")
+    _vae_guard_conflicts: list[dict[str, Any]] = []
+    _check_video_vae_requirements(req, cfg, _vae_guard_conflicts)
+    _vae_guard_msgs = [
+        str(c.get("message") or "") for c in _vae_guard_conflicts
+        if c.get("severity") == "error" and c.get("hard")
+    ]
+    if _vae_guard_msgs:
+        raise HTTPException(status_code=400, detail="；".join(_vae_guard_msgs))
     record_session_prompt("video", req.prompt)
     doc = run_tela_doctor(cfg["models_dir"])
     frames = seconds_to_h3_frames(req.seconds)
