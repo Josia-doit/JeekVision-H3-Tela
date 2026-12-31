@@ -1317,6 +1317,14 @@
   html[data-theme="dark"] .env-log-guide.env-guide-comfyui { color: #93c5fd; }
   html[data-theme="dark"] .env-log-guide.env-guide-python { color: #6ee7b7; }
   html[data-theme="dark"] .env-log-guide.env-guide-builtin { color: #fbbf24; }
+  /* 首启环境配置流程（onboarding 未完成）：主界面整体隐藏，只显示语言选择 / 引擎状态弹窗 / 环境管理，
+     避免在任何对话框关闭或切换时露出新手模式页面 */
+  body.jv-firstrun-env .topbar,
+  body.jv-firstrun-env #jvShell,
+  body.jv-firstrun-env #upscaleView,
+  body.jv-firstrun-env #jvScrollDock,
+  body.jv-firstrun-env #jvSeedBubble,
+  body.jv-firstrun-env #stSpGuideMask { display: none !important; }
   /* 首次启动语言选择蒙版：盖在环境管理之上，必须先选一次语言才能进；文案中英双语硬编码，不走 i18n 引擎 */
   .env-lang-mask { z-index: 150; background: rgba(15,23,42,.62); }
   .env-lang-gate { width: min(460px,94vw); background:#fff; border:1px solid var(--line); border-radius:18px; padding:28px 28px 26px; box-shadow:0 24px 70px rgba(15,23,42,.34); display:flex; flex-direction:column; gap:18px; }
@@ -6028,7 +6036,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
       <div class="env-firstinfo-row"><span class="efi-k" id="envFiK2">Python</span><span class="efi-v" id="envFiPython">—</span></div>
       <div class="env-firstinfo-row"><span class="efi-k" id="envFiK3">Tela 引擎</span><span class="efi-v" id="envFiEngine">检测中…</span></div>
     </div>
-    <button type="button" class="btn btn-primary env-firstinfo-confirm" id="envFiConfirm" onclick="envConfirmFirstInfo()">确认，前往下载引擎 →</button>
+    <button type="button" class="btn btn-primary env-firstinfo-confirm" id="envFiConfirm" onclick="envConfirmFirstInfo()">开始下载 →</button>
   </div>
 </div>
 
@@ -16812,7 +16820,8 @@ function envLangGatePick(lang) {
 
 /* ===== 首次启动信息窗 =====
    语言选完、环境管理打开后弹出一次（一次会话只弹一次）：展示前端版本 / Python / 引擎状态。
-   点确认 → 标记 onboarding 完成 → 关闭弹窗 → 跳到引擎下载区。 */
+   缺引擎时点「开始下载」→ 进入环境管理页面并定位到引擎下载区；已有引擎时点确认 → 环境检测。
+   注意：这里只负责进入环境配置流程，不提前标记 onboarding 完成（环境检测全绿才算完成）。 */
 const ENV_FIRSTINFO_KEY = 'jvFirstInfoShown';
 function envMaybeShowFirstInfo() {
   // 仅首次引导阶段（onboarding 未完成）弹；已完成环境的手动打开不打扰。
@@ -16833,7 +16842,7 @@ function envMaybeShowFirstInfo() {
     set('envFiK1', EV('前端版本', 'App version'));
     set('envFiK2', 'Python');
     set('envFiK3', EV('Tela 引擎', 'Tela engine'));
-    set('envFiConfirm', EV('确认，前往下载引擎 →', 'Confirm, go to engine download →'));
+    set('envFiConfirm', EV('开始下载 →', 'Start download →'));
     set('envFiVersion', ver);
     set('envFiPython', pyLine);
     set('envFiEngine', EV('检测中…', 'Detecting…'));
@@ -16855,9 +16864,9 @@ function envMaybeShowFirstInfo() {
 async function envConfirmFirstInfo() {
   const modal = document.getElementById('envFirstInfoModal');
   try { sessionStorage.setItem(ENV_FIRSTINFO_KEY, '1'); } catch {}
-  // 标记引导完成（沿用默认模型目录，不再需要选运行环境）
-  try { await apiJson('/api/env/onboarding-done', { method: 'POST' }); } catch {}
   if (modal) modal.classList.remove('open');
+  // 点「开始下载」进入环境管理页面（确保环境管理弹窗已打开）
+  document.getElementById('envWizard')?.classList.add('open');
   // 整合包自带引擎时直接弹环境检测窗，别让用户误以为还要下载引擎、卡在下载区。
   let engReady = false;
   try { const eng = await apiJson('/api/env/engine/info'); engReady = !!(eng && !eng.missing && eng.version); } catch {}
@@ -16896,10 +16905,17 @@ function envSetRefreshLabel() {
 function closeEnvWizard() {
   document.getElementById('envWizard').classList.remove('open');
   envLangGateHide();
+  document.getElementById('envFirstInfoModal')?.classList.remove('open');
   pendingEnv = null;
   if (envRepairTimer) { clearInterval(envRepairTimer); envRepairTimer = null; }
   const card = document.getElementById('envEngineCard');
   if (card) card.classList.remove('env-engine-flash');
+  // 首启流程完成（环境已配好、引导已标记完成）才显示主界面并进入新手模式首页；
+  // 环境未配好时关闭环境管理不会露出新手模式页面。
+  if (!isEnvSetupPending() && document.body.classList.contains('jv-firstrun-env')) {
+    document.body.classList.remove('jv-firstrun-env');
+    if (typeof stSwitchPage === 'function') stSwitchPage('newbie');
+  }
 }
 
 /* 环境检测无误（全绿）时调用：把前端 onboarding 状态同步成已完成，并立即显示环境管理右上角关闭按钮。
@@ -16907,6 +16923,7 @@ function closeEnvWizard() {
    openEnvWizard 里 pending=isEnvSetupPending() 仍为 true → 从主界面再次进环境管理时关闭按钮被隐藏、卡死出不去。
    幂等：重复调用安全。 */
 function envMarkReady() {
+  const wasPending = isEnvSetupPending();
   try {
     if (appStatus) {
       if (!appStatus.config) appStatus.config = {};
@@ -16915,6 +16932,11 @@ function envMarkReady() {
   } catch {}
   document.getElementById('envWizardClose')?.classList.remove('hidden');
   document.getElementById('envWizardLangBtn')?.classList.add('hidden');
+  // 环境检测全绿（引擎已装 + 依赖齐全）才算首启完成：此时才把 onboarding 完成持久化到后端，
+  // 中途点「开始下载」或关掉重开仍会重新走首启配置流程。
+  if (wasPending) {
+    apiJson('/api/env/onboarding-done', { method: 'POST' }).catch(() => {});
+  }
 }
 
 /* 环境文案一比一对照：EV(中文, English)。所有环境页动态文案走这里，
@@ -16953,7 +16975,8 @@ function openEnvWizard(manual = false) {
   langBtn?.classList.toggle('hidden', !pending);
   if (pending) {
     envSyncLangButton();
-    if (!hasChosenLanguage()) envLangGateShow();
+    // 启动首启（manual=false）一定先弹语言选择窗；手动打开环境管理时选过语言就不再重复弹
+    if (!manual || !hasChosenLanguage()) envLangGateShow();
   } else {
     envLangGateHide();
   }
@@ -16972,7 +16995,8 @@ function openEnvWizard(manual = false) {
   }
   envRefreshEngineCard();
   envRefreshHwInfo();
-  envMaybeShowFirstInfo();
+  // 语言选择窗显示时先不弹引擎状态窗，选完语言（envLangGatePick）再弹，保证首启顺序：语言 → 缺少/已有引擎
+  if (!document.getElementById('envLangGate')?.classList.contains('open')) envMaybeShowFirstInfo();
 }
 
 function selectEnvOption(card) {
@@ -17826,6 +17850,9 @@ function stBindPageScrollMemory() {
   });
 }
 function stSwitchPage(page) {
+  // 首启环境配置流程未完成（body.jv-firstrun-env）时锁定主界面：
+  // 任何默认页设置或切页调用都不能绕过「先配置环境、装好引擎」的首启流程。
+  if (document.body.classList.contains('jv-firstrun-env')) return;
   const main = document.getElementById('stMain');
   const isUp = page === 'upscale';
   stBindPageScrollMemory();
@@ -24766,9 +24793,15 @@ window.addEventListener('DOMContentLoaded', async () => {
     wfSetName('');
     wfSetDirty(false);
   }
-  // 启动默认停留新手模式：确保 body/main 布局类、导航高亮与新手模式渲染全部就位，
-  // 并且不把专业模式的工作流缓存应用到新手模式。
-  stSwitchPage('newbie');
+  // 首次启动 / 环境未配好（onboarding 未完成）：先走环境配置流程（语言选择 → 引擎状态弹窗 → 环境管理），
+  // 主界面整体隐藏、不进入新手模式；配置完成前任何「默认页面」设置都不能绕过这一步。
+  if (isEnvSetupPending()) {
+    document.body.classList.add('jv-firstrun-env');
+  } else {
+    // 正常启动默认停留新手模式：确保 body/main 布局类、导航高亮与新手模式渲染全部就位，
+    // 并且不把专业模式的工作流缓存应用到新手模式。
+    stSwitchPage('newbie');
+  }
   jvHideBoot();
   stMaybeWarnOldBrowser();
   maybeShowEnvWizard(appStatus);
@@ -24893,7 +24926,9 @@ const jvSwPaneEl = id => jvSwEl(
 );
 function jvSwCloseAllFloats() {
   document.querySelectorAll('#stPageSwap .jv-sw-float, #stPageSwap .jv-sw-pop').forEach(el => el.classList.add('jv-sw-hidden'));
-  document.querySelectorAll('.mask.open').forEach(el => el.classList.remove('open'));
+  // 只关闭玩法页自己的弹层；环境配置流程弹窗（语言选择 / 引擎状态 / 环境管理 / 环境检测 / 成功窗）由环境流程控制，不能被切页/初始化误关
+  const envMasks = ['envLangGate', 'envFirstInfoModal', 'envWizard', 'envCheckModal', 'envSuccessModal'];
+  document.querySelectorAll('.mask.open').forEach(el => { if (!envMasks.includes(el.id)) el.classList.remove('open'); });
 }
 /* AI 改写与外观识别的动态状态，按玩法页各自独立保存/恢复 */
 function jvSwSetPromptStatus(kind, text) {
