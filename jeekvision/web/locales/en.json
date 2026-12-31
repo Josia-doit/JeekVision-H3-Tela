@@ -5530,6 +5530,8 @@
   "ex.simpleTpl": "Simple Tpl",
   "ex.refFramesLbl": "Ref frames",
   "ex.refFramesHint": "Frozen ref frames",
+  "ex.ovIncluded": "Included",
+  "ex.ovExcluded": "Excluded",
   "ex.mediaBtnLabel": "Add media",
   "ex.assetsTitle": "Assets · Media",
   "ex.onlyRefLbl": "Inject referenced only",

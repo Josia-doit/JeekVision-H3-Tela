@@ -3138,6 +3138,8 @@
   "ex.simpleTpl": "简易模板",
   "ex.refFramesLbl": "参考帧数",
   "ex.refFramesHint": "截取参考视频的过渡帧",
+  "ex.ovIncluded": "包含在内",
+  "ex.ovExcluded": "不包含",
   "ex.mediaBtnLabel": "添加媒体素材",
   "ex.assetsTitle": "素材库 · 图像 / 视频 / 音频",
   "ex.onlyRefLbl": "仅注入引用",

@@ -2421,11 +2421,13 @@
 #stPageSwap .st-sp-tabs { flex:0 0 auto; }
 /* ==== 其他玩法 · 视频续写独立工作台（沿用全局默认 UI 底色） ==== */
 .jv-ex-toolbar { display:flex; align-items:center; gap:8px; min-height:44px; padding:7px 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); flex-wrap:wrap; flex:0 0 auto; }
-.jv-ex-seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; flex:0 0 auto; background:var(--soft); }
-.jv-ex-seg-btn { height:28px; padding:0 10px; border:none; border-right:1px solid var(--line); background:transparent; color:var(--ink-2); font-size:11.5px; font-weight:600; cursor:pointer; }
-.jv-ex-seg-btn:last-child { border-right:none; }
+/* 胶囊分段：边框画在每个选项自身（box-sizing:border-box），选中项用透明边框铺满整格 → 与有边框选项等高、等宽且无内描边 */
+.jv-ex-seg { display:inline-flex; border-radius:7px; overflow:hidden; flex:0 0 auto; background:var(--soft); }
+.jv-ex-seg-btn { height:30px; padding:0 10px; box-sizing:border-box; border:1px solid var(--line); margin-right:-1px; background:transparent; color:var(--ink-2); font-size:11.5px; font-weight:600; cursor:pointer; }
+.jv-ex-seg-btn:last-child { margin-right:0; }
 .jv-ex-seg-btn:hover { color:var(--purple); }
-.jv-ex-seg-btn.active { background:var(--purple); color:#fff; box-shadow:inset 0 0 0 1px var(--line); }
+.jv-ex-seg-btn.active { background:var(--purple); color:#fff; border-color:transparent; }
+.jv-ex-seg-btn.active:hover { color:#fff; }
 .jv-ex-dur { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 8px; border:1px solid var(--line); border-radius:7px; background:var(--soft); color:var(--ink-2); font-size:11.5px; font-weight:600; flex:0 0 auto; }
 .jv-ex-dur input { box-sizing:border-box; width:48px; height:22px; min-height:22px; padding:0 4px; border:1px solid var(--line); border-radius:5px; background:var(--surface); color:var(--ink); font-size:11.5px; font-weight:700; text-align:center; }
 .jv-ex-dur-eq { color:var(--ink-3); padding:0 2px; }
@@ -2439,7 +2441,10 @@
 .jv-ex-bridge-top, .jv-ex-bridge-mid { border-bottom:1px solid var(--line); }
 .jv-ex-bridge-cap { font-size:12.5px; font-weight:700; color:var(--ink-2); white-space:nowrap; cursor:help; }
 .jv-ex-bridge-hint { font-size:10.5px; color:var(--ink-3); white-space:nowrap; cursor:help; }
-.jv-ex-frames-seg .jv-ex-seg-btn { height:34px; padding:0 12px; font-size:12.5px; }
+.jv-ex-frames-seg .jv-ex-seg-btn { height:36px; padding:0 12px; font-size:12.5px; }
+.jv-ex-include-seg { margin-top:2px; }
+.jv-ex-include-seg .jv-ex-seg-btn { height:26px; padding:0 10px; font-size:11px; }
+.jv-ex-film-cap + .jv-ex-total-cap { margin-top:-3px; }
 .jv-ex-bridge-mid { cursor:pointer; border-radius:6px; transition:background .15s; }
 .jv-ex-bridge-mid:hover { background:var(--soft); }
 .jv-ex-media-label { font-size:11.5px; font-weight:700; color:var(--ink-2); white-space:nowrap; cursor:pointer; }
@@ -2888,7 +2893,7 @@ html[lang="en"] .jv-nb-model-hd, html[lang="en"] .jv-nb-model-switches { flex-wr
 html[lang="en"] .jv-nb-lbl { white-space:nowrap; }
 html[lang="en"] .jv-nb-fl2v-note { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 html[lang="en"] #jvNbMediaHd span[data-i18n-key="ex.assetsTitle"] { white-space:nowrap; }
-html[lang="en"] .jv-ex-bridge-cap, html[lang="en"] .jv-ex-bridge-hint, html[lang="en"] .jv-ex-film-cap { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+html[lang="en"] .jv-ex-bridge-cap, html[lang="en"] .jv-ex-bridge-hint, html[lang="en"] .jv-ex-film-cap, html[lang="en"] .jv-ex-total-cap { max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 html[lang="en"] #stDwdMutexHint { font-size:9.5px; }
 @media (max-width:1080px) {
   #stMain.st-main-newbie-fit { display:block; overflow-y:auto; }
@@ -4323,11 +4328,16 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 <button type="button" class="jv-ex-seg-btn active" data-val="39" onclick="jvExSetOverlap(39)" data-tip="*39 帧（截取参考视频）：约 1.6 秒，可续接原声（默认）。">39</button>
                 <button type="button" class="jv-ex-seg-btn" data-val="56" onclick="jvExSetOverlap(56)" data-tip="*56 帧（截取参考视频）：约 2.3 秒，可续接原声。">56</button>
               </span>
+              <span class="jv-ex-seg jv-ex-include-seg" id="jvExIncludeSeg" data-tip="*过渡帧是否计入续写时长：包含在内=39 帧含在 124 帧里（实际新内容约 85 帧）；不包含=在 124 帧之外额外加 39 帧（总帧数 163 帧）。">
+                <button type="button" class="jv-ex-seg-btn active" data-val="inside" onclick="jvExSetOverlapIncluded(true)" data-i18n-key="ex.ovIncluded">包含在内</button>
+                <button type="button" class="jv-ex-seg-btn" data-val="outside" onclick="jvExSetOverlapIncluded(false)" data-i18n-key="ex.ovExcluded">不包含</button>
+              </span>
             </div>
             <div class="jv-ex-bridge-mid" id="jvExBridgeDir" onclick="jvExSetDir(jvEx.dir === 'after' ? 'before' : 'after')" data-tip="*点击切换前向续写 / 后向续写；箭头朝向表示续写方向，高亮格表示从原片截取并冻结的过渡帧位置。">
               <svg class="jv-ex-arrow" id="jvExArrow" viewBox="0 0 48 34" aria-hidden="true"><path d="M4 11h26V4l14 13-14 13v-7H4z"/></svg>
               <div class="jv-ex-film" id="jvExFilm"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-              <div class="jv-ex-film-cap" id="jvExFilmCap">过渡帧 39f</div>
+              <div class="jv-ex-film-cap" id="jvExFilmCap" data-i18n-skip>过渡帧 39 帧 · 原片尾部</div>
+              <div class="jv-ex-film-cap jv-ex-total-cap" id="jvExTotalFramesCap" data-i18n-skip>视频总帧数 124 帧</div>
             </div>
             <div class="jv-ex-bridge-bot">
               <div class="jv-ex-prompt-icon-wrap" id="jvExMediaWrap">
@@ -27361,7 +27371,7 @@ const JV_EX_VIDEO_SIZE_MAP = {
 const jvExEl = id => document.getElementById(id);
 const jvEx = {
   cfgMode: 'auto', tier: 'int4', effectiveTier: 'int4', rec: JV_EX_CATALOG.int4,
-  dir: 'after', overlap: 39, seconds: 5, durFrames: 124,
+  dir: 'after', overlap: 39, overlapIncluded: true, seconds: 5, durFrames: 124,
   segMode: 'auto', segFrames: 175, segOverlap: 39,
   aspect: 'auto', res: 'auto', custW: 736, custH: 1312,
   video: null, assets: [], outUrl: '', running: false, runSeq: 0,
@@ -27506,6 +27516,15 @@ function jvExSetOverlap(n) {
   document.querySelectorAll('#jvExFramesSeg .jv-ex-seg-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.val) === v));
   jvExSyncTransitionUI();
 }
+function jvExSetOverlapIncluded(included) {
+  jvEx.overlapIncluded = included !== false;
+  document.querySelectorAll('#jvExIncludeSeg .jv-ex-seg-btn').forEach(b =>
+    b.classList.toggle('active', (b.dataset.val === 'inside') === jvEx.overlapIncluded));
+  jvExSyncTransitionUI();
+}
+function jvExTotalFrames() {
+  return Math.max(22, jvEx.durFrames + (jvEx.overlapIncluded ? 0 : jvEx.overlap));
+}
 function jvExSetSegMode(mode) {
   jvEx.segMode = mode === 'manual' ? 'manual' : 'auto';
   document.querySelectorAll('#jvExSegModeSeg .jv-ex-seg-btn').forEach(b => b.classList.toggle('active', b.dataset.val === jvEx.segMode));
@@ -27520,19 +27539,21 @@ function jvExOnManualSeg() {
   if (b) b.textContent = jvEx.segOverlap;
 }
 function jvExOnSeconds() {
-  const sec = Math.max(1, Math.min(120, Number(jvExEl('jvExSeconds')?.value) || 15));
+  const sec = Math.max(1, Math.min(120, Number(jvExEl('jvExSeconds')?.value) || 5));
   jvEx.seconds = sec;
   jvEx.durFrames = jvExSecondsToFrames(sec);
   const f = jvExEl('jvExDurFrames'); if (f) f.value = String(jvEx.durFrames);
+  jvExSyncTransitionUI();
 }
 function jvExOnDurFrames() {
-  const raw = Math.max(22, Math.min(2885, Number(jvExEl('jvExDurFrames')?.value) || 362));
+  const raw = Math.max(22, Math.min(2885, Number(jvExEl('jvExDurFrames')?.value) || 124));
   const fr = 17 * Math.max(1, Math.round((raw - 5) / 17)) + 5;
   jvEx.durFrames = fr;
   jvEx.seconds = jvExFramesToSeconds(fr);
   const s = jvExEl('jvExSeconds'), f = jvExEl('jvExDurFrames');
   if (s) s.value = String(jvEx.seconds);
   if (f) f.value = String(fr);
+  jvExSyncTransitionUI();
 }
 function jvExSyncPlayers() {
   const src = jvExEl('jvExSrcBox'), out = jvExEl('jvExOutBox');
@@ -27552,8 +27573,11 @@ function jvExSyncTransitionUI() {
     bars.forEach((b, i) => b.classList.toggle('overlap', jvEx.dir === 'after' ? i >= bars.length - 2 : i < 2));
   }
   const cap = jvExEl('jvExFilmCap');
-  if (cap) cap.textContent = jvExEV(`过渡帧 ${jvEx.overlap}f · ${jvEx.dir === 'after' ? '原片尾部' : '原片开头'}`,
-    `Bridge ${jvEx.overlap}f · ${jvEx.dir === 'after' ? 'tail' : 'head'}`);
+  if (cap) cap.textContent = jvExEV(`过渡帧 ${jvEx.overlap} 帧 · ${jvEx.dir === 'after' ? '原片尾部' : '原片开头'}`,
+    `Bridge ${jvEx.overlap} frames · ${jvEx.dir === 'after' ? 'tail' : 'head'}`);
+  const total = jvExEl('jvExTotalFramesCap');
+  if (total) total.textContent = jvExEV(`视频总帧数 ${jvExTotalFrames()} 帧`,
+    `Total ${jvExTotalFrames()} frames`);
 }
 function jvExPickVideo() {
   const inp = document.createElement('input');
@@ -28133,6 +28157,7 @@ function jvExBuildPayload() {
     extend: jvEx.video?.path || '',
     extend_direction: jvEx.dir,
     extend_frames: jvEx.overlap,
+    extend_frames_outside: !jvEx.overlapIncluded,
     seconds: jvEx.seconds,
     checkpoint: ck,
     lora: lora,
@@ -28190,8 +28215,8 @@ async function jvExStart() {
       }));
     } catch {}
     if (typeof startTaskWatch === 'function') startTaskWatch();
-    jvExAppendLog(jvExEV(`[提交] ${jvEx.dir === 'after' ? '后向续写' : '前向续写'} · 过渡帧 ${jvEx.overlap}f · 时长 ${jvEx.seconds}s (${jvEx.durFrames}帧) · ${jvEx.segMode === 'manual' ? '手动分段' : '自动分段'}`,
-      `[Submit] ${jvEx.dir === 'after' ? 'Continue after' : 'Continue before'} · overlap ${jvEx.overlap}f · ${jvEx.seconds}s (${jvEx.durFrames}f) · ${jvEx.segMode === 'manual' ? 'Manual' : 'Auto'} segmentation`));
+    jvExAppendLog(jvExEV(`[提交] ${jvEx.dir === 'after' ? '后向续写' : '前向续写'} · 过渡帧 ${jvEx.overlap} 帧（${jvEx.overlapIncluded ? '包含在内' : '不包含'}）· 续写 ${jvEx.durFrames} 帧 · 视频总帧数 ${jvExTotalFrames()} 帧 · ${jvEx.segMode === 'manual' ? '手动分段' : '自动分段'}`,
+      `[Submit] ${jvEx.dir === 'after' ? 'Continue after' : 'Continue before'} · bridge ${jvEx.overlap}f (${jvEx.overlapIncluded ? 'included' : 'excluded'}) · continuation ${jvEx.durFrames}f · total ${jvExTotalFrames()}f · ${jvEx.segMode === 'manual' ? 'Manual' : 'Auto'} segmentation`));
     if (typeof loadGallery === 'function') loadGallery();
   } catch (err) {
     jvEx.running = false; jvEx.runSeq = 0;
@@ -28217,7 +28242,7 @@ function jvExReset() {
   jvEx.segFrames = 175; jvEx.segOverlap = 39;
   jvEx.aspect = 'auto'; jvEx.res = 'auto'; jvEx.assets = [];
   const onlyRef = jvExEl('jvExOnlyRef'); if (onlyRef) onlyRef.checked = true;
-  jvExSetCfgMode('auto'); jvExSetDir('after'); jvExSetOverlap(39);
+  jvExSetCfgMode('auto'); jvExSetDir('after'); jvExSetOverlap(39); jvExSetOverlapIncluded(true);
   jvExSetSegMode('auto'); jvExSetAspect('auto'); jvExSetRes('auto');
   const s = jvExEl('jvExSeconds'), f = jvExEl('jvExDurFrames');
   if (s) s.value = '5'; if (f) f.value = '124';

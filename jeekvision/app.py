@@ -6611,6 +6611,14 @@ def compile_video_plan(
     target_size = resolve_video_size(req.aspect, req.mp, req.size)
     tw, th = [int(x) for x in target_size.split("x")]
     frames = seconds_to_h3_frames(req.seconds)
+    # 视频续写页「过渡帧不包含在续写时长内」：引擎 --frames 是成片总帧数（含冻结过渡帧），
+    # 因此在续写帧数之外补上过渡帧数，保证实际新内容仍为所选续写时长对应的帧数。
+    if bool(getattr(req, "extend_frames_outside", False)) and str(getattr(req, "extend", "") or "").strip():
+        try:
+            _ex_extra = max(0, int(getattr(req, "extend_frames", 0) or 0))
+        except (TypeError, ValueError):
+            _ex_extra = 0
+        frames += _ex_extra
     gpu_cc = int(doc.get("gpu_cc") or 0)
     vram_gb = float(doc.get("vram_total_gb") or 0.0)
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
@@ -9077,6 +9085,7 @@ class VideoGenReq(Tela520Fields):
     extend: str = ""             # --extend <path> 续写锚点：已有视频或 latent.safetensors
     extend_direction: str = "after"  # after=后向续写（取素材尾帧放新视频开头）/ before=前向续写（取素材首帧放新视频结尾）
     extend_frames: int = 0       # :<frames> 过渡帧数；0=引擎默认（UI 档位 22/39/56，默认 39）
+    extend_frames_outside: bool = False  # True=过渡帧不计入续写时长，--frames 在续写帧数外额外加 extend_frames
     extend_at: int | None = None  # :at=<idx> 显式锚点位置；None=按 extend_direction 自动推导
     extend_dir: str = ""         # ""|head|tail 显式取帧端；空=按 extend_direction 自动推导
     extend_no_audio: bool = False  # :no-audio 不续接原音频（音画不对齐时自动补）
