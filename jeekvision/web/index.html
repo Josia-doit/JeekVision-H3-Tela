@@ -4678,7 +4678,8 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 </div>
               </div>
               <div class="jv-nb-pill-switch" id="jvNbAudioSwitch" style="align-self:stretch;">
-                <button type="button" data-val="sound" class="active" style="flex:1;" onclick="jvNbSetAudioMode('sound')" data-i18n-key="nb.soundVideo" data-tip="有声视频：由引擎按提示词原生生成与画面同步的声音（对白、环境音与音效）。">有声视频</button>
+                <button type="button" data-val="sound" class="active" style="flex:1;" onclick="jvNbSetAudioMode('sound')" data-i18n-key="nb.soundVideo" data-tip="有声视频（自动）：由引擎按提示词原生生成与画面同步的声音；提示词未写对白/配乐时，模型可能自行补出人声或配乐。想要纯音效请选「仅环境音效」。">有声视频</button>
+                <button type="button" data-val="ambient" style="flex:1;" onclick="jvNbSetAudioMode('ambient')" data-i18n-key="nb.ambientAudio" data-tip="仅环境音效：按官方三段式规范提示词，只生成画面内的自然音效（脚步声、衣物摩擦、雨声等），无对白、无配乐；提示词里写了台词则照常说话。">仅环境音效</button>
                 <button type="button" data-val="silent" style="flex:1;" onclick="jvNbSetAudioMode('silent')" data-i18n-key="nb.silentVideo" data-tip="无声视频：完全不生成音轨（--audio none），出片更快、占用更低。">无声视频</button>
               </div>
             </div>
@@ -28748,6 +28749,7 @@ window.jvNb = {
   stepsMode: 'auto',
   stepsManual: 0,
   silent: false,
+  audioStyle: 'auto',
   negPrompt: '',
   autoSeg: true,
   seed: -1,
@@ -28918,6 +28920,7 @@ function jvNbBuildPayload() {
     size,
     seconds: Number(jvNb.seconds) || 5,
     audio_mode: jvNb.silent ? 'none' : 'generate',
+    audio_style: (!jvNb.silent && jvNb.audioStyle === 'ambient') ? 'ambient' : '',
     window_mode: jvNb.autoSeg ? 'auto' : 'off',
     window_frames: 141,
     window_overlap: 39,
@@ -28993,7 +28996,7 @@ function jvNbSyncSegs() {
   sync('jvNbCfgMode', jvNb.cfgMode);
   sync('jvNbStepsMode', jvNb.stepsMode);
   sync('jvNbSegSwitch', jvNb.autoSeg ? 'on' : 'off');
-  sync('jvNbAudioSwitch', jvNb.silent ? 'silent' : 'sound');
+  sync('jvNbAudioSwitch', jvNb.silent ? 'silent' : (jvNb.audioStyle === 'ambient' ? 'ambient' : 'sound'));
   sync('jvNbAutoManSwitch', jvNb.configMode);
   sync('jvNbPrioritySwitch', jvNb.priority);
   jvNbEl('jvNbPrioritySwitch')?.classList.toggle('jv-nb-hide', jvNb.configMode === 'manual');
@@ -29060,6 +29063,7 @@ function jvNbSetPriority(v) {
 }
 function jvNbSetAudioMode(v) {
   jvNb.silent = v === 'silent';
+  jvNb.audioStyle = (!jvNb.silent && v === 'ambient') ? 'ambient' : 'auto';
   jvNbSyncSegs();
   jvNbRenderIdleSpec();
   jvNbSchedulePlan();
@@ -29641,7 +29645,7 @@ function jvNbPlanFingerprint() {
     m: jvNb.mode, sec: jvNb.seconds, asp: jvNb.aspect, q: jvNb.quality, pr: jvNb.priority,
     cfg: jvNb.cfgMode === 'auto' ? 1.0 : jvNb.cfgManual,
     stp: jvNb.stepsMode === 'auto' ? 0 : jvNb.stepsManual,
-    si: jvNb.silent, as: jvNb.autoSeg,
+    si: jvNb.silent, st: jvNb.audioStyle, as: jvNb.autoSeg,
     mp: jvNbResolvedMp(), pt: jvNbPreferTier(), seed: jvNb.seed,
     ms: (appStatus?.models?.available_dit || []).map(x => x.filename || '').join('|'),
     cm: jvNb.customMode, ck: jvNb.custom.checkpoint, te: jvNb.custom.text_encoder,
@@ -30013,7 +30017,7 @@ function jvNbRenderIdleSpec() {
   const freshPlan = jvNb.plan?.effective && jvNb.planKey === jvNbPlanFingerprint();
   const aspect = jvNb.aspect === 'auto' ? jvNbEV('自动比例', 'Auto aspect') : jvNb.aspect;
   const size = (freshPlan && jvNb.plan.effective.size) ? jvNb.plan.effective.size : jvNbResolvedSize(jvNbResolvedAspect(), jvNbResolvedMp());
-  el.textContent = `${aspect} · ${jvNb.seconds}s · ${size} · ${jvNb.silent ? jvNbEV('静音', 'Muted') : jvNbEV('原生配音', 'Native audio')}`;
+  el.textContent = `${aspect} · ${jvNb.seconds}s · ${size} · ${jvNb.silent ? jvNbEV('静音', 'Muted') : (jvNb.audioStyle === 'ambient' ? jvNbEV('环境音效', 'Ambient SFX') : jvNbEV('原生配音', 'Native audio'))}`;
 }
 function jvNbRenderStatusPill() {
   const el = jvNbEl('jvNbStatusPill');

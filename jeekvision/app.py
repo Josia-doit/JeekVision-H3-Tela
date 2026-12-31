@@ -9037,6 +9037,7 @@ class VideoGenReq(Tela520Fields):
     window_blend: str = "warmup"  # auto | pin | average | warmup
     window_rope: str = "local"  # local | global
     audio_mode: str = "generate"  # generate | forced | custom_file | none
+    audio_style: str = ""  # "" | ambient — 仅环境音效：裸提示词规范成官方三段式（画内音效 + non_diegetic_music: N/A），不加对白与配乐
     audio_slice: str = ""  # <start>-<end> — 0.5.19 音频片段对白锁，作用于 audio_file
     seed: int = -1
     swiglu_quant: str = "on"  # on | off
@@ -14545,6 +14546,11 @@ def _normalize_shots_payload(
 # AI 强化路径的 system prompt 规则挡不住 keep_raw_prompt / 直接粘贴的原始 prompt，
 # 因此在实际写入 prompt 文件前再兜一层，覆盖所有来源（含六段式、多 beat ||）。
 _NOSPEECH_GUARD_MARK = "AUDIO SAFETY / HIGHEST PRIORITY"
+_AMBIENT_SOUNDSCAPE_TEXT = (
+    "Natural diegetic sound only, matching the on-screen action and environment: clear physical foley "
+    "such as footsteps, clothing rustle and object handling, blended with the ambient background sound "
+    "of the scene. No dialogue, no singing, no voice-over, no music."
+)
 _NOSPEECH_GUARD = (
     "\n\n[" + _NOSPEECH_GUARD_MARK + "] All characters are strictly NON-VOCAL. "
     "Produce NO spoken words, NO dialogue, NO whisper, NO murmur, NO singing, NO voice-over and NO "
@@ -14946,6 +14952,27 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     elif submode == "standard" and req.ref_image.strip():
         if not req.keep_raw_prompt and "<Picture 1>" not in prompt and not _is_complete_prompt(prompt):
             prompt = f"Animate <Picture 1>: {prompt}"
+
+    # 「仅环境音效」音频风格：把裸提示词规范成官方三段式 —— 正文不加对白、overall_soundscape
+    # 正面枚举画内音效、non_diegetic_music 显式写 N/A（官方指南：留空模型会自行补乐），
+    # 避免模型自由发挥补对白/配乐。提示词已含 <d> 台词或已是完整结构时尊重原文，不重复包装。
+    # 注入发生在自动节拍编排之前，音频尾段会随 _ensure_beats_carry_sections 传递到每个 beat。
+    if (
+        str(getattr(eff_req, "audio_style", "") or "").strip().lower() == "ambient"
+        and str(getattr(eff_req, "audio_mode", "generate") or "generate").strip().lower() != "none"
+        and not _has_verbatim_dialogue(prompt)
+        and not _is_complete_prompt(prompt)
+    ):
+        _amb_body = prompt.strip()
+        if submode == "multiref":
+            prompt = f"{_amb_body}\n\noverall_soundscape: {_AMBIENT_SOUNDSCAPE_TEXT}\n\nnon_diegetic_music: N/A"
+        else:
+            prompt = (
+                f"integrated_multimodal_description: [Shot 1] {_amb_body}\n\n"
+                f"overall_soundscape: {_AMBIENT_SOUNDSCAPE_TEXT}\n\nnon_diegetic_music: N/A"
+            )
+        eff_req = eff_req.model_copy(update={"prompt": prompt})
+        TASKS.log("🔊 已启用「仅环境音效」：官方三段式声场注入（无对白、无配乐，仅画内音效），用户原文未改动。")
 
     # 自动节拍编排：用户只写一段提示词；低显存/长视频时系统自动拆成递进 || 节拍，
     # 每个窗口演自己那段，既降显存又不重演。用户原文与 UI 不变，仅执行副本被改写。

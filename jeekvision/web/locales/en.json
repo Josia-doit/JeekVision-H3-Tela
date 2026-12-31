@@ -5618,6 +5618,7 @@
   "nb.silentShort": "Mute Video",
   "nb.fullPass": "Single Pass",
   "nb.soundVideo": "With Audio",
+  "nb.ambientAudio": "Ambient SFX",
   "nb.silentVideo": "Muted",
   "nb.negBtn": "Negative",
   "nb.negTitle": "Negative Prompt",

@@ -3225,6 +3225,7 @@
   "nb.silentShort": "视频静音",
   "nb.fullPass": "整段直出",
   "nb.soundVideo": "有声视频",
+  "nb.ambientAudio": "仅环境音效",
   "nb.silentVideo": "无声视频",
   "nb.negBtn": "负向提示词",
   "nb.negTitle": "负向提示词",
