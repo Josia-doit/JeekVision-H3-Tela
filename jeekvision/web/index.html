@@ -2499,7 +2499,7 @@ html[data-theme="dark"] .jv-ex-media-float {
 .jv-ex-asset-cell.dragging { opacity:.45; }
 .jv-ex-asset-cell:hover { border-color:var(--purple); }
 .jv-ex-asset-cell.ref-used { outline:2px solid var(--purple); outline-offset:-2px; }
-.jv-ex-asset-cell.placeholder { border-style:dashed; cursor:pointer; gap:3px; }
+.jv-ex-asset-cell.placeholder { border-style:dashed; cursor:pointer; gap:5px; flex-direction:column; }
 .jv-ex-asset-cell.placeholder:hover { border-color:var(--purple); }
 .jv-ex-asset-cell.placeholder.ph-image { background:var(--ph-img-bg); border-color:var(--ph-img-bd); color:var(--ph-img-ink); }
 .jv-ex-asset-cell.placeholder.ph-video { background:var(--ph-vid-bg); border-color:var(--ph-vid-bd); color:var(--ph-vid-ink); }
@@ -2510,10 +2510,10 @@ html[data-theme="dark"] .jv-ex-media-float {
 .jv-ex-asset-cell .jv-ex-asset-ico.kind-video { color:var(--ph-vid-ink); }
 .jv-ex-asset-cell .jv-ex-asset-ico.kind-audio { color:var(--ph-aud-ink); }
 .jv-ex-asset-cell .jv-ex-asset-ico svg { width:19px; height:19px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-.jv-ex-asset-cell.placeholder .jv-ex-asset-ico { position:static; transform:none; width:28px; height:28px; background:transparent; box-shadow:none; color:inherit; }
-.jv-ex-asset-cell.placeholder .jv-ex-asset-ico svg { width:26px; height:26px; }
+.jv-ex-asset-cell.placeholder .jv-ex-asset-ico { position:static; transform:none; width:50%; aspect-ratio:1/1; border:1.5px solid currentColor; border-radius:8px; background:transparent; box-shadow:none; color:inherit; display:flex; align-items:center; justify-content:center; opacity:.8; }
+.jv-ex-asset-cell.placeholder .jv-ex-asset-ico svg { width:52%; height:52%; }
 .jv-ex-asset-cell .jv-ex-asset-tag { position:absolute; left:0; right:0; bottom:0; text-align:center; font-size:10px; font-weight:700; padding:2px 0; background:rgba(30,24,51,.78); color:#fff; pointer-events:none; }
-.jv-ex-asset-cell.placeholder .jv-ex-ph-lbl { font-size:10px; font-weight:700; color:inherit; opacity:.85; }
+.jv-ex-asset-cell.placeholder .jv-ex-ph-lbl { width:50%; text-align:center; font-size:9.5px; font-weight:700; color:inherit; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .jv-ex-asset-cell .jv-ex-asset-x { position:absolute; top:2px; right:2px; width:16px; height:16px; border:none; border-radius:50%; background:rgba(17,17,27,.68); color:#fff; font-size:11px; line-height:16px; text-align:center; padding:0; cursor:pointer; }
 .jv-ex-asset-empty { grid-column:1/-1; height:76px; border:1px dashed var(--line-hover); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:11px; color:var(--ink-3); }
 #jvExSrcBox { background:var(--surface); border:1px solid var(--line); box-shadow:var(--sh-sm); }
@@ -2774,9 +2774,9 @@ input.jv-nb-num-inp:read-only { color:var(--ink-3); cursor:default; }
 .jv-nb-media-btn .jv-nb-media-prev { display:block; position:relative; width:92px; height:92px; border-radius:8px; overflow:hidden; background:var(--soft); }
 .jv-nb-media-btn .jv-nb-media-prev img { width:100%; height:100%; object-fit:cover; display:block; }
 .jv-nb-media-btn .jv-nb-mp-half { position:absolute; inset:0; }
-/* 分界线按钟面 5 分（30°）到 35 分（210°）方位：上端点 (75,6.7)、下端点 (25,93.3) */
-.jv-nb-media-btn .jv-nb-mp-first { clip-path:polygon(0 0, 75% 6.7%, 25% 93.3%, 0 100%); }
-.jv-nb-media-btn .jv-nb-mp-last { clip-path:polygon(75% 6.7%, 100% 0, 100% 100%, 25% 93.3%); }
+/* 分界线按钟面 5 分（30°）到 35 分（210°）方位：线与方框边缘交点 上(78.9,0)、下(21.1,100)，两个楔形完整铺满无缺口 */
+.jv-nb-media-btn .jv-nb-mp-first { clip-path:polygon(0 0, 78.9% 0, 21.1% 100%, 0 100%); }
+.jv-nb-media-btn .jv-nb-mp-last { clip-path:polygon(78.9% 0, 100% 0, 100% 100%, 21.1% 100%); }
 .jv-nb-media-btn .jv-nb-mp-ph { position:absolute; display:flex; align-items:center; justify-content:center; color:var(--ink-3); opacity:.6; }
 .jv-nb-media-btn .jv-nb-mp-first .jv-nb-mp-ph { top:8px; left:8px; }
 .jv-nb-media-btn .jv-nb-mp-last .jv-nb-mp-ph { bottom:8px; right:8px; }
@@ -2784,12 +2784,13 @@ input.jv-nb-num-inp:read-only { color:var(--ink-3); cursor:default; }
 .jv-nb-media-btn .jv-nb-mp-line { position:absolute; inset:0; width:100%; height:100%; color:var(--purple); opacity:.9; pointer-events:none; }
 .jv-nb-media-btn .jv-nb-mp-ref { display:flex; flex-direction:column; gap:2px; padding:3px; box-sizing:border-box; }
 .jv-nb-media-btn .jv-nb-mp-row { display:grid; gap:2px; min-height:0; flex:1; }
-.jv-nb-media-btn .jv-nb-mp-row.r4 { grid-template-columns:repeat(4,1fr); flex:3; grid-auto-rows:1fr; }
+.jv-nb-media-btn .jv-nb-mp-row.ri { flex:3; grid-auto-rows:1fr; }
 .jv-nb-media-btn .jv-nb-mp-row.r3 { grid-template-columns:repeat(3,1fr); }
-.jv-nb-media-btn .jv-nb-mp-cell { display:block; min-width:0; min-height:0; border-radius:3px; overflow:hidden; background:var(--soft); }
+.jv-nb-media-btn .jv-nb-mp-cell { position:relative; display:block; min-width:0; min-height:0; border-radius:3px; overflow:hidden; background:var(--soft); }
 .jv-nb-media-btn .jv-nb-mp-cell svg { width:100%; height:100%; display:block; }
 .jv-nb-media-btn .jv-nb-mp-cell.is-audio { display:flex; align-items:center; justify-content:center; background:var(--blue-s); color:var(--purple); }
 .jv-nb-media-btn .jv-nb-mp-cell.is-audio svg { width:72%; height:64%; }
+.jv-nb-media-btn .jv-nb-mp-tag { position:absolute; left:1px; bottom:1px; font-size:7px; line-height:1; font-weight:700; letter-spacing:.2px; padding:1.5px 2px; border-radius:2px; background:rgba(30,24,51,.72); color:#fff; pointer-events:none; }
 .jv-nb-media-btn.has-preview { border-style:solid; background:var(--surface); }
 .jv-nb-media-btn.has-preview:hover { background:var(--blue-s); }
 /* 首尾帧独立面板：只有首帧与尾帧两个占位格子 */
@@ -27792,10 +27793,10 @@ function jvExRenderAssets() {
       onclick="jvExCellClick('${k}',${it.idx})" data-tip="${esc(jvExEV('点击上传/替换 · 双击放大预览 · 拖动排序', 'Click to upload/replace · double-click to preview · drag to reorder'))}" title="${esc(it.name || '')}">${thumb}<span class="jv-ex-asset-tag">${esc(tag)}</span><button type="button" class="jv-ex-asset-x" onclick="event.stopPropagation();jvExRemoveAsset(${it.idx})">×</button></div>`;
   };
   const uploadTip = kind => esc(jvExEV('点击上传' + ({ image: '图片', video: '视频', audio: '音频' }[kind] || '') + '素材', 'Click to upload ' + JV_EX_ASSET_PREFIX[kind] + ' media'));
-  const placeholder = (kind) => `<div class="jv-ex-asset-cell placeholder ph-${kind}" onclick="jvExPickMedia('${kind}')" data-tip="${uploadTip(kind)}"><span class="jv-ex-asset-ico">${JV_EX_ASSET_ICONS[kind]}</span><span class="jv-ex-ph-lbl">${JV_EX_ASSET_PREFIX[kind]}</span></div>`;
-  const imgCells = groups.image.slice(0, 12).map(cellHtml).concat(Array(Math.max(0, 12 - groups.image.length)).fill(null).map(() => placeholder('image'))).join('');
-  const vidCells = groups.video.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.video.length)).fill(null).map(() => placeholder('video'))).join('');
-  const audCells = groups.audio.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.audio.length)).fill(null).map(() => placeholder('audio'))).join('');
+  const placeholder = (kind, n) => `<div class="jv-ex-asset-cell placeholder ph-${kind}" onclick="jvExPickMedia('${kind}')" data-tip="${uploadTip(kind)}"><span class="jv-ex-asset-ico">${JV_EX_ASSET_ICONS[kind]}</span><span class="jv-ex-ph-lbl">${JV_EX_ASSET_PREFIX[kind]}${n ? ' ' + n : ''}</span></div>`;
+  const imgCells = groups.image.slice(0, 12).map(cellHtml).concat(Array(Math.max(0, 12 - groups.image.length)).fill(null).map((_, j) => placeholder('image', groups.image.length + j + 1))).join('');
+  const vidCells = groups.video.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.video.length)).fill(null).map((_, j) => placeholder('video', groups.video.length + j + 1))).join('');
+  const audCells = groups.audio.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.audio.length)).fill(null).map((_, j) => placeholder('audio', groups.audio.length + j + 1))).join('');
   grid.innerHTML = `<div class="jv-ex-assets-sec"><div class="jv-ex-assets-hd">${jvExEV('图像 · 最多 12 张（Picture 1–12）', 'Images · up to 12 (Picture 1–12)')}</div><div class="jv-ex-assets-row">${imgCells}</div></div>`
     + `<div class="jv-ex-va-split"><div class="jv-ex-assets-sec"><div class="jv-ex-assets-hd">${jvExEV('视频 · 最多3个（Video 1-3）', 'Videos · up to 3 (Video 1-3)')}</div><div class="jv-ex-assets-row">${vidCells}</div></div>`
     + `<div class="jv-ex-assets-sec"><div class="jv-ex-assets-hd">${jvExEV('音频 · 最多3个（Audio 1-3）', 'Audio · up to 3 (Audio 1-3)')}</div><div class="jv-ex-assets-row">${audCells}</div></div></div>`;
@@ -29415,10 +29416,10 @@ function jvNbRenderMediaFloat() {
       onclick="jvNbCellClick('${k}',${it.idx})" data-tip="${esc(jvNbEV('点击上传/替换 · 双击放大预览 · 拖动排序', 'Click to upload/replace · double-click to preview · drag to reorder'))}" title="${esc(it.name || '')}">${thumb}<button type="button" class="jv-ex-asset-tag" onclick="event.stopPropagation();jvNbInsertTag(event,'${esc(tag)}')" data-tip="${esc(jvNbEV('点击插入引用标签到提示词', 'Insert reference tag into prompt'))}">${esc(tag)}</button><button type="button" class="jv-ex-asset-x" onclick="event.stopPropagation();jvNbRemoveAsset(${it.idx})">×</button></div>`;
   };
   const uploadTip = kind => esc(jvNbEV('点击上传' + ({ image: '图片', video: '视频', audio: '音频' }[kind] || '') + '素材', 'Click to upload ' + JV_NB_ASSET_PREFIX[kind] + ' media'));
-  const placeholder = kind => `<div class="jv-ex-asset-cell placeholder ph-${kind}" onclick="jvNbPickMedia('${kind}')" data-tip="${uploadTip(kind)}"><span class="jv-ex-asset-ico">${JV_NB_ASSET_ICONS[kind]}</span><span class="jv-ex-ph-lbl">${JV_NB_ASSET_PREFIX[kind]}</span></div>`;
-  const imgCells = groups.image.slice(0, 12).map(cellHtml).concat(Array(Math.max(0, 12 - groups.image.length)).fill(null).map(() => placeholder('image'))).join('');
-  const vidCells = groups.video.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.video.length)).fill(null).map(() => placeholder('video'))).join('');
-  const audCells = groups.audio.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.audio.length)).fill(null).map(() => placeholder('audio'))).join('');
+  const placeholder = (kind, n) => `<div class="jv-ex-asset-cell placeholder ph-${kind}" onclick="jvNbPickMedia('${kind}')" data-tip="${uploadTip(kind)}"><span class="jv-ex-asset-ico">${JV_NB_ASSET_ICONS[kind]}</span><span class="jv-ex-ph-lbl">${JV_NB_ASSET_PREFIX[kind]}${n ? ' ' + n : ''}</span></div>`;
+  const imgCells = groups.image.slice(0, 12).map(cellHtml).concat(Array(Math.max(0, 12 - groups.image.length)).fill(null).map((_, j) => placeholder('image', groups.image.length + j + 1))).join('');
+  const vidCells = groups.video.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.video.length)).fill(null).map((_, j) => placeholder('video', groups.video.length + j + 1))).join('');
+  const audCells = groups.audio.slice(0, 3).map(cellHtml).concat(Array(Math.max(0, 3 - groups.audio.length)).fill(null).map((_, j) => placeholder('audio', groups.audio.length + j + 1))).join('');
   const modeTip = jvNb.mode === 'fl2v'
     ? `<div style="font-size:10.5px;color:var(--ink-3);margin-bottom:4px;">${esc(jvNbEV('首尾帧模式按图片顺序取第 1 / 第 2 张作为首帧 / 尾帧', 'First/last mode uses the 1st / 2nd image as first / last frame'))}</div>`
     : '';
@@ -29468,7 +29469,7 @@ const JV_NB_MEDIA_SVG = {
 };
 /* 「添加媒体」按钮上传后的缩略预览（仅新手模式）：
    首尾帧 = 方框内钟面 5 分（右上）→ 35 分（左下）对角分半，左上首帧 / 右下尾帧（只传其一则只显示一半）；
-   参考 = 图像 4×3 迷你格 + 视频 1×3 + 音频 1×3（音频无缩略图，用波形图标代替）。 */
+   参考 = 图像自适应格（≤4 张单行平分灌满，5 张起每行 4 个换行）+ 视频 1×3 + 音频 1×3，格内左下角 P/V/A 序号便于 @ 引用。 */
 const JV_NB_WAVE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3 12h.8M6 9v6M9 5.5v13M12 9.5v5M15 3.5v17M18 8v8M20.8 11.5v1"/></svg>';
 function jvNbMediaPreviewHtml() {
   const mode = jvNb.mode;
@@ -29477,19 +29478,30 @@ function jvNbMediaPreviewHtml() {
     if (!imgs.length) return '';
     const ph = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>';
     const half = a => a ? `<img src="${esc(a.url)}" alt="" />` : `<span class="jv-nb-mp-ph">${ph}</span>`;
-    return `<span class="jv-nb-media-prev jv-nb-mp-fl"><span class="jv-nb-mp-half jv-nb-mp-first">${half(imgs[0])}</span><span class="jv-nb-mp-half jv-nb-mp-last">${half(imgs[1])}</span><svg class="jv-nb-mp-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="75" y1="6.7" x2="25" y2="93.3" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></span>`;
+    return `<span class="jv-nb-media-prev jv-nb-mp-fl"><span class="jv-nb-mp-half jv-nb-mp-first">${half(imgs[0])}</span><span class="jv-nb-mp-half jv-nb-mp-last">${half(imgs[1])}</span><svg class="jv-nb-mp-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="78.9" y1="0" x2="21.1" y2="100" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></span>`;
   }
   if (mode === 'ref2v') {
     const groups = { image: [], video: [], audio: [] };
     jvNb.assets.forEach(a => groups[jvNbKind(a)].push(a));
     if (!groups.image.length && !groups.video.length && !groups.audio.length) return '';
-    const cell = (a, k) => k === 'audio'
-      ? `<span class="jv-nb-mp-cell is-audio">${JV_NB_WAVE_SVG}</span>`
-      : `<span class="jv-nb-mp-cell"><img src="${esc(k === 'video' ? stThumbUrl({ url: a.url, media_type: 'video', name: a.name }) : a.url)}" alt="" /></span>`;
+    const cell = (a, k, n) => {
+      const tag = `<span class="jv-nb-mp-tag">${k === 'image' ? 'P' : k === 'video' ? 'V' : 'A'}${n}</span>`;
+      const inner = k === 'audio'
+        ? JV_NB_WAVE_SVG
+        : `<img src="${esc(k === 'video' ? stThumbUrl({ url: a.url, media_type: 'video', name: a.name }) : a.url)}" alt="" />`;
+      return `<span class="jv-nb-mp-cell${k === 'audio' ? ' is-audio' : ''}">${inner}${tag}</span>`;
+    };
+    const imgs = groups.image.slice(0, 12);
+    let imgRows = '';
+    if (imgs.length <= 4) {
+      imgRows = `<span class="jv-nb-mp-row ri" style="grid-template-columns:repeat(${imgs.length},1fr)">${imgs.map((a, i) => cell(a, 'image', i + 1)).join('')}</span>`;
+    } else {
+      for (let r = 0; r < imgs.length; r += 4) imgRows += `<span class="jv-nb-mp-row ri">${imgs.slice(r, r + 4).map((a, i) => cell(a, 'image', r + i + 1)).join('')}</span>`;
+    }
     let html = '<span class="jv-nb-media-prev jv-nb-mp-ref">';
-    if (groups.image.length) html += `<span class="jv-nb-mp-row r4">${groups.image.slice(0, 12).map(a => cell(a, 'image')).join('')}</span>`;
-    if (groups.video.length) html += `<span class="jv-nb-mp-row r3">${groups.video.slice(0, 3).map(a => cell(a, 'video')).join('')}</span>`;
-    if (groups.audio.length) html += `<span class="jv-nb-mp-row r3">${groups.audio.slice(0, 3).map(a => cell(a, 'audio')).join('')}</span>`;
+    if (imgs.length) html += imgRows;
+    if (groups.video.length) html += `<span class="jv-nb-mp-row r3">${groups.video.slice(0, 3).map((a, i) => cell(a, 'video', i + 1)).join('')}</span>`;
+    if (groups.audio.length) html += `<span class="jv-nb-mp-row r3">${groups.audio.slice(0, 3).map((a, i) => cell(a, 'audio', i + 1)).join('')}</span>`;
     return html + '</span>';
   }
   return '';
