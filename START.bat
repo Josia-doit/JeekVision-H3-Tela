@@ -12,7 +12,7 @@ title JeekVision-H3-Tela
 color 07
 cls
 echo =====================================================================
-echo ★★  吉客视界 · JeekVision-H3-Tela v0.1.8  ★★
+echo ★★  吉客视界 · JeekVision-H3-Tela v0.1.9-beta  ★★
 echo ---------------------------------------------------------------------
 echo Build on the open-source project sfumato-ai/tela
 echo ---------------------------------------------------------------------

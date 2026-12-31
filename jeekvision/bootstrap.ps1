@@ -1,4 +1,4 @@
-﻿# JeekVision-H3-Tela v0.1.8 启动引导 (UTF-8 with BOM)
+﻿# JeekVision-H3-Tela v0.1.9-beta 启动引导 (UTF-8 with BOM)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8

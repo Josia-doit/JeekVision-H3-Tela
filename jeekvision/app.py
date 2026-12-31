@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""吉客视界 v0.1.8 —— 可视化创作工作台与出片后端。"""
+"""吉客视界 v0.1.9-beta —— 可视化创作工作台与出片后端。"""
 
 from __future__ import annotations
 
@@ -85,13 +85,13 @@ from jeekvision.updater import (
     validate_update_archive,
 )
 
-APP_VERSION = "0.1.8"
+APP_VERSION = "0.1.9-beta"
 # 前端每次 API 请求通过 X-JeekVision-Frontend-Version 上报实际加载的页面版本，
 # 写进运行日志；与 APP_VERSION 不一致时可直接暴露「浏览器缓存了旧页面」类问题。
 _LAST_FRONTEND_VERSION = ""
 # 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随引擎升级同步上调。
 RECOMMENDED_TELA_VERSION = "0.5.19"
-BEST_TELA_VERSION = "0.6.1"
+BEST_TELA_VERSION = "0.6.3"
 # 引擎约 600MB，默认引导手动下载；gh-proxy 为国内加速镜像。
 TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
 # 官方每个版本同时发布 cu134 / cu128 两个构建，两版功能同版本、只差 CUDA 运行库：
@@ -1531,6 +1531,8 @@ _STATIC_CAPABILITIES: dict[str, Any] = {
         "save_request": True,      # --save-request <path.safetensors> 导出可复现请求
         "decode_subcommand": True, # tela decode <seg1.safetensors> ... -o <out> 独立纯 VAE 解码
         "decode_off": True,        # --decode off（或 -o *.safetensors）只采样不解码，落盘 latent
+        # 0.6.3 新增能力（--lora 的 :sigma= / :blocks= 门控）
+        "lora_gating": True,
     },
 }
 
@@ -1578,6 +1580,8 @@ _CAP_FLAG_TOKENS: dict[str, str] = {
     "save_request": "--save-request",
     "decode_subcommand": "tela decode <seg1.safetensors>",
     "stop_after_step": "--stop-after-step",
+    # 0.6.3 新增
+    "lora_gating": "[:sigma=<lo>..<hi>]",
 }
 
 
@@ -1708,7 +1712,8 @@ def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dic
                     "spectral", "video_codec", "latent_upscaler",
                     "extend_latent", "prefix_noise_aug", "gpu_limit", "qkv_chunk",
                     "preload_codecs", "strict_fastpath", "save_request",
-                    "decode_subcommand", "decode_off", "stop_after_step"):
+                    "decode_subcommand", "decode_off", "stop_after_step",
+                    "lora_gating"):
             feats[cap] = False
         data["features"] = feats
     data["preview_endpoint"] = detect_preview_endpoint(target)
@@ -3979,6 +3984,38 @@ def parse_extra_cli_args(raw: str) -> list[str]:
     return out
 
 
+def _accel_lora_speed_rank(name: str) -> int:
+    """0=4步最快，1=Pika 6步，2=8步/LightX2V，3=其它加速 LoRA。"""
+    low = (name or "").lower()
+    if "4step" in low or "4_step" in low:
+        return 0
+    fam = infer_lora_family(low)
+    if fam == "pika":
+        return 1
+    if "8step" in low or "8_step" in low or fam in ("lightx2v", "pika_8step"):
+        return 2
+    return 3
+
+
+def pick_fastest_accel_lora(loras: list[dict[str, Any]], ckpt_name: str = "", prefer_role: str = "") -> str:
+    """按已安装加速 LoRA 从最快到最慢逐级降级：4步 → 6步 → 8步，一个都没装则返回空串。"""
+    cands = []
+    for l in (loras or []):
+        fn = str(l.get("filename") or "").strip()
+        if not fn or not is_distill_accel_lora(fn):
+            continue
+        if infer_lora_role(fn) in ("codecopsd", "dwd_adapter"):
+            continue  # 码流适配器与 DWD 适配器不是步数加速 LoRA
+        cands.append(fn)
+    if not cands:
+        return ""
+    want = infer_ckpt_role(ckpt_name) or prefer_role or ""
+    return sorted(
+        cands,
+        key=lambda fn: (_accel_lora_speed_rank(fn), 0 if (want and infer_lora_role(fn) == want) else 1, fn.lower()),
+    )[0]
+
+
 def resolve_auto_checkpoint_and_lora(
     models_dir: str,
     requested_ckpt: str,
@@ -3988,6 +4025,8 @@ def resolve_auto_checkpoint_and_lora(
     *,
     prefer_precision: str = "",
     allow_missing_for_preview: bool = False,
+    auto_accel_ladder: bool = False,
+    force_accel: bool = False,
 ) -> tuple[str, str]:
     """Resolves 'auto' checkpoint/LoRA while 100% respecting any explicit user selection."""
     scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
@@ -4040,12 +4079,6 @@ def resolve_auto_checkpoint_and_lora(
         else:
             raise RuntimeError("未检测到可用的 MiniMax-H3 主模型，请先在顶部『模型管理』下载或关联 ComfyUI 目录。")
 
-    req_lora_early = (requested_lora or "").strip()
-    if (prefer_role in ("remake_swap", "remake_edit")
-            or infer_ckpt_role(final_ckpt) in ("remake_swap", "remake_edit")) \
-            and (not req_lora_early or req_lora_early == "auto"):
-        return final_ckpt, "none"
-
     # 用户明确指定了底座时不再自动叠加加速 LoRA；只有底座仍是 auto（自动匹配最佳底座）才做自动匹配。
     ckpt_explicit = bool((requested_ckpt or "").strip()) and requested_ckpt != "auto"
     lora_auto = (not (requested_lora or "").strip()) or (requested_lora or "").strip() == "auto"
@@ -4071,6 +4104,10 @@ def resolve_auto_checkpoint_and_lora(
         ckpt_low = final_ckpt.lower()
         if "image" in ckpt_low:
             final_lora = "none"
+        elif auto_accel_ladder:
+            # 仅数字人自动选模启用速度阶梯：按已安装加速 LoRA 从 4 步 → 6 步 → 8 步逐级降级，
+            # 同档优先匹配底座角色；一个都没装时返回 none，由前端/日志给出提示。
+            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role) or "none"
         elif "fl2va" in ckpt_low:
             matched = next((l["filename"] for l in loras if "fl2v_turbo_8step" in l["filename"].lower()), "")
             if not matched:
@@ -4082,6 +4119,10 @@ def resolve_auto_checkpoint_and_lora(
             else:
                 matched = next((l["filename"] for l in loras if l["role"] == "ref2va" and is_accel_lora(l["filename"])), "")
                 final_lora = matched or "none"
+        # 新手模式兜底：跨角色自动选底座（如 16G+ 的 int8 Ref2VA 被 FL2VA 复用）时，
+        # 原逻辑会返回 none 导致 25 步整段直出；强制从已安装加速 LoRA 中按角色优先级挑选。
+        if force_accel and final_lora == "none" and "image" not in ckpt_low:
+            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role) or "none"
     else:
         final_lora = req_lora
 
@@ -4099,19 +4140,51 @@ def resolve_dwd_adapter(models_dir: str, requested_dwd: str, gpu_cc: int = 0) ->
     return raw
 
 
-def _format_lora_spec(lora_file: str, strength: float, lora_mode: str, is_lowbit_ckpt: bool) -> str:
+def _normalize_lora_gate(sigma_range: str = "", blocks_spec: str = "") -> tuple[str, str]:
+    """0.6.3 LoRA 门控归一化：:sigma=<lo>..<hi>（闭区间 [0,1]）与 :blocks=<spec>（如 0..41 / 0,5..12）。
+    非法或空字符串返回空串，保证老请求零影响。"""
+    s = (sigma_range or "").strip().lower().replace("：", ":")
+    if s.startswith(":sigma="):
+        s = s[7:]
+    elif s.startswith("sigma="):
+        s = s[6:]
+    sigma = ""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*\.\.\s*(\d+(?:\.\d+)?)", s)
+    if m:
+        lo, hi = float(m.group(1)), float(m.group(2))
+        if 0.0 <= lo <= hi <= 1.0:
+            sigma = f":sigma={lo:g}..{hi:g}"
+    b = (blocks_spec or "").strip().lower().replace("：", ":")
+    if b.startswith(":blocks="):
+        b = b[8:]
+    elif b.startswith("blocks="):
+        b = b[7:]
+    b = b.replace(" ", "")
+    blocks = ""
+    if re.fullmatch(r"\d+(?:\.\.\d+)?(?:,\d+(?:\.\.\d+)?)*", b):
+        blocks = f":blocks={b}"
+    return sigma, blocks
+
+
+def _format_lora_spec(
+    lora_file: str, strength: float, lora_mode: str, is_lowbit_ckpt: bool,
+    sigma_range: str = "", blocks_spec: str = "",
+) -> str:
     s = max(0.0, min(2.0, float(strength if strength is not None else 1.0)))
     mode = (lora_mode or "auto").strip().lower()
     # Hard engine rule (tela.dll): pre-quantized NVFP4/INT4 checkpoints NEVER support :fold
     if is_lowbit_ckpt:
-        return f"{lora_file}:{s:g}:branch"
-    if mode == "branch":
-        return f"{lora_file}:{s:g}:branch"
-    if mode == "fold":
-        return f"{lora_file}:{s:g}:fold"
-    if mode == "ref":
-        return f"{lora_file}:{s:g}:ref"
-    return f"{lora_file}:{s:g}"
+        mode = "branch"
+    sigma, blocks = _normalize_lora_gate(sigma_range, blocks_spec) if engine_supports("lora_gating") else ("", "")
+    # 官方 0.6.3 约束：:sigma= 仅 :branch；:blocks= 仅 :fold/:branch（:ref 不支持）。
+    if sigma and mode == "ref":
+        sigma = ""
+    if sigma:
+        mode = "branch"
+    if blocks and mode == "ref":
+        blocks = ""
+    base = f"{lora_file}:{s:g}:{mode}" if mode in ("branch", "fold", "ref") else f"{lora_file}:{s:g}"
+    return f"{base}{sigma}{blocks}"
 
 
 def _append_extra_loras(
@@ -4337,7 +4410,8 @@ def with_ram_budget(cmd: list[str], flag: str) -> list[str]:
 
 def host_ram_headroom_failed() -> bool:
     """True when tela 0.5.26 aborted on the decoded-frames host RAM precheck."""
-    for line in reversed((TASKS.history or [])[-40:]):
+    # TASKS.history 是 deque（不支持切片），必须先转 list 再取尾部窗口。
+    for line in reversed(list(TASKS.history)[-40:]):
         if "decoded video frames" in line and "headroom" in line:
             return True
     return False
@@ -4605,6 +4679,8 @@ def append_compat_engine_flags(
     # ===== tela 0.6.0 新增参数 =====
     # 1) --extend 续写锚点：<path>[:<frames>][:at=<idx>][:head|:tail][:no-audio][:soft]
     #    路径可为已有视频，或 tela 无损潜变量 .safetensors（跳过 VAE 编码，无损接续）。
+    #    前向续写(before)=取素材开头 N 帧冻结到新视频结尾(:at=-N:head)；
+    #    后向续写(after)=取素材结尾 N 帧冻结到新视频开头(:at=0:tail)。
     ex_raw = str(getattr(req, "extend", "") or "").strip().strip('"')
     if ex_raw and ex_raw.lower() not in ("off", "none") and engine_supports("extend"):
         ex_path = Path(ex_raw)
@@ -4622,23 +4698,51 @@ def append_compat_engine_flags(
         else:
             ex_spec = str(ex_path).replace("\\", "/")
             try:
-                ex_frames = int(getattr(req, "extend_frames", 0) or 0)
+                ex_frames = max(0, int(getattr(req, "extend_frames", 0) or 0))
             except (TypeError, ValueError):
                 ex_frames = 0
-            if ex_frames > 0:
-                ex_spec += f":{ex_frames}"
+            direction = str(getattr(req, "extend_direction", "after") or "after").strip().lower()
+            if direction not in ("before", "after"):
+                direction = "after"
+            ex_at_raw = getattr(req, "extend_at", None)
             try:
-                ex_at = int(getattr(req, "extend_at", -1))
+                ex_at = int(ex_at_raw) if ex_at_raw is not None else -1
             except (TypeError, ValueError):
                 ex_at = -1
+            ex_dir = str(getattr(req, "extend_dir", "") or "").strip().lower()
+            if ex_dir not in ("head", "tail"):
+                ex_dir = ""
+            # 新 UI 只给方向和帧数；显式 at/dir 留给 API 直调兼容，避免前端写死引擎参数。
+            if ex_dir == "" and ex_at == -1:
+                if direction == "before":
+                    ex_dir, ex_at = "head", (-ex_frames if ex_frames > 0 else -39)
+                else:
+                    ex_dir, ex_at = "tail", 0
+            if ex_frames > 0:
+                ex_spec += f":{ex_frames}"
             if ex_at != -1:
                 ex_spec += f":at={ex_at}"
-            ex_dir = str(getattr(req, "extend_dir", "") or "").strip().lower()
-            if ex_dir in ("head", "tail") and engine_supports("extend_latent"):
+            # :head/:tail 属于 --extend 同一套语法，按 extend 能力放行（sm75/探测兜底时
+            # extend_latent 可能为 False，若按它门禁会让方向与帧数下拉静默失效）。
+            if ex_dir in ("head", "tail") and engine_supports("extend"):
                 ex_spec += f":{ex_dir}"
-            if bool(getattr(req, "extend_no_audio", False)):
+            # 音画对齐：引擎要求续写音画锁在 39+51k 帧长、起点被 51 整除；不满足时自动补
+            # :no-audio 做纯画面过渡，避免 22 帧等档位与 --audio forced 撞车。
+            total_frames = 0
+            for i, tok in enumerate(cmd):
+                if tok == "--frames" and i + 1 < len(cmd):
+                    try:
+                        total_frames = int(cmd[i + 1])
+                    except (TypeError, ValueError):
+                        total_frames = 0
+                    break
+            start = ex_at if ex_at >= 0 else (total_frames + ex_at)
+            av_ok = (ex_frames > 0 and total_frames > 0 and start >= 0
+                     and start + ex_frames <= total_frames
+                     and (ex_frames - 39) % 51 == 0 and start % 51 == 0)
+            if bool(getattr(req, "extend_no_audio", False)) or (ex_frames > 0 and not av_ok):
                 ex_spec += ":no-audio"
-            if bool(getattr(req, "extend_soft", False)) and engine_supports("extend_latent"):
+            if bool(getattr(req, "extend_soft", False)) and engine_supports("extend_latent") and not segmented:
                 ex_spec += ":soft"
             cmd += ["--extend", ex_spec]
 
@@ -4958,6 +5062,8 @@ def select_quant_and_lora_flags(
     keyframe_until: float = 0.9,
     lora_strength: float = 1.0,
     lora_mode: str = "auto",
+    lora_sigma: str = "",
+    lora_blocks: str = "",
     lora2_file: str = "",
     lora2_strength: float = 1.0,
     dwd_adapter: str = "",
@@ -5098,7 +5204,10 @@ def select_quant_and_lora_flags(
     lora_fam = infer_lora_family(lora_file)
     if not has_dwd:
         if lora_file and lora_low not in ("none", ""):
-            flags += ["--lora", _format_lora_spec(lora_file.strip(), lora_strength, lora_mode, is_lowbit)]
+            flags += ["--lora", _format_lora_spec(
+                lora_file.strip(), lora_strength, lora_mode, is_lowbit,
+                sigma_range=lora_sigma, blocks_spec=lora_blocks,
+            )]
         if not is_remake and lora2_file and lora2_file.strip().lower() not in ("none", ""):
             flags += ["--lora", _format_lora_spec(lora2_file.strip(), lora2_strength, lora_mode, is_lowbit)]
 
@@ -5128,6 +5237,8 @@ def select_quant_and_lora_flags(
             samp = "euler"
         elif valid_knots:
             samp = "lcm" if "pika" in lora_low else "euler"
+        elif "4step" in lora_low or "4_step" in lora_low:
+            samp = "euler"
         elif lora_low == "none":
             samp = "" if "image" in ckpt_low else "euler"
         else:
@@ -5139,7 +5250,8 @@ def select_quant_and_lora_flags(
     eff_cfg = float(cfg) if cfg is not None else 1.0
     if eff_cfg > 1.0:
         flags += ["--cfg", f"{eff_cfg:g}"]
-    elif samp == "euler" or lora_low == "none" or lora_fam in ("lightx2v", "pika", "pika_8step") or has_dwd:
+    elif (samp == "euler" or lora_low == "none" or lora_fam in ("lightx2v", "pika", "pika_8step")
+          or "4step" in lora_low or "4_step" in lora_low or has_dwd):
         flags += ["--cfg", "1.0"]
 
     eff_shift = (shift or "").strip()
@@ -6374,7 +6486,7 @@ def compile_video_plan(
     # 与 select_quant_and_lora_flags / _validate 里的 sigma_active 口径保持一致。
     _sigma_active_compile = bool(validate_knots_csv(req.knots))
     has_dwd = bool(resolved_dwd) and not _sigma_active_compile
-    prefer_prec = "int8" if has_dwd else ""
+    prefer_prec = "int8" if has_dwd else str(getattr(req, "prefer_tier", "") or "").strip().lower()
 
     effective_ckpt, effective_lora = resolve_auto_checkpoint_and_lora(
         models_dir,
@@ -6384,6 +6496,7 @@ def compile_video_plan(
         gpu_cc=gpu_cc,
         prefer_precision=prefer_prec,
         allow_missing_for_preview=is_preview,
+        force_accel=bool(getattr(req, "force_accel", False)),
     )
 
     tela_ver = str(doc.get("tela_version") or "")
@@ -6411,6 +6524,20 @@ def compile_video_plan(
         expert_override=bool(req.expert_override),
         remake_mode=remake_mode,
     )
+
+    # Tela 引擎源码 shots.cpp:208/230 硬禁 --shots 与 --decode=off 组合：
+    # 多视频片段不能走采样/解码分步执行（先存 Latent 再独立解码），预览与生成前自检给出明确提示。
+    if submode == "shots" and str(getattr(req, "latent_save_mode", "off") or "off").strip().lower() != "off":
+        _add_conflict(
+            conflicts,
+            cid="latent_save_unsupported_in_shots",
+            layer="L3",
+            severity="warn",
+            hard=False,
+            message="Tela 引擎限制：多视频片段（--shots）与采样/解码分步执行（--decode off）互斥，本次按普通出片，不保存 Latent 文件。",
+            fix_label="关闭保存 Latent",
+            fix_patch={"latent_save_mode": "off"},
+        )
 
     if remake_mode and submode == "shots":
         _add_conflict(
@@ -6559,10 +6686,13 @@ def compile_video_plan(
     raw_wf = int(req.window_frames or 141)
     raw_wo = int(req.window_overlap or default_h3_overlap(raw_wf))
     prompt_beats = count_prompt_window_beats(req.prompt)
+    has_extend = bool(str(getattr(req, "extend", "") or "").strip().lower() not in ("", "off", "none") and engine_supports("extend"))
     # 分段决策只由时长/显存/分辨率/模型决定，与提示词内容（含是否填写、写了几个 ||）无关。
     # preview 与生成两条路径共用同一套 predict_auto_beats 判据，保证所见即所得：
     # - preview 阶段屏蔽用户手写的 ||，彻底以预测为准，让时间轴实时显示真实会分几段；
     # - 生成阶段取 max(编排后 || 段数, 预测段数)，空提示词也能按预测切窗，有 || 时不被削弱。
+    # 视频续写与窗口分段可正常共存：引擎把续写过渡帧按全片绝对位置 stamp 一次，
+    # 各窗口只按自身时间范围切片，不会在每段重复插入过渡帧。
     auto_seg_note = ""
     _mp_val = (tw * th) / 1_000_000.0
     _pred_beats, _pred_reason = predict_auto_beats(
@@ -6572,7 +6702,7 @@ def compile_video_plan(
         dit_quant=str(getattr(req, "dit_quant", "") or ""),
     )
     if is_preview:
-        prompt_beats = 1  # 屏蔽用户手写的 ||，不让其参与段数决策
+        prompt_beats = 1  # 屏蔽用户手写的 ||；段数完全以预测为准
     if _pred_beats >= 2:
         prompt_beats = max(prompt_beats, _pred_beats) if not is_preview else _pred_beats
         auto_seg_note = f"自动编排预测：{_pred_reason}（生成时按此分段，原文不变）"
@@ -6782,6 +6912,31 @@ def compile_video_plan(
     # Model files may live in any configured directory. Convert the resolved
     # filenames to absolute paths so tela loads them regardless of which root
     # --models points at (all model dirs are equivalent).
+    # 新手模式 auto_light_pair：底座为 int4 时，文本编码器也优先选已安装的 int4，
+    # 并把视频 VAE 固定到官方小体积 INT8 档（video_vae_int8_convrot，2.81G，而非 fp16 5.21G）。
+    # 仅影响本条请求的副本 req，不写回全局配置，也不影响其他页面。
+    if getattr(req, "auto_light_pair", False) and not str(getattr(req, "text_encoder", "") or "").strip():
+        try:
+            _light_scan = _scan_all_model_dirs(str(cfg.get("models_dir", "") or ""), cfg=cfg)
+        except Exception:
+            _light_scan = {}
+        _tes = [str(t.get("filename", "")) for t in (_light_scan.get("available_text_encoders") or []) if isinstance(t, dict)]
+        _te_pick = ""
+        if prefer_prec == "int4":
+            _te_pick = next((f for f in _tes if "qwen3vl" in f.lower() and "int4" in f.lower()), "")
+            if not _te_pick:
+                _te_pick = next((f for f in _tes if "qwen3vl" in f.lower() and ("nvfp4" in f.lower() or "int8" in f.lower())), "")
+        if _te_pick:
+            req = req.model_copy(update={"text_encoder": _te_pick})
+    if getattr(req, "auto_light_pair", False) and prefer_prec == "int4":
+        _v_upd = {}
+        if str(getattr(req, "vae_enc_quant", "") or "auto").strip().lower() == "auto":
+            _v_upd["vae_enc_quant"] = "int8"
+        if str(getattr(req, "vae_dec_quant", "") or "auto").strip().lower() == "auto":
+            _v_upd["vae_dec_quant"] = "int8"
+        if _v_upd:
+            req = req.model_copy(update=_v_upd)
+
     ckpt_arg = abs_model_path(effective_ckpt, cfg, "diffusion_models", "upscale_models")
     lora_arg = abs_model_path(effective_lora, cfg, "loras")
     lora2_arg = abs_model_path(req.lora2, cfg, "loras")
@@ -6807,6 +6962,8 @@ def compile_video_plan(
         keyframe_until=0.9,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
+        lora_sigma=getattr(req, "lora_sigma", ""),
+        lora_blocks=getattr(req, "lora_blocks", ""),
         lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         dwd_adapter=dwd_arg,
@@ -6906,7 +7063,37 @@ def compile_video_plan(
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
-    append_compat_engine_flags(cmd, req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts, segmented=bool(use_window))
+    # 续写 + 窗口分段：引擎硬拒绝 guidance/slg/controlnet/:soft，逐项关闭后下发，
+    # 避免用户同时在续写卡和高级参数里选了这些项导致 tela 直接报错。
+    compat_req = req
+    if has_extend and use_window:
+        _mutex_patch: dict[str, Any] = {}
+        _blockers: list[str] = []
+        for _attr, _label, _val in (
+            ("guidance", "可组合引导 guidance", ""),
+            ("slg", "跳层引导 slg", ""),
+            ("controlnet", "ControlNet", ""),
+        ):
+            _cur = str(getattr(req, _attr, "") or "").strip().lower()
+            if _cur and _cur != "off":
+                _blockers.append(_label)
+                _mutex_patch[_attr] = _val
+        if bool(getattr(req, "extend_soft", False)):
+            _blockers.append("续写软锚点 :soft")
+            _mutex_patch["extend_soft"] = False
+        if _blockers:
+            _add_conflict(
+                conflicts,
+                cid="extend_window_mutex",
+                layer="L1",
+                severity="warn",
+                hard=False,
+                message=f"视频续写与长视频分段同时开启时，引擎不支持 {'、'.join(_blockers)}，已自动关闭；过渡帧仍只在新视频的一端出现一次。",
+                fix_label="关闭上述互斥参数",
+                fix_patch=_mutex_patch,
+            )
+            compat_req = req.model_copy(update=_mutex_patch)
+    append_compat_engine_flags(cmd, compat_req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts, segmented=bool(use_window))
     # 0.5.24 Latent 两段放大（SelfLift 二采）：生成时 two-stage，改 --size 为一采并注入 --latent-upscaler。
     latent_info = apply_video_latent_two_stage(
         cmd, req, cfg, doc, conflicts, target_size=target_size, use_window=bool(use_window),
@@ -6931,6 +7118,7 @@ def compile_video_plan(
             "checkpoint": effective_ckpt,
             "ckpt_role": infer_ckpt_role(effective_ckpt),
             "ckpt_precision": infer_ckpt_precision(effective_ckpt),
+            "text_encoder": str(text_enc_arg or "").split("/")[-1].split("\\")[-1],
             "lora": effective_lora,
             "lora_family": infer_lora_family(effective_lora),
             "dwd_adapter": resolved_dwd,
@@ -7045,7 +7233,9 @@ def compile_swap_plan(
         req.lora,
         prefer_role,
         gpu_cc=gpu_cc,
+        prefer_precision=str(getattr(req, "prefer_tier", "") or "").strip().lower(),
         allow_missing_for_preview=is_preview,
+        auto_accel_ladder=is_avatar,
     )
     conflicts, valid_knots = _validate_l0_l2_l3_common(
         task_kind="swap",
@@ -7362,6 +7552,8 @@ def compile_swap_plan(
         keyframe_until=eff_keyframe_until,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
+        lora_sigma=getattr(req, "lora_sigma", ""),
+        lora_blocks=getattr(req, "lora_blocks", ""),
         lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         steps=req.steps,
@@ -7653,6 +7845,8 @@ def compile_image_plan(
         cuda_graph=req.cuda_graph,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
+        lora_sigma=getattr(req, "lora_sigma", ""),
+        lora_blocks=getattr(req, "lora_blocks", ""),
         lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         steps=req.steps,
@@ -8563,6 +8757,9 @@ class Tela520Fields(BaseModel):
     metadata: str = ""           # --metadata：embed | sidecar | none
     offline: bool = False        # --offline：禁止引擎联网下载
     refiner_residency: str = ""  # --refiner-residency：auto | host（host 约占 1.5GiB 内存）
+    # 0.6.3 新增：首选 LoRA 的按步/按块门控（留空不追加后缀，老请求零影响）
+    lora_sigma: str = ""         # :sigma=<lo>..<hi>，闭区间 [0,1]，自动强制 :branch
+    lora_blocks: str = ""        # :blocks=<spec>，如 0..41 / 0,5..12
     # 成品命名模板（应用层生成文件名，非引擎 --name：本项目显式传 -o 完整路径，引擎 --name 不生效）。
     # 支持占位符 {ts} {size} {sec} {seed} {type}；扩展名自动补。留空用默认命名。
     name_template: str = ""
@@ -8636,7 +8833,11 @@ class ImageGenReq(Tela520Fields):
 
 class VideoGenReq(Tela520Fields):
     checkpoint: str = "auto"
+    prefer_tier: str = ""  # 自动选模精度偏好：nvfp4 | int8 | int4（仅 checkpoint=auto 时生效，缺货自动回落）
+    force_accel: bool = False  # 新手模式一键自动：底座为 auto 时强制搭配加速 LoRA，绝不回落到 25 步整段直出
+    auto_light_pair: bool = False  # 仅新手模式自动配置：int4 底座联动 int4 文本编码器 + 小体积 INT8 视频 VAE
     lora: str = "auto"
+    vae: str = ""  # 新手模式手动配置：用户指定的视频 VAE 偏好（引擎默认按本地模型目录自动选择）
     lora_strength: float = 1.0
     lora_mode: str = "auto"
     lora2: str = ""
@@ -8705,10 +8906,11 @@ class VideoGenReq(Tela520Fields):
     upscaler_input: str = ""
     # ===== tela 0.6.0 =====
     extend: str = ""             # --extend <path> 续写锚点：已有视频或 latent.safetensors
-    extend_frames: int = 0       # :<frames> 锚定帧数；0=引擎默认
-    extend_at: int = -1          # :at=<idx> 锚点在输出视频中的帧位置（0=开头，负数=从末尾倒数）；-1=不指定
-    extend_dir: str = ""         # ""|head|tail 锚点取帧端（head=素材开头 / tail=素材末尾）
-    extend_no_audio: bool = False  # :no-audio 不续接原音频
+    extend_direction: str = "after"  # after=后向续写（取素材尾帧放新视频开头）/ before=前向续写（取素材首帧放新视频结尾）
+    extend_frames: int = 0       # :<frames> 过渡帧数；0=引擎默认（UI 档位 22/39/56，默认 39）
+    extend_at: int | None = None  # :at=<idx> 显式锚点位置；None=按 extend_direction 自动推导
+    extend_dir: str = ""         # ""|head|tail 显式取帧端；空=按 extend_direction 自动推导
+    extend_no_audio: bool = False  # :no-audio 不续接原音频（音画不对齐时自动补）
     extend_soft: bool = False    # :soft 允许任意帧数 / 搭配 latent 二采
     prefix_noise_aug: float | None = None  # --prefix-noise-aug <0..0.5> 冻结前缀加噪增强
     gpu_limit: str = ""          # --gpu-limit <10..100[%]|off|auto> 显存占用量上限（区别于 --vram-budget）
@@ -8724,6 +8926,7 @@ class VideoGenReq(Tela520Fields):
 class SwapGenReq(Tela520Fields):
     swap_engine: str = "ref2va"  # ref2va | viggle_swap | viggle_edit
     checkpoint: str = "auto"
+    prefer_tier: str = ""  # 自动选模精度偏好：int4 | int8（按显存/内存配置给出）
     lora: str = "auto"
     lora_strength: float = 1.0
     lora_mode: str = "auto"
@@ -12288,7 +12491,7 @@ def api_gallery_thumb(name: str, kind: str = "") -> FileResponse:
             break
     if src is None:
         raise HTTPException(status_code=404, detail="作品不存在")
-    if src.suffix.lower() != ".mp4":
+    if src.suffix.lower() not in MEDIA_VIDEO_EXTS:
         return FileResponse(str(src))
     cache_dir = CACHE_DIR / "thumbs"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -14505,7 +14708,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     can_two_pass = bool(engine_supports("decode_off") and engine_supports("decode_subcommand"))
     if submode == "shots":
         if latent_mode != "off":
-            TASKS.log("提示：分镜模式（--shots）与 --decode off 互斥，本次不保存 Latent 文件，按普通出片。")
+            TASKS.log("提示：Tela 引擎限制（--shots 与 --decode off 互斥），多视频片段不支持采样与解码分步执行，本次按普通出片、不保存 Latent 文件。")
         latent_mode = "off"
     elif not can_two_pass:
         if latent_mode != "off":
@@ -14565,6 +14768,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
 
     # 自动节拍编排：用户只写一段提示词；低显存/长视频时系统自动拆成递进 || 节拍，
     # 每个窗口演自己那段，既降显存又不重演。用户原文与 UI 不变，仅执行副本被改写。
+    # 续写与分段可共存：过渡帧按全片绝对位置 stamp 一次，各窗口只切片自己那段。
     try:
         # 编排阶段在 tela 子进程启动之前，若调用大模型会有一段静默等待。提前告知用户，
         # 避免"点了生成但 0% 不动、硬盘不读"被误认为卡死；最多等 20 秒即自动降级。
@@ -14586,7 +14790,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
             has_video_ref=bool([x for x in items if _is_video_path(x)]),
             submode=submode, window_mode=req.window_mode,
             has_dwd=bool(resolve_dwd_adapter(cfg.get("models_dir", ""), req.dwd_adapter)),
-            cfg=cfg, doc=doc, forced_beats=_manual_beats,
+            cfg=cfg, doc=doc,             forced_beats=_manual_beats,
             dit_quant=str(getattr(req, "dit_quant", "") or ""),
         )
         orch_prompt, orch_beats, orch_note = _orch
@@ -14630,6 +14834,8 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
             storyboard_arg = f"@{sfile}"
             TASKS.log(f"[STORYBOARD] {len(norm)} 镜 · 承接上一镜=" + ",".join(str(s.get("chain", True)) for s in norm))
 
+    if latent_mode == "off" and getattr(eff_req, "latent_save_mode", "off") != "off":
+        eff_req = eff_req.model_copy(update={"latent_save_mode": "off"})
     plan = compile_video_plan(
         eff_req,
         cfg,
@@ -15109,6 +15315,11 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
     eff = plan["effective"]
     final_ckpt = eff["checkpoint"]
     final_lora = eff["lora"]
+    if (is_avatar
+            and str(req.checkpoint or "auto").strip().lower() == "auto"
+            and str(req.lora or "auto").strip().lower() == "auto"
+            and final_lora == "none"):
+        TASKS.log("⚠ 数字人自动选模未检测到已安装的加速 LoRA（4 步 / 6 步 / 8 步），本次按默认步数出片会较慢；可在「模型管理」下载 4 步加速 LoRA 后自动生效。手动指定模型时不会提示。")
     # 与视频生成链路一致：发布权威成品名与最终分辨率，供独立生成视窗实时显示，
     # 避免它退回主界面默认 0.98MP 档位（人物替换按原片比例与 suggested_size 计算，往往不是 0.98MP）。
     try:
@@ -15154,6 +15365,7 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
         )
     )
     TASKS.log(f"第 2/2 步：启动 {eng_tag} ({target_size}, 片段={clip_dur:.1f}s) ...")
+    TASKS.log(f"实际选模：底座={final_ckpt} · 加速 LoRA={final_lora if final_lora != 'none' else '无（默认步数）'}")
     render_started = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.monotonic()
     _gen_env = {"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}

@@ -27,7 +27,7 @@ html[lang="en"] .g2:has(> div > select), html[lang="en"] .g3:has(> div > select)
   align-items: end;
 }
 html[lang="en"] :is(.g2, .g3):has(> div > .field-hint:not(.hidden)) { align-items: start; }
-html[lang="en"] :is(select, input[type="text"], input[type="password"], input[type="number"]) {
+html[lang="en"] :is(select, input[type="text"], input[type="password"], input[type="number"]):not(.jv-nb-num-inp):not(.jv-ex-dur input) {
   min-width: 0;
   min-height: 35px;
 }
