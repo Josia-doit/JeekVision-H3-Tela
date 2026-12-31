@@ -1565,7 +1565,7 @@ _CAP_FLAG_TOKENS: dict[str, str] = {
     "offline": "--offline",
     "refiner_residency": "--refiner-residency",
     "preview_neural": "|linear|vae|path",
-    "preview_fps": "[:fps=<N>]",  # 0.5.26 新增 --preview <mode>[:fps=N]
+    "preview_fps": "[:fps=<N>]",  # 0.5.26 新增 --preview <mode>[:fps=N]；0.6.3 实测 linear 不接受该后缀，仅 vae 可用
     "quant_w4a16": "w4a16",
     "spectral": "--spectral [off|on",
     "video_codec": "--video-codec libx264|h264_nvenc|auto",
@@ -4305,12 +4305,14 @@ def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = N
 
     # 0.5.26：--preview <mode>[:fps=<N>] 控制预览解码频率，降低开销。
     # 仅当引擎支持且值合法（1..24）时追加，老引擎/缺省值不下发。
+    # 0.6.3 实测：linear 预览不接受 :fps 后缀（报 ":fps is not valid with preview=linear"），
+    # fps 限频只随神经预览（vae）下发。
     fps_suffix = ""
     try:
         _fps = int(getattr(req, "preview_fps", 0) or 0)
     except (TypeError, ValueError):
         _fps = 0
-    if 1 <= _fps <= 24 and engine_supports("preview_fps"):
+    if 1 <= _fps <= 24 and mode == "neural" and engine_supports("preview_fps"):
         fps_suffix = f":fps={_fps}"
 
     if mode == "off":
@@ -4322,9 +4324,9 @@ def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = N
             # 缺解码器时引擎会尝试联网下载，国内网络易失败并刷报错；提前降级。
             if getattr(TASKS, "log", None):
                 TASKS.log("神经预览解码器未安装，已自动降级为线性预览。请在模型管理下载 TAEH3 神经预览解码器。")
-            cmd += ["--preview", "linear" + fps_suffix]
+            cmd += ["--preview", "linear"]
     else:
-        cmd += ["--preview", ("linear" if supports else "on") + fps_suffix]
+        cmd += ["--preview", ("linear" if supports else "on")]
     return cmd
 
 
