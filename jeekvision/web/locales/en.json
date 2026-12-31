@@ -5525,6 +5525,8 @@
   "ex.statusReady": "Ready · upload the source video to continue",
   "ex.logBtn": "📄 Run log",
   "ex.logBtnText": "Run Log",
+  "查看运行日志": "View run log",
+  "*分段数量：自动分段时按续写时长与显存自动判断（不分段显示整段直出，分段显示分几段）；手动分段时点击可打开分段参数面板，面板改动后这里实时显示分了几段。": "Segment count: auto mode predicts from duration and VRAM (single pass or N segments); manual mode opens segment settings on click and shows the live segment count.",
   "ex.aiPrompt": "✦ AI Prompt Enhance",
   "ex.sixTpl": "6-Part Tpl",
   "ex.simpleTpl": "Simple Tpl",

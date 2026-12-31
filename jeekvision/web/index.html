@@ -2433,6 +2433,12 @@
 .jv-ex-dur-eq { color:var(--ink-3); padding:0 2px; }
 .jv-ex-tool-btn { box-sizing:border-box; height:28px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:7px; background:var(--soft); color:var(--ink-2); font-size:11.5px; font-weight:600; padding:0 10px; cursor:pointer; white-space:nowrap; }
 .jv-ex-tool-btn:hover { border-color:var(--purple); color:var(--purple); }
+/* 分段数量 UI：与分段参数按钮同尺寸（28px 高 / 同内边距）；自动分段只读展示，手动分段变成可点击的修改按钮 */
+.jv-ex-seg-count { min-width:82px; }
+.jv-ex-seg-count.is-readonly { cursor:default; }
+.jv-ex-seg-count.is-readonly:hover { border-color:var(--line); color:var(--ink-2); }
+.jv-ex-seg-count.is-manual { border-color:var(--purple); color:var(--purple); }
+.jv-ex-seg-count.is-manual:hover { background:var(--blue-s); }
 #stSpPaneExtend { flex:1 1 0; min-height:0; }
 .jv-ex-players { display:grid; grid-template-columns:minmax(0,1fr) 152px minmax(0,1fr); gap:10px; flex:1 1 0; min-height:160px; }
 .jv-ex-players .jv-sw-player { min-height:0; }
@@ -2532,17 +2538,25 @@ html[data-theme="dark"] .jv-ex-media-float {
 #jvExAtPop .jv-sw-at-item .at-type { margin-left:auto; font-size:10.5px; color:var(--ink-3); font-weight:600; }
 #jvExAtPop .at-head { padding:4px 8px 6px; font-size:10.5px; color:var(--ink-3); border-bottom:1px solid var(--line); margin-bottom:4px; }
 #jvExAtPop .at-empty { padding:10px 8px; font-size:11px; color:var(--ink-3); text-align:center; }
-/* 视频续写页预览窗：参考新手模式深色舞台 + spinner 动态提示 + 成品关闭按钮 */
-#jvExOutBox.jv-sw-player { position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 40%,#1D263B 0%,#0B0F19 78%); border-color:rgba(15,23,42,.35); }
-#jvExOutBox .jv-sw-player-empty { color:#CBD5E1; }
-#jvExOutBox .jv-sw-player-empty svg { stroke:#64748B; }
+/* 视频续写页预览窗：默认浅色舞台 + spinner 动态提示 + 成品关闭按钮；深色模式切回对应深色配色 */
+#jvExOutBox.jv-sw-player { position:relative; overflow:hidden; background:radial-gradient(ellipse at 50% 40%,#FFFFFF 0%,#EFEBF9 78%); border-color:var(--line); }
+#jvExOutBox .jv-sw-player-empty { color:var(--ink-2); }
+#jvExOutBox .jv-sw-player-empty svg { stroke:var(--line-hover); }
 #jvExOutBox .jv-ex-pv-stage { background:transparent; }
-#jvExOutBox .jv-ex-pv-hint { inset:0; color:#CBD5E1; font-size:13px; letter-spacing:0; gap:12px; }
-#jvExOutBox .jv-ex-pv-hint::before { width:28px; height:28px; border:3px solid rgba(167,139,250,.25); border-top-color:#A78BFA; }
-#jvExOutBox .jv-ex-out-video { background:#05070D; }
-.jv-ex-pv-close { position:absolute; top:10px; right:10px; z-index:7; display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 11px; border-radius:999px; border:1px solid rgba(148,163,184,.4); background:rgba(11,15,25,.72); color:#E2E8F0; font-family:inherit; font-size:11.5px; font-weight:600; cursor:pointer; backdrop-filter:blur(6px); }
+#jvExOutBox .jv-ex-pv-hint { inset:0; color:var(--ink-2); font-size:13px; letter-spacing:0; gap:12px; }
+#jvExOutBox .jv-ex-pv-hint::before { width:28px; height:28px; border:3px solid var(--blue-l); border-top-color:var(--purple); }
+#jvExOutBox .jv-ex-out-video { background:#F4F2FA; }
+.jv-ex-pv-close { position:absolute; top:10px; right:10px; z-index:7; display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 11px; border-radius:999px; border:1px solid var(--line); background:rgba(255,255,255,.88); color:var(--ink-2); font-family:inherit; font-size:11.5px; font-weight:600; cursor:pointer; backdrop-filter:blur(6px); }
 .jv-ex-pv-close svg { width:12px; height:12px; display:block; }
-.jv-ex-pv-close:hover { background:rgba(124,58,237,.4); border-color:rgba(167,139,250,.6); }
+.jv-ex-pv-close:hover { background:var(--blue-s); border-color:var(--purple); color:var(--purple); }
+html[data-theme="dark"] #jvExOutBox.jv-sw-player { background:radial-gradient(ellipse at 50% 40%,#1D263B 0%,#0B0F19 78%); border-color:rgba(15,23,42,.35); }
+html[data-theme="dark"] #jvExOutBox .jv-sw-player-empty { color:#CBD5E1; }
+html[data-theme="dark"] #jvExOutBox .jv-sw-player-empty svg { stroke:#64748B; }
+html[data-theme="dark"] #jvExOutBox .jv-ex-pv-hint { color:#CBD5E1; }
+html[data-theme="dark"] #jvExOutBox .jv-ex-pv-hint::before { border-color:rgba(167,139,250,.25); border-top-color:#A78BFA; }
+html[data-theme="dark"] #jvExOutBox .jv-ex-out-video { background:#05070D; }
+html[data-theme="dark"] .jv-ex-pv-close { border-color:rgba(148,163,184,.4); background:rgba(11,15,25,.72); color:#E2E8F0; }
+html[data-theme="dark"] .jv-ex-pv-close:hover { background:rgba(124,58,237,.4); border-color:rgba(167,139,250,.6); }
 /* 新手模式进度条内容下沉到视频续写页预览窗下方的浅色状态条 */
 /* 底部状态条：固定 42px（与使用帮助/运行日志按钮同高）。空闲态只显示状态信息；点击生成后切换为进度条（内容编排同新手模式预览下进度条）。 */
 .jv-sp-help-row > .jv-ex-prog-bar { flex:1 1 auto; min-width:0; box-sizing:border-box; height:42px; min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); display:flex; flex-direction:column; justify-content:center; overflow:hidden; }
@@ -4031,22 +4045,28 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           </div>
         </div>
 
-        <!-- 3. 使用帮助（独立容器） + 状态条 + 进度条 + 运行日志 -->
+        <!-- 3. 使用帮助（独立容器） + 状态条/进度条（中间，42px，空闲/生成两态） + 运行日志（独立容器） -->
         <div class="jv-sp-help-row">
           <button type="button" class="st-sp-help-btn" onclick="stSpOpenGuide()" data-tip="查看当前玩法使用说明"><span class="st-sp-help-ico">📖</span><span data-i18n-key="spGuide.helpBtn">使用帮助</span></button>
-          <div class="jv-sw-statusbar">
-            <div class="jv-sw-status-main">
+          <div class="jv-ex-prog-bar" id="jvSwProgBar" data-state="idle">
+            <div class="jv-ex-status-row" id="jvSwStatusRow">
               <span class="jv-sw-status-dot" id="jvSwStatusDot"></span>
-              <span id="jvSwStatusText">就绪 · 请上传视频原片与角色参考图</span>
-              <span class="jv-sw-status-meta" id="jvSwStatusMeta"></span>
+              <span class="txt" id="jvSwStatusText" data-i18n-skip>就绪 · 请上传视频原片与角色参考图</span>
+              <span class="meta" id="jvSwStatusMeta" data-i18n-skip></span>
             </div>
-            <div class="jv-sw-prog-wrap">
-              <div class="jv-sw-prog"><i id="jvSwProgFill"></i></div>
-              <span class="jv-sw-prog-pct" id="jvSwProgPct">0%</span>
-              <span class="jv-sw-prog-time" id="jvSwProgTime" data-tip="已用时">⏱ 00:00:00</span>
+            <div class="jv-ex-prog-inner" id="jvSwProgInner">
+              <div class="jv-ex-prog-top">
+                <span class="txt" id="jvSwProgText" data-i18n-skip></span>
+                <span class="pct" id="jvSwProgPct">0%</span>
+              </div>
+              <div class="jv-ex-prog-track"><div class="jv-ex-prog-fill" id="jvSwProgFill"></div></div>
+              <div class="jv-ex-prog-bot">
+                <span class="jv-ex-prog-log" id="jvSwProgLog" data-i18n-skip></span>
+                <span class="jv-ex-prog-time" id="jvSwProgTime"></span>
+              </div>
             </div>
-            <button type="button" class="jv-sw-log-btn" onclick="jvSwToggleLog()">📄 运行日志</button>
           </div>
+          <button type="button" class="st-sp-help-btn jv-ex-log-btn" onclick="jvSwToggleLog()" data-tip="查看运行日志"><span class="st-sp-help-ico">📄</span><span data-i18n-key="ex.logBtnText">运行日志</span></button>
         </div>
 
         <!-- 4. 底部提示词输入区 -->
@@ -4254,8 +4274,8 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <button type="button" class="jv-ex-seg-btn active" data-val="auto" onclick="jvExSetSegMode('auto')" data-i18n-key="ex.segAuto">自动分段</button>
             <button type="button" class="jv-ex-seg-btn" data-val="manual" onclick="jvExSetSegMode('manual')" data-i18n-key="ex.segManual">手动分段</button>
           </span>
-          <span class="jv-sw-tool-wrap jv-sw-hidden" id="jvExManualSegWrap">
-            <button type="button" class="jv-sw-tool jv-ex-tool-btn" id="jvExManualSegBtn" onclick="jvSwPop('jvExPopManualSeg')" data-i18n-key="ex.segDetailBtn">⚙ 分段参数</button>
+          <span class="jv-sw-tool-wrap" id="jvExSegCountWrap">
+            <button type="button" class="jv-sw-tool jv-ex-tool-btn jv-ex-seg-count is-readonly" id="jvExSegCountBtn" onclick="jvExOnSegCountClick()" data-i18n-skip data-tip="*分段数量：自动分段时按续写时长与显存自动判断（不分段显示整段直出，分段显示分几段）；手动分段时点击可打开分段参数面板，面板改动后这里实时显示分了几段。">整段直出</button>
             <div class="jv-sw-pop" id="jvExPopManualSeg">
               <h4 data-i18n-key="ex.segDetailTitle">手动分段参数</h4>
               <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segFramesLbl">每段帧数</span><b id="jvExSegFramesVal">175</b></label><input type="range" id="jvExSegFrames" min="30" max="400" step="1" value="175" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segFramesHint">每个生成窗口的长度（帧），越短越省显存</small></div>
@@ -4452,7 +4472,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                   </div>
                 </span>
                 <div class="jv-sw-tools-right">
-                  <button type="button" class="jv-sw-gen" id="jvExGenBtn" onclick="jvExStart()" data-i18n-key="ex.start">开始生成</button>
+                  <button type="button" class="jv-sw-gen" id="jvExGenBtn" onclick="jvExStart()" data-i18n-skip>开始生成</button>
                 </div>
               </div>
             </div>
@@ -13733,6 +13753,7 @@ function startTaskWatch(resume = false) {
         if (!st.running) {
           window.jvEx.running = false;
           window.jvEx.runSeq = 0;
+          if (typeof jvExSyncGenBtn === 'function') jvExSyncGenBtn();
           if (st.last_error) {
             jvExSetProgress(0, (I18n.language === 'en' ? 'Failed: ' : '生成失败：') + st.last_error);
             jvExSetStatus((I18n.language === 'en' ? 'Failed: ' : '生成失败：') + st.last_error, 'error');
@@ -24853,7 +24874,7 @@ const jvSw = {
   aspect: 'auto', res: 'auto', custW: 736, custH: 1312,
   autoPrompt: true, apiEnabled: false, useAiRewrite: false, doneName: '', runningPhase: '', manual: { engine: 'viggle_swap', ckpt: 'auto', te: '', lora: 'none' },
   roleDesc: '', roleDescs: {}, bgDesc: '', bgDescs: {}, targetDesc: '', descForPath: '', vidDescForPath: '',
-  refs: [], vid: null, outUrl: '', running: false,
+  refs: [], vid: null, outUrl: '', running: false, submitting: false,
   pinFrame: false, pinImage: null, audio: null,
   trimMode: 'aligned', alignUrl: '', alignInfo: null,
   hw: { vram: 0, ram: 0 }, rec: null, installed: {},
@@ -26498,10 +26519,15 @@ async function jvSwCopyPromptPreview() {
 }
 
 /* ---- 5. 状态条、预览与日志 ---- */
+function jvSwSetBarState(mode) {
+  const bar = jvSwEl('jvSwProgBar');
+  if (bar) bar.dataset.state = mode === 'running' ? 'running' : 'idle';
+}
 function jvSwSyncStatus() {
   jvSwSyncToolLabels();
   const txt = jvSwEl('jvSwStatusText'), meta = jvSwEl('jvSwStatusMeta'), dot = jvSwEl('jvSwStatusDot');
   const genBtn = jvSwEl('jvSwGenBtn');
+  const busy = !!(jvSw.running || jvSw.submitting);
   if (genBtn) {
     genBtn.disabled = false;
     genBtn.textContent = jvSw.running
@@ -26512,12 +26538,16 @@ function jvSwSyncStatus() {
   const durTxt = jvSw.curPane === 'avatar'
     ? (jvSw.dur === 'full' ? jvSwEV('完整音频', 'Full audio') : jvSwEV('5秒试片', '5s Test'))
     : jvSwEV(jvSw.dur === 'full' ? '完整视频' : '5秒试片', jvSw.dur === 'full' ? 'Full' : '5s Test');
-  if (jvSw.running) {
+  if (jvSw.running || jvSw.submitting) {
     txt.textContent = jvSwEV('正在生成', 'Generating');
     meta.textContent = jvSw.runningPhase || `${jvSw.tier.toUpperCase()} · ${durTxt}`;
     dot.className = 'jv-sw-status-dot busy';
+    const pt = jvSwEl('jvSwProgText');
+    if (pt && !pt.textContent) pt.textContent = jvSwEV('正在生成', 'Generating');
+    jvSwSetBarState('running');
     return;
   }
+  jvSwSetBarState('idle');
   dot.className = 'jv-sw-status-dot';
   if (jvSw.doneName) {
     txt.textContent = jvSwEV('已完成 · ', 'Done · ') + jvSw.doneName;
@@ -26553,6 +26583,8 @@ function jvSwSetProgress(pct, label) {
   if (label) {
     const t = jvSwEl('jvSwStatusText');
     if (t) t.textContent = label;
+    const pt = jvSwEl('jvSwProgText');
+    if (pt) pt.textContent = label;
   }
 }
 function jvSwFmtElapsed(sec) {
@@ -26613,6 +26645,8 @@ function jvSwAppendLog(line, pane) {
     b.dataset.len = String(b.textContent.length);
     jvSw.paneLogs[target] = b.textContent;
     b.scrollTop = b.scrollHeight;
+    const pl = jvSwEl('jvSwProgLog');
+    if (pl) pl.textContent = String(line || '').trim().split('\n').pop() || '';
   } else {
     const prev = jvSw.paneLogs[target] || '';
     const next = (prev === '暂无运行日志。' ? '' : prev) + String(line || '') + '\n';
@@ -26969,7 +27003,11 @@ async function jvSwStart() {
   }
   const genBtn = jvSwEl('jvSwGenBtn');
   if (genBtn) { genBtn.disabled = true; genBtn.textContent = jvSwEV('⏳ 提交中...', '⏳ Submitting…'); }
+  jvSw.submitting = true;
+  jvSwSetBarState('running');
   jvSwEl('jvSwProgFill') && (jvSwEl('jvSwProgFill').style.width = '0%');
+  const progLog0 = jvSwEl('jvSwProgLog'); if (progLog0) progLog0.textContent = '';
+  const progTime0 = jvSwEl('jvSwProgTime'); if (progTime0) progTime0.textContent = '';
   const logBox = jvSwPaneEl('jvSwLogBody');
   if (logBox) { logBox.textContent = ''; logBox.dataset.len = '0'; }
   jvSw.paneLogs[jvSw.curPane] = '';
@@ -26991,6 +27029,7 @@ async function jvSwStart() {
     jvSwTimerStart(); // 与后端 start_task 起点对齐，不含前置识别/改写耗时
     jvSw.runSeq = Number(resp?.run_seq) || 0;
     jvSw.running = true;
+    jvSw.submitting = false;
     // 顶栏「打开正在生成的视窗」会读 jv_gw_task；写入真实 swap 任务信息，
     // 避免独立生成窗沿用上一次视频生成的 5s / 整段直出参数。
     try {
@@ -27013,6 +27052,7 @@ async function jvSwStart() {
     if (typeof loadGallery === 'function') loadGallery();
   } catch (err) {
     jvSw.running = false;
+    jvSw.submitting = false;
     jvSw.runSeq = 0;
     jvSw.taskPane = '';
     jvSw.doneName = '';
@@ -27390,7 +27430,7 @@ const jvExEl = id => document.getElementById(id);
 const jvEx = {
   cfgMode: 'auto', tier: 'int4', effectiveTier: 'int4', rec: JV_EX_CATALOG.int4,
   dir: 'after', overlap: 39, overlapIncluded: false, seconds: 5, durFrames: 124,
-  segMode: 'auto', segFrames: 175, segOverlap: 39,
+  segMode: 'auto', segFrames: 175, segOverlap: 39, segCount: 1, autoSegCount: 1,
   aspect: 'auto', res: 'auto', custW: 736, custH: 1312,
   video: null, assets: [], outUrl: '', running: false, submitting: false, runSeq: 0,
   atActive: -1, mediaOpen: false, logOpen: false, hw: { vram: 0, ram: 0 }
@@ -27476,7 +27516,16 @@ function jvExSetCfgMode(mode) {
 function jvExOnManualChange() {
   jvExSyncStatus();
 }
+function jvExSyncGenBtn() {
+  const btn = jvExEl('jvExGenBtn');
+  if (!btn) return;
+  btn.disabled = !!jvEx.submitting;
+  btn.textContent = jvEx.submitting
+    ? jvExEV('⏳ 提交中...', '⏳ Submitting…')
+    : (jvEx.running ? jvExEV('■ 停止生成', '■ Stop') : jvExEV('开始生成', 'Start'));
+}
 function jvExSyncStatus() {
+  jvExSyncGenBtn();
   const st = jvExEl('jvExModelStatus'), nm = jvExEl('jvExModelNames'), getBtn = jvExEl('jvExGetModelBtn');
   const inst = jvEx.installed || { base: null, te: null, accel: null };
   if (getBtn) getBtn.classList.toggle('jv-sw-hidden', jvEx.cfgMode === 'manual' || !!inst.base);
@@ -27507,6 +27556,7 @@ function jvExSyncStatus() {
       : jvExEV('就绪 · 请上传续写原片视频', 'Ready · upload the source video to continue'), '');
     jvExSetBarState('idle');
   }
+  jvExRefreshSegCount();
 }
 function jvExJumpGetModels() {
   const rec = JV_EX_CATALOG[jvEx.effectiveTier] || JV_EX_CATALOG.int4;
@@ -27546,8 +27596,8 @@ function jvExTotalFrames() {
 function jvExSetSegMode(mode) {
   jvEx.segMode = mode === 'manual' ? 'manual' : 'auto';
   document.querySelectorAll('#jvExSegModeSeg .jv-ex-seg-btn').forEach(b => b.classList.toggle('active', b.dataset.val === jvEx.segMode));
-  jvExEl('jvExManualSegWrap')?.classList.toggle('jv-sw-hidden', jvEx.segMode !== 'manual');
-  if (jvEx.segMode !== 'manual') jvSwEl('jvExPopManualSeg')?.classList.add('jv-sw-hidden');
+  if (jvEx.segMode !== 'manual') jvExEl('jvExPopManualSeg')?.classList.add('jv-sw-hidden');
+  jvExRefreshSegCount();
 }
 function jvExOnManualSeg() {
   jvEx.segFrames = Number(jvExEl('jvExSegFrames')?.value) || 175;
@@ -27555,6 +27605,77 @@ function jvExOnManualSeg() {
   const a = jvExEl('jvExSegFramesVal'), b = jvExEl('jvExSegOverlapVal');
   if (a) a.textContent = jvEx.segFrames;
   if (b) b.textContent = jvEx.segOverlap;
+  jvExRefreshSegCount();
+}
+/* 分段数量 UI：自动分段走 /api/preview-cmd 的权威预测（同 predict_auto_beats 判据）；
+   手动分段用与后端一致的 17k+5 对齐与窗口计数公式，本地实时算出分了几段。 */
+function jvExSnapWf(raw) {
+  const k = Math.max(4, Math.round(((Number(raw) || 141) - 5) / 17));
+  return 17 * k + 5;
+}
+function jvExSnapWo(raw, wf) {
+  const maxJ = Math.max(1, Math.floor((wf - 5) / 17) - 1);
+  const base = Number(raw) || 39;
+  const j = Math.max(1, Math.min(maxJ, Math.round((base - 5) / 17)));
+  return 17 * j + 5;
+}
+function jvExCountWindows(frames, wf, wo) {
+  if (frames <= wf) return 1;
+  const stride = Math.max(17, wf - wo);
+  return 1 + Math.ceil((frames - wf) / stride);
+}
+function jvExManualSegCount() {
+  const wf = jvExSnapWf(jvEx.segFrames);
+  const wo = jvExSnapWo(jvEx.segOverlap, wf);
+  return Math.max(1, jvExCountWindows(jvExTotalFrames(), wf, wo));
+}
+function jvExApplySegCount(count, manual) {
+  const btn = jvExEl('jvExSegCountBtn');
+  const n = Math.max(1, Number(count) || 1);
+  jvEx.segCount = n;
+  if (!btn) return;
+  btn.classList.toggle('is-manual', !!manual);
+  btn.classList.toggle('is-readonly', !manual);
+  if (manual) btn.textContent = jvExEV(`⚙ ${n} 段`, `⚙ ${n} seg${n > 1 ? 's' : ''}`);
+  else btn.textContent = n <= 1 ? jvExEV('整段直出', 'Single pass') : jvExEV(`${n} 段`, `${n} seg${n > 1 ? 's' : ''}`);
+}
+let __jvExSegCountTimer = null, __jvExSegCountSeq = 0;
+function jvExRefreshSegCount() {
+  const btn = jvExEl('jvExSegCountBtn');
+  if (!btn) return;
+  if (jvEx.segMode === 'manual') {
+    clearTimeout(__jvExSegCountTimer);
+    __jvExSegCountSeq++;
+    jvExApplySegCount(jvExManualSegCount(), true);
+    return;
+  }
+  jvExApplySegCount(jvEx.autoSegCount || 1, false);
+  clearTimeout(__jvExSegCountTimer);
+  __jvExSegCountTimer = setTimeout(jvExFetchAutoSegCount, 350);
+}
+async function jvExFetchAutoSegCount() {
+  if (jvEx.segMode !== 'auto') return;
+  const seq = ++__jvExSegCountSeq;
+  try {
+    const payload = jvExBuildPayload();
+    const plan = await apiJson('/api/preview-cmd', {
+      method: 'POST',
+      body: JSON.stringify({ task: 'video', mode: 'pro', fresh: false, params: payload })
+    });
+    if (seq !== __jvExSegCountSeq || jvEx.segMode !== 'auto') return;
+    const eff = plan?.effective || {};
+    const n = eff.use_window ? Math.max(1, Number(eff.actual_windows) || 1) : 1;
+    jvEx.autoSegCount = n;
+    jvExApplySegCount(n, false);
+  } catch (err) {
+    if (seq !== __jvExSegCountSeq || jvEx.segMode !== 'auto') return;
+    jvEx.autoSegCount = 1;
+    jvExApplySegCount(1, false);
+  }
+}
+function jvExOnSegCountClick() {
+  if (jvEx.segMode !== 'manual') return;
+  jvSwPop('jvExPopManualSeg');
 }
 function jvExOnSeconds() {
   const sec = Math.max(1, Math.min(120, Number(jvExEl('jvExSeconds')?.value) || 5));
@@ -27596,6 +27717,7 @@ function jvExSyncTransitionUI() {
   const total = jvExEl('jvExTotalFramesCap');
   if (total) total.textContent = jvExEV(`视频总帧数 ${jvExTotalFrames()} 帧`,
     `Total ${jvExTotalFrames()} frames`);
+  jvExRefreshSegCount();
 }
 function jvExPickVideo() {
   const inp = document.createElement('input');
@@ -27675,6 +27797,7 @@ function jvExSyncCanvasLabel() {
   const b = jvExEl('jvExCanvasBtn');
   if (b) b.textContent = jvExEV(`画面设置：${jvEx.aspect === 'auto' ? '自动' : jvEx.aspect} · ${jvEx.res === 'auto' ? '原画' : jvEx.res}`,
     `Canvas: ${jvEx.aspect === 'auto' ? 'Auto' : jvEx.aspect} · ${jvEx.res === 'auto' ? 'Original' : jvEx.res}`);
+  jvExRefreshSegCount();
 }
 function jvExSwapWH() {
   const w = jvExEl('jvExCustW'), h = jvExEl('jvExCustH');
@@ -27955,6 +28078,7 @@ function jvExRenderAssets() {
   grid.innerHTML = `<div class="jv-ex-assets-sec"><div class="jv-ex-assets-hd">${jvExEV('图像 · 最多 12 张（Picture 1–12）', 'Images · up to 12 (Picture 1–12)')}</div><div class="jv-ex-assets-row">${imgCells}</div></div>`
     + `<div class="jv-ex-va-split"><div class="jv-ex-assets-sec"><div class="jv-ex-assets-hd">${jvExEV('视频 · 最多3个（Video 1-3）', 'Videos · up to 3 (Video 1-3)')}</div><div class="jv-ex-assets-row">${vidCells}</div></div>`
     + `<div class="jv-ex-assets-sec"><div class="jv-ex-assets-hd">${jvExEV('音频 · 最多3个（Audio 1-3）', 'Audio · up to 3 (Audio 1-3)')}</div><div class="jv-ex-assets-row">${audCells}</div></div></div>`;
+  jvExRefreshSegCount();
 }
 /* 提示词内 <Picture N>/<Video N>/<Audio N> 直接渲染为内联彩色引用卡片（与其他玩法一致，不再放独立占位格） */
 const JV_EX_TAG_RE = /<(Picture|Video|Audio)\s*(\d+)>/gi;
@@ -28211,6 +28335,7 @@ function jvExBuildPayload() {
 }
 async function jvExStart() {
   if (jvEx.running) return jvExCancel();
+  if (jvEx.submitting) return;
   if (!jvEx.video) return toast(jvExEV('请先上传续写原片视频', 'Upload the source video first'));
   if (jvEx.cfgMode === 'auto' && !jvEx.installed?.base) {
     const ok = await jvConfirm({
@@ -28221,8 +28346,6 @@ async function jvExStart() {
     if (ok) { jvExJumpGetModels(); return; }
   }
   const payload = jvExBuildPayload();
-  const btn = jvExEl('jvExGenBtn');
-  if (btn) { btn.disabled = true; btn.textContent = jvExEV('⏳ 提交中...', '⏳ Submitting…'); }
   jvExEl('jvExLogBody') && (jvExEl('jvExLogBody').textContent = '');
   jvExClearOutput();
   jvExEl('jvExOutEmpty')?.classList.add('jv-sw-hidden');
@@ -28232,6 +28355,7 @@ async function jvExStart() {
   const pt0 = jvExEl('jvExProgTime'); if (pt0) pt0.textContent = '';
   jvExSetBarState('running');
   jvEx.submitting = true;
+  jvExSyncGenBtn();
   jvExSetProgress(0, jvExEV('正在提交续写任务', 'Submitting continuation task'));
   try {
     await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(payload) });
@@ -28239,6 +28363,7 @@ async function jvExStart() {
     jvEx.runSeq = Number(st?.run_seq) || 0;
     jvEx.running = true;
     jvEx.submitting = false;
+    jvExSyncGenBtn();
     jvEx.taskPayload = payload;
     try {
       localStorage.setItem('jv_gw_task', JSON.stringify({
@@ -28259,7 +28384,7 @@ async function jvExStart() {
     jvExAppendLog('[Error] ' + (err?.message || err));
     toast(jvExEV('提交生成失败：', 'Failed to start generation: ') + (err?.message || err));
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = jvExEV('开始生成', 'Start'); }
+    jvExSyncGenBtn();
   }
 }
 async function jvExCancel() {
@@ -28297,6 +28422,8 @@ function jvExReset() {
   jvExSetProgress(0, '');
   jvExSetStatus(jvExEV('就绪 · 请上传续写原片视频', 'Ready · upload the source video to continue'), '');
   jvExSetBarState('idle');
+  jvEx.autoSegCount = 1;
+  jvExSyncGenBtn();
 }
 window.addEventListener('jvStatusUpdated', () => {
   jvSwDetectHardware();
