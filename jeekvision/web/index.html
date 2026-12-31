@@ -1090,6 +1090,13 @@
     z-index: 100; display: none; align-items: center; justify-content: center; padding: 18px;
   }
   .mask.open { display: flex; }
+  /* 页面级提示蒙版：只覆盖所在页面的内容区（顶部 banner / 左侧标签栏 / 右侧历史栏不遮挡），
+     具体范围由 JS 按锚元素 rect 动态设置 top/left/width/height。 */
+  .jv-page-notice {
+    position: fixed; background: rgba(15, 23, 42, 0.36); backdrop-filter: blur(4px);
+    z-index: 300; display: none; align-items: center; justify-content: center; padding: 18px;
+  }
+  .jv-page-notice.open { display: flex; }
   /* 统一确认/输入弹窗：需盖在详情窗(250)、看大图层(260)、CLI 弹层(320)之上。 */
   #jvDialogModal { z-index: 480; }
   .modal {
@@ -1324,7 +1331,8 @@
   body.jv-firstrun-env #upscaleView,
   body.jv-firstrun-env #jvScrollDock,
   body.jv-firstrun-env #jvSeedBubble,
-  body.jv-firstrun-env #stSpGuideMask { display: none !important; }
+  body.jv-firstrun-env #stSpGuideMask,
+  body.jv-firstrun-env .jv-page-notice { display: none !important; }
   /* 首次启动语言选择蒙版：盖在环境管理之上，必须先选一次语言才能进；文案中英双语硬编码，不走 i18n 引擎 */
   .env-lang-mask { z-index: 150; background: rgba(15,23,42,.62); }
   .env-lang-gate { width: min(460px,94vw); background:#fff; border:1px solid var(--line); border-radius:18px; padding:28px 28px 26px; box-shadow:0 24px 70px rgba(15,23,42,.34); display:flex; flex-direction:column; gap:18px; }
@@ -3312,14 +3320,29 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
   </div>
 </div>
 
-<!-- 超分放大首次启动提示：每次程序启动只弹一次，点确定后本次会话不再显示 -->
-<div class="mask" id="upNoticeModal" style="z-index:300;">
+<!-- 超分放大首次启动提示：每次程序启动只弹一次，点确定后本次会话不再显示。
+     蒙版只覆盖超分页内容区（.up-main），顶部 banner / 左侧标签栏 / 右侧历史栏不遮挡 -->
+<div class="jv-page-notice" id="upNoticeModal">
   <div class="modal" style="max-width:460px;">
     <div class="modal-h"><div style="font-size:16px;font-weight:700;" data-i18n-key="up.noticeTitle">关于超分放大</div></div>
     <div class="modal-b" style="gap:10px;">
       <div style="font-size:13px;line-height:1.75;color:var(--ink-2);" data-i18n-key="up.noticeBody">超分放大功能尚处于早期开发阶段，部分特性可能未臻完善，运行稳定性亦有提升空间。如遇异常，建议查阅运行日志以定位问题。</div>
       <div style="display:flex;justify-content:flex-end;margin-top:6px;">
         <button type="button" class="btn btn-primary" onclick="stCloseUpNotice()" data-i18n-key="up.noticeOk">我知道了</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 图像生成首次进入提示：每次程序启动只弹一次，点确定后本次会话不再显示。
+     蒙版只覆盖图像页内容区（#stPageImage），顶部 banner / 左侧标签栏 / 右侧历史栏不遮挡 -->
+<div class="jv-page-notice" id="imgNoticeModal">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-h"><div style="font-size:16px;font-weight:700;" data-i18n-key="img.noticeTitle">关于图像生成</div></div>
+    <div class="modal-b" style="gap:10px;">
+      <div style="font-size:13px;line-height:1.75;color:var(--ink-2);" data-i18n-key="img.noticeBody">图像生成相关功能尚未开发完成，使用过程中可能遇到功能受限、参数不生效或运行不稳定等情况。Ideogram 4.6 生图 / 图像编辑等新底座仍处于适配阶段，如遇异常，建议查阅运行日志以定位问题。</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-primary" onclick="stCloseImgNotice()" data-i18n-key="img.noticeOk">我知道了</button>
       </div>
     </div>
   </div>
@@ -8623,6 +8646,24 @@ async function stSubmitUpscaleTasks() {
 }
 
 // 生成浮层面板开关（左任务列表 / 右运行日志 / 底部总进度）。
+// 页面级提示蒙版定位：按锚元素 rect 设置 fixed 蒙版范围，只盖页面内容区。
+function stPageNoticePosition(modalId, anchor) {
+  const ov = document.getElementById(modalId);
+  if (!ov || !ov.classList.contains('open') || !anchor) return;
+  const r = anchor.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return;
+  ov.style.top = r.top + 'px';
+  ov.style.left = r.left + 'px';
+  ov.style.width = r.width + 'px';
+  ov.style.height = r.height + 'px';
+}
+function stUpNoticeReposition() {
+  stPageNoticePosition('upNoticeModal', document.querySelector('#upscaleView .up-main'));
+}
+function stImgNoticeReposition() {
+  stPageNoticePosition('imgNoticeModal', document.getElementById('stPageImage'));
+}
+window.addEventListener('resize', () => { stUpNoticeReposition(); stImgNoticeReposition(); });
 // 超分放大启动提示：每次程序启动（浏览器会话）只在首次进入超分页时弹一次。
 const UP_NOTICE_KEY = 'jvUpscaleNoticeShown';
 function stCloseUpNotice() {
@@ -8636,7 +8677,26 @@ function stMaybeShowUpNotice() {
   if (document.getElementById('envLangGate')?.classList.contains('open')
       || document.getElementById('envWizard')?.classList.contains('open')) return;
   const modal = document.getElementById('upNoticeModal');
-  if (modal) modal.classList.add('open');
+  if (!modal) return;
+  modal.classList.add('open');
+  stUpNoticeReposition();
+}
+// 图像生成启动提示：每次程序启动（浏览器会话）只在首次进入图像页时弹一次。
+const IMG_NOTICE_KEY = 'jvImageNoticeShown';
+function stCloseImgNotice() {
+  document.getElementById('imgNoticeModal')?.classList.remove('open');
+  try { sessionStorage.setItem(IMG_NOTICE_KEY, '1'); } catch (e) {}
+}
+function stMaybeShowImageNotice() {
+  // 仅在图像页触发；每次会话只弹一次；语言选择/环境配置向导显示时不打扰。
+  if (_stCurPage !== 'image') return;
+  try { if (sessionStorage.getItem(IMG_NOTICE_KEY) === '1') return; } catch (e) {}
+  if (document.getElementById('envLangGate')?.classList.contains('open')
+      || document.getElementById('envWizard')?.classList.contains('open')) return;
+  const modal = document.getElementById('imgNoticeModal');
+  if (!modal) return;
+  modal.classList.add('open');
+  stImgNoticeReposition();
 }
 function stTaskPanelOpen(open) {
   const mask = document.getElementById('upRunMask');
@@ -11027,8 +11087,13 @@ document.addEventListener('keydown', e => {
   if (mv && !mv.classList.contains('hidden')) { stCloseMediaViewer(); return; }
   const lb = document.getElementById('imgLightbox');
   if (lb?.classList.contains('show')) { closePreview(); return; }
-  const openMasks = [...document.querySelectorAll('.mask.open')];
-  if (openMasks.length) closeModal(openMasks[openMasks.length - 1].id);
+  const openMasks = [...document.querySelectorAll('.mask.open, .jv-page-notice.open')];
+  if (openMasks.length) {
+    const mid = openMasks[openMasks.length - 1].id;
+    if (mid === 'upNoticeModal' && typeof stCloseUpNotice === 'function') stCloseUpNotice();
+    else if (mid === 'imgNoticeModal' && typeof stCloseImgNotice === 'function') stCloseImgNotice();
+    else closeModal(mid);
+  }
 });
 
 function renderSwapDrops() {
@@ -17889,6 +17954,9 @@ function stSwitchPage(page) {
   // 独立超分页（#upscaleView 在 jvShell 之外，靠 fixed 定位覆盖主区）。
   const upView = document.getElementById('upscaleView');
   if (upView) upView.classList.toggle('hidden', !isUp);
+  // 离开对应页面时收起该页的提示蒙版（蒙版只属于所在页面，不跨页残留）。
+  if (!isUp) document.getElementById('upNoticeModal')?.classList.remove('open');
+  if (page !== 'image') document.getElementById('imgNoticeModal')?.classList.remove('open');
   const side = document.getElementById('stSide');
   if (side) side.classList.toggle('hidden', isUp || page === 'assets' || page === 'newbie');
   if (page === 'assets') stRenderAssets();
@@ -17919,6 +17987,7 @@ function stSwitchPage(page) {
     stSyncImage();
     stRenderImgMedia();
     stRenderImgRefs();
+    if (typeof stMaybeShowImageNotice === 'function') stMaybeShowImageNotice();
   }
   if (page === 'video') {
     // 之前缺此分支：从超分/图像页切回视频生成时 task 仍是旧值，

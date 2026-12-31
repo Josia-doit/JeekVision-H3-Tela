@@ -1419,6 +1419,25 @@ def inspect_safetensors_header(file_path: Path, gpu_cc: int = 0) -> dict[str, An
     info["valid"] = True
     keys = [k for k in header.keys() if k != "__metadata__"]
     meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+    # Ideogram 4.6 是 tela 0.5.24 原生底座（非 H3 家族）：不能走下面的 H3 家族
+    # early-return，否则 is_tela_compatible 恒为 False，扫描器会把文件打进
+    # incompatible_dit，图像生成页的下拉永远选不到 Ideogram。按文件名量化档判定。
+    if "ideogram" in name_low:
+        info["is_h3_family"] = False
+        if "w4a8" in name_low or "w4a4" in name_low or "fp8" in name_low:
+            info["precision"] = "w4a8" if ("w4a8" in name_low or "w4a4" in name_low) else "fp8"
+            info["reason"] = "Ideogram 4.6 请使用官方 INT8 ConvRot 或 BF16 版本"
+            return info
+        if "int8" in name_low or "convrot" in name_low:
+            info["precision"] = "int8"
+        elif "bf16" in name_low:
+            info["precision"] = "bf16"
+        else:
+            info["precision"] = "other"
+            info["reason"] = "Ideogram 4.6 仅支持 INT8 ConvRot / BF16 官方版本"
+            return info
+        info["is_tela_compatible"] = True
+        return info
     info["is_h3_family"] = not is_non_h3_safetensors(name_low, keys)
     if not info["is_h3_family"]:
         return info
