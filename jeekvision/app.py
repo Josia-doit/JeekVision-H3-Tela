@@ -3552,6 +3552,14 @@ async def _app_lifespan(app):
             loop.default_exception_handler(context)
 
     loop.set_exception_handler(_handle)
+    # 启动即创建主模型目录（models_dir / model_dirs[0]），避免模型管理页把主目录显示成「不存在」。
+    try:
+        _cfg = load_config()
+        _dirs = [str(p) for p in (_cfg.get("model_dirs") or [_cfg.get("models_dir") or DEFAULT_MODEL_DIR]) if str(p).strip()]
+        _primary = Path(_dirs[0] if _dirs else str(DEFAULT_MODEL_DIR))
+        _primary.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
     yield
     # 应用关闭：停掉常驻 serve，避免子进程残留占用显存/内存。
     try:

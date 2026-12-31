@@ -2777,8 +2777,8 @@ html[data-theme="dark"] .jv-nb-cta.running { background:var(--red-s); color:var(
 .jv-nb-pill-switch button { height:23px; padding:0 9px; border:none; border-radius:999px; background:transparent; color:var(--ink-3); font-size:10.5px; font-weight:600; cursor:pointer; font-family:inherit; white-space:nowrap; }
 .jv-nb-pill-switch button:hover { color:var(--ink); }
 .jv-nb-pill-switch button.active { background:var(--purple); color:#fff; box-shadow:0 1px 4px rgba(124,58,237,.22); }
-.jv-nb-pill-get { height:27px; padding:0 10px; border-radius:999px; border:1px solid var(--amber); background:var(--amber-s); color:var(--amber); font-size:10.5px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap; flex:0 0 auto; }
-.jv-nb-pill-get:hover { background:var(--amber); color:#fff; }
+.jv-nb-pill-get { height:27px; padding:0 12px; border-radius:999px; border:1px solid var(--purple); background:var(--purple); color:#fff; font-size:11px; font-weight:700; cursor:pointer; font-family:inherit; white-space:nowrap; flex:0 0 auto; box-shadow:0 2px 8px rgba(124,58,237,.28); }
+.jv-nb-pill-get:hover { filter:brightness(1.12); }
 .jv-nb-model-caps { display:flex; flex-direction:column; gap:5px; }
 .jv-nb-model-cap { position:relative; display:flex; align-items:center; gap:6px; min-width:0; height:32px; padding:0 6px 0 4px; border-radius:999px; border:1px solid var(--line); background:var(--soft); }
 .jv-nb-model-cap .k { flex:0 0 40px; width:40px; text-align:left; padding-left:4px; font-size:10.5px; font-weight:700; color:var(--ink-2); }
@@ -4707,8 +4707,8 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               <div class="jv-nb-model-hd">
                 <div class="jv-nb-model-switches">
                   <div class="jv-nb-pill-switch" id="jvNbAutoManSwitch">
-                    <button type="button" data-val="auto" class="active" onclick="jvNbSetConfigMode('auto')" data-i18n-key="nb.autoSetModel" data-tip="根据显卡显存、画质/速度偏好和当前玩法，自动挑选底座、CLIP、LoRA 与精度。">自动设置模型</button>
-                    <button type="button" data-val="manual" onclick="jvNbSetConfigMode('manual')" data-i18n-key="nb.manualSetModel" data-tip="自行选择主模型、CLIP、LoRA 与精度；适合已熟悉模型搭配的用户。">手动设置模型</button>
+                    <button type="button" data-val="auto" class="active" onclick="jvNbSetConfigMode('auto')" data-i18n-key="nb.autoSetModel" data-tip="根据显卡显存、画质/速度偏好和当前玩法，自动挑选底座、CLIP、LoRA 与精度。">自动设置</button>
+                    <button type="button" data-val="manual" onclick="jvNbSetConfigMode('manual')" data-i18n-key="nb.manualSetModel" data-tip="自行选择主模型、CLIP、LoRA 与精度；适合已熟悉模型搭配的用户。">手动设置</button>
                   </div>
                   <div class="jv-nb-pill-switch" id="jvNbPrioritySwitch">
                     <button type="button" data-val="quality" onclick="jvNbSetPriority('quality')" data-i18n-key="nb.speedQuality">画质优先</button>
@@ -4786,7 +4786,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               <div class="jv-nb-tl" id="jvNbTimeline" data-i18n-skip></div>
             </div>
 
-            <div class="jv-nb-warn jv-nb-hide" id="jvNbWarnBox" data-i18n-skip></div>
+
           </div>
         </div>
 
@@ -29089,6 +29089,7 @@ window.jvNb = {
   customMode: false,
   configMode: 'auto',
   priority: 'speed',
+  priorityAuto: true,
   custom: { checkpoint: 'auto', text_encoder: '', vae: '', lora: 'auto' },
   seconds: 5,
   aspect: 'auto',
@@ -29197,12 +29198,17 @@ function jvNbDetectHw() {
   const gpuName = String(d.gpu_name || '');
   const dits = (appStatus?.models?.available_dit || []).length;
   jvNb.hw = { vram, ram, gpuCc, gpuName, dits };
+  // 显卡自动识别默认档位：>=16G 画质优先，<16G 速度优先；用户手动点过档位后不再自动改。
+  if (jvNb.priorityAuto && vram > 0) {
+    const want = vram >= 16 ? 'quality' : 'speed';
+    if (jvNb.priority !== want) jvNb.priority = want;
+  }
   if ((vram !== prevVram || dits !== prevDits) && typeof jvNbSchedulePlan === 'function') jvNbSchedulePlan();
 }
-/* 画质优先：强制挑选已安装的 INT8 底座；速度优先：沿用显存档位（>=16G INT8，<16G INT4） */
+/* 画质优先：INT8 底座 + INT8 CLIP；速度优先：INT4 底座 + INT4 CLIP。
+   档位只由模式决定，不随显存漂移，保证底模 / CLIP / LoRA 始终配套。 */
 function jvNbPreferTier() {
-  if (jvNb.priority === 'quality') return 'int8';
-  return (jvNb.hw.vram || 0) >= 16 ? 'int8' : 'int4';
+  return jvNb.priority === 'quality' ? 'int8' : 'int4';
 }
 function jvNbAutoMp() {
   const vram = jvNb.hw.vram || 0;
@@ -29261,7 +29267,7 @@ function jvNbBuildPayload() {
     prefer_tier: custom ? '' : jvNbPreferTier(),
     force_accel: (!custom || jvNb.custom.lora === 'auto'),
     auto_light_pair: !custom,
-    prefer_lora_steps: custom ? 0 : (jvNb.priority === 'quality' ? 6 : 4),
+    prefer_lora_steps: custom ? 0 : 6,
     lora: custom ? (jvNb.custom.lora || 'auto') : 'auto',
     lora_strength: 1.0,
     lora_mode: 'auto',
@@ -29422,6 +29428,7 @@ function jvNbSetConfigMode(v) {
 }
 function jvNbSetPriority(v) {
   jvNb.priority = v === 'quality' ? 'quality' : 'speed';
+  jvNb.priorityAuto = false;
   jvNbSyncSegs();
   jvNbRenderPlanCard(jvNb.planError || '');
   jvNbSchedulePlan();
@@ -30055,7 +30062,6 @@ async function jvNbFetchPlan() {
     jvNbRenderTimeline();
     jvNbRenderStageMeta();
     jvNbRenderIdleSpec();
-    jvNbRenderWarn();
     jvNbRenderHistory();
     if (jvNb.planDirty) jvNbSchedulePlan();
   }
@@ -30180,48 +30186,63 @@ function jvNbResolveModelCaps(eff) {
   const cat = jvNbCatalog();
   const wantTier = jvNbPreferTier();
   const wantRole = jvNb.mode === 'fl2v' ? 'fl2va' : (jvNb.mode === 'ref2v' ? 'ref2va' : 'fl2va');
+  // 从文件名推断量化档位：int8 一档、int4/nvfp4 归入 int4 一档。
+  const tierOf = f => {
+    const s = String(f || '').toLowerCase();
+    if (/int8|w8a8/.test(s)) return 'int8';
+    if (/int4|nvfp4|w4a8/.test(s)) return 'int4';
+    return '';
+  };
   // 主模型：优先取后端预检结果；按当前玩法角色（FL2VA / REF2VA）严格匹配，
   // 避免参考生视频尚未上传素材时后端归一到文生链路而让卡片停留在 FL2VA。
   const anticipated = (() => {
     const roleCands = dits.filter(d => String(d.role || '').toLowerCase() === wantRole);
-    const tierHit = roleCands.find(d => String(d.precision || '').toLowerCase() === wantTier) || roleCands[0];
-    if (tierHit) return tierHit.filename;
-    const c = cat.find(x => (x.filename || '').toLowerCase().includes(wantRole) && (x.filename || '').toLowerCase().includes(wantTier))
-      || cat.find(x => x.id === `dit_${wantRole}_${wantTier}`);
-    return c?.filename || '';
+    const tierHit = roleCands.find(d => String(d.precision || '').toLowerCase() === wantTier)?.filename
+      || roleCands.find(d => tierOf(d.filename) === wantTier)?.filename
+      || cat.find(x => x.id === `dit_${wantRole}_${wantTier}`)?.filename
+      || roleCands[0]?.filename || '';
+    return tierHit;
   })();
+  // 底座档位必须与当前模式一致：后端预检的角色或档位不符（如 int8/int4 混搭）时改用前端预测，
+  // 保证「速度优先=int4 / 画质优先=int8」的底模始终配套，不随显存漂移。
   const effCk = eff.checkpoint || '';
-  const ck = (jvNb.mode !== 't2v' && effCk && jvNbRoleOf(effCk) !== wantRole.toUpperCase() && anticipated)
-    ? anticipated : (effCk || anticipated);
+  const effCkOk = effCk && jvNbRoleOf(effCk) === wantRole.toUpperCase()
+    && (!tierOf(effCk) || tierOf(effCk) === wantTier);
+  const ck = effCkOk ? effCk : (anticipated || effCk);
   const ckInstalled = jvNbInstalledHas(dits, ck);
   const ckPrec = jvNbPrecOf(ck, eff.ckpt_precision || wantTier);
   const ckRole = jvNbRoleOf(ck);
 
-  // 文本编码器：int4 底座优先搭配已安装的 int4 文本编码器（与后端 auto_light_pair 一致），
-  // 其次 nvfp4/int8；已安装优先于目录推荐项。
-  const teRank = f => {
-    const s = String(f || '').toLowerCase();
-    if (!s.includes('qwen3vl')) return 99;
-    if (wantTier === 'int4') return /int4/.test(s) ? 0 : (/nvfp4/.test(s) ? 1 : (/int8/.test(s) ? 2 : 3));
-    return /int8/.test(s) ? 0 : (/nvfp4/.test(s) ? 1 : (/int4/.test(s) ? 2 : 3));
-  };
-  const teCands = tes.slice().sort((a, b) => teRank(a.filename) - teRank(b.filename));
+  // 文本编码器：与底座同档位严格配套（速度优先 int4 / 画质优先 int8），
+  // 后端预检档位不符时改用已安装同档位或目录推荐项，杜绝 int8 底模配 int4 CLIP 的错搭。
+  const teCands = tes.filter(t => String(t.filename || '').toLowerCase().includes('qwen3vl'));
+  const teTierHit = teCands.find(t => tierOf(t.filename) === wantTier)?.filename
+    || cat.find(c => c.id === `qwen3vl_${wantTier}`)?.filename || '';
   const effTe = eff.text_encoder || '';
-  const te = effTe && jvNbInstalledHas(tes, effTe) ? effTe
-    : (teCands[0]?.filename || cat.find(c => c.id === (wantTier === 'int4' ? 'qwen3vl_int4' : 'qwen3vl_int8'))?.filename || '');
+  const te = (effTe && (!tierOf(effTe) || tierOf(effTe) === wantTier)) ? effTe
+    : (teTierHit || teCands[0]?.filename || effTe || '');
   const teInstalled = jvNbInstalledHas(tes, te);
 
-  // Lora：后端预检选定的加速 LoRA（none 表示原生完整采样）
-  let lora = eff.lora || 'auto';
-  if (jvNb.mode !== 't2v' && lora && !['none', 'auto'].includes(lora) && jvNbRoleOf(lora) !== wantRole.toUpperCase()) {
-    const match = loras.find(l => jvNbRoleOf(l.filename) === wantRole.toUpperCase() && /4step|pika|turbo|lightx2v/i.test(l.filename || ''));
-    if (match) lora = match.filename;
-  }
+  // 加速 LoRA：当前玩法角色的 6 步蒸馏版（Pika Flex），两种模式都用 6 步；
+  // 后端预检结果角色/步数不符时改用目录推荐项。
+  const effLoraOk = eff.lora && !['none', 'auto'].includes(eff.lora)
+    && jvNbRoleOf(eff.lora) === wantRole.toUpperCase() && /6\s*step|pika/i.test(eff.lora);
+  const lora = effLoraOk ? eff.lora
+    : (loras.find(l => jvNbRoleOf(l.filename) === wantRole.toUpperCase() && /6\s*step|pika/i.test(l.filename || ''))?.filename
+      || cat.find(c => c.id === `lora_pika_${wantRole}_6step`)?.filename || '');
   const loraNone = !lora || lora === 'none' || lora === 'auto';
   const loraInstalled = loraNone ? true : jvNbInstalledHas(loras, lora);
   const loraName = loraNone ? jvNbEV('原生完整采样', 'Native full sampling') : jvNbBaseName(lora);
 
-  // VAE 不在前端显示：由后端按 int4/int8 档自动选择官方小体积 INT8 视频 VAE。
+  // VAE：视频 VAE(INT8) 与音频 VAE(FP32) 都是必装件，同样进缺失清单与「获取模型」勾选。
+  const catById = id => cat.find(c => c.id === id);
+  const vaeCap = (id, fbName) => {
+    const entry = catById(id);
+    const name = entry?.filename || fbName;
+    return { name, installed: !!entry?.installed };
+  };
+  const vVae = vaeCap('video_vae_int8', 'minimax_h3_video_vae_int8_convrot.safetensors');
+  const aVae = vaeCap('audio_vae_fp32', 'minimax_h3_audio_vae_fp32.safetensors');
   const stepsRaw = Number(eff.steps_resolved_raw || 0);
   const loraSteps = (() => {
     if (stepsRaw > 0) return stepsRaw;
@@ -30253,10 +30274,23 @@ function jvNbResolveModelCaps(eff) {
           { cls: 'prec', text: loraSteps ? jvNbEV(`${loraSteps} 步加速`, `${loraSteps}-Step`) : jvNbLoraLabel(lora).replace(/\s+/g, ' ').slice(0, 14).toUpperCase() },
           { cls: 'role', text: jvNbRoleOf(lora) },
           { cls: 'extra', text: jvNbEV('低显存加速', 'Low VRAM') }
-        ] }
+        ] },
+    { key: 'vvae', label: jvNbEV('视频 VAE', 'Video VAE'), name: jvNbBaseName(vVae.name), installed: vVae.installed,
+      tags: [
+        { cls: 'prec', text: 'INT8' },
+        { cls: 'role', text: 'VAE' },
+        { cls: 'extra', text: jvNbEV('画面解码', 'Decode') }
+      ] },
+    { key: 'avae', label: jvNbEV('音频 VAE', 'Audio VAE'), name: jvNbBaseName(aVae.name), installed: aVae.installed,
+      tags: [
+        { cls: 'prec', text: 'FP32' },
+        { cls: 'role', text: 'VAE' },
+        { cls: 'extra', text: jvNbEV('声音生成', 'Audio') }
+      ] }
   ];
+  const capFixedIds = { vvae: 'video_vae_int8', avae: 'audio_vae_fp32' };
   caps.forEach(c => {
-    c.catId = jvNbCatalogIdFor(c.name);
+    c.catId = capFixedIds[c.key] || jvNbCatalogIdFor(c.name);
     c.tags.push({ cls: c.installed ? 'ready' : 'missing', text: c.installed ? jvNbEV('就绪', 'Ready') : jvNbEV('缺失', 'Missing') });
   });
   return caps;
@@ -30310,18 +30344,6 @@ function jvNbRenderPlanCard(errText = '') {
   if (getBtn) getBtn.classList.toggle('jv-nb-hide', !jvNb.missingModels.length);
   const rows = caps.map(c => `<div class="jv-nb-model-cap" data-tip="${esc(c.name)}"><span class="k">${esc(c.label)}</span><span class="v jv-nb-cap-tags">${c.tags.map(t => `<span class="jv-nb-cap-tag ${t.cls}">${esc(t.text)}</span>`).join('')}</span></div>`).join('');
   card.innerHTML = `<div class="jv-nb-model-caps">${rows}</div>`;
-}
-function jvNbRenderWarn() {
-  const box = jvNbEl('jvNbWarnBox');
-  if (!box) return;
-  const missCk = (jvNb.missingModels || []).some(m => m.key === 'ck');
-  if (missCk || !jvNbHasBaseModels()) {
-    box.classList.remove('jv-nb-hide');
-    box.innerHTML = `<span>${esc(jvNbEV('未安装自动配置的主模型，需先下载底座才能生成。', 'The auto-configured checkpoint is missing. Download it before generating.'))}</span><button type="button" onclick="jvNbGetMissingModels()">${esc(jvNbEV('获取模型', 'Get Models'))}</button>`;
-    return;
-  }
-  box.classList.add('jv-nb-hide');
-  box.innerHTML = '';
 }
 function jvNbEstimateWindows() {
   if (!jvNb.autoSeg) return 1;
@@ -30691,7 +30713,6 @@ function jvNbOnEnter() {
   jvNbRenderPlanCard(jvNb.planError || '');
   jvNbRenderTimeline();
   jvNbRenderHistory();
-  jvNbRenderWarn();
   jvNbSchedulePlan();
   if (jvNb.status === 'running' && typeof stFitHudPic === 'function') requestAnimationFrame(stFitHudPic);
 }
@@ -30713,7 +30734,6 @@ function jvNbInit() {
     jvNbRenderPlanCard(jvNb.planError || '');
     jvNbRenderTimeline();
     jvNbRenderHistory();
-    jvNbRenderWarn();
     jvNbDetectHw();
   });
   document.addEventListener('click', ev => {
