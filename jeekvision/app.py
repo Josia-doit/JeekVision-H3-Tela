@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""吉客视界 v0.1.9-beta —— 可视化创作工作台与出片后端。"""
+"""吉客视界 v0.1.9 —— 可视化创作工作台与出片后端。"""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ from jeekvision.updater import (
     validate_update_archive,
 )
 
-APP_VERSION = "0.1.9-beta"
+APP_VERSION = "0.1.9"
 # 前端每次 API 请求通过 X-JeekVision-Frontend-Version 上报实际加载的页面版本，
 # 写进运行日志；与 APP_VERSION 不一致时可直接暴露「浏览器缓存了旧页面」类问题。
 _LAST_FRONTEND_VERSION = ""

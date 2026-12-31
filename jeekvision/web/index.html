@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <link rel="icon" type="image/x-icon" href="/static/app-icon.ico?v=2" />
 <link rel="icon" type="image/svg+xml" href="/static/app-icon.svg?v=2" />
-<title>吉客视界 v0.1.9-beta</title>
+<title>吉客视界 v0.1.9</title>
 <style>
   :root {
     --spec-w: clamp(238px, 21vw, 340px);
@@ -3114,7 +3114,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
     <span class="brand-stack">
       <span class="brand">
         <span class="brand-name" data-i18n-key="brand.name">吉客视界</span>
-        <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)">v0.1.9-beta</button>
+        <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)">v0.1.9</button>
       </span>
       <span class="brand-tagline" id="brandEngine" data-i18n-skip>tela 0.5.20</span>
     </span>
@@ -5605,7 +5605,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               <button type="button" class="btn btn-sm" id="btnCheckUpdate" onclick="checkAppUpdate(true)">检查更新</button>
             </div>
             <div class="upd-ver-row">
-              <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.1.9-beta</code></span>
+              <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.1.9</code></span>
               <span>最新版本 <code class="mono" id="updLatVer" data-i18n-skip>--</code></span>
               <span class="badge" id="updStatusBadge">准备检查</span>
               <span class="sub mono" id="updCheckTime"></span>
@@ -6166,7 +6166,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
 
 <script>
 /* ============================================================================
- * 吉客视界 v0.1.9-beta Frontend State & API Orchestration
+ * 吉客视界 v0.1.9 Frontend State & API Orchestration
  * ========================================================================== */
 const VIDEO_SIZES = {
   '0.38': { '16:9':'832x480',  '9:16':'480x832',  '4:3':'704x544',  '3:4':'544x704',  '1:1':'608x608' },
@@ -16082,7 +16082,7 @@ function syncUpdateMetaFromStatus() {
     updateInfo = {
       ok: null,
       status: 'idle',
-      current_version: u.current_version || appStatus.version || '0.1.9-beta',
+      current_version: u.current_version || appStatus.version || '0.1.9',
       latest_version: '',
       update_available: false,
       git_managed: !!u.git_managed,
@@ -16123,7 +16123,7 @@ function syncUpdateMetaFromStatus() {
 function renderTopUpdatePill() {
   const tag = document.getElementById('verTag');
   if (!tag) return;
-  const cur = updateInfo?.current_version || appStatus?.version || '0.1.9-beta';
+  const cur = updateInfo?.current_version || appStatus?.version || '0.1.9';
   const avail = !!(updateInfo?.update_available && updateInfo?.latest_version && !updateInfo?.skipped);
   tag.textContent = avail ? `v${cur} → v${updateInfo.latest_version}` : `v${cur}`;
   tag.classList.toggle('has-update', avail);
@@ -16410,7 +16410,7 @@ function openFullReleaseNotes() {
 function renderUpdateModal() {
   const info = updateInfo || {};
   const localMeta = appStatus?.update || {};
-  const curVer = info.current_version || localMeta.current_version || appStatus?.version || '0.1.9-beta';
+  const curVer = info.current_version || localMeta.current_version || appStatus?.version || '0.1.9';
   const latVer = info.latest_version || '';
   const avail = !!info.update_available;
   const skipped = !!info.skipped;
@@ -16822,7 +16822,7 @@ function envMaybeShowFirstInfo() {
   if (!modal) return;
   // 数据可能还在异步检测中，稍等让 envInfo / appStatus 到位。
   setTimeout(() => {
-    const ver = appStatus?.version || 'v0.1.9-beta';
+    const ver = appStatus?.version || 'v0.1.9';
     const ap = envInfo?.active_python || {};
     const pyLine = ap.version
       ? `Python ${ap.version} · ${ap.portable ? EV('绿色版', 'Portable') : EV('系统 Python', 'System Python')}`
@@ -17069,7 +17069,7 @@ function renderEnvWizard() {
   const comfy = envInfo.comfyui?.[0];
   const ap = envInfo.active_python || {};
   const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const appVerRaw = (appStatus?.version || '0.1.9-beta');
+  const appVerRaw = (appStatus?.version || '0.1.9');
   const appVer = String(appVerRaw).startsWith('v') ? appVerRaw : 'v' + appVerRaw;
   const pyVer = ap.version || '—';
   const pyPath = ap.display_path || ap.path || '';
@@ -23652,7 +23652,7 @@ function stInitPreviewWindow() {
       </div>
       <div class="gw-ver-stack" style="flex:0 0 auto;">
         <span class="st-pill" id="gwEnginePill">tela engine</span>
-        <span class="st-pill gw-app-ver" id="gwAppPill" data-i18n-skip>JeekVision v0.1.9-beta</span>
+        <span class="st-pill gw-app-ver" id="gwAppPill" data-i18n-skip>JeekVision v0.1.9</span>
       </div>
     </div>
     <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:14px;">
