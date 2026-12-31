@@ -4685,8 +4685,8 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 </div>
               </div>
               <div class="jv-nb-pill-switch" id="jvNbAudioSwitch" style="align-self:stretch;">
-                <button type="button" data-val="sound" class="active" style="flex:1;" onclick="jvNbSetAudioMode('sound')" data-i18n-key="nb.soundVideo" data-tip="有声视频（自动）：由引擎按提示词原生生成与画面同步的声音；提示词未写对白/配乐时，模型可能自行补出人声或配乐。想要纯音效请选「仅环境音效」。">有声视频</button>
-                <button type="button" data-val="ambient" style="flex:1;" onclick="jvNbSetAudioMode('ambient')" data-i18n-key="nb.ambientAudio" data-tip="仅环境音效：按官方三段式规范提示词，只生成画面内的自然音效（脚步声、衣物摩擦、雨声等），无对白、无配乐；提示词里写了台词则照常说话。">仅环境音效</button>
+                <button type="button" data-val="sound" style="flex:1;" onclick="jvNbSetAudioMode('sound')" data-i18n-key="nb.soundVideo" data-tip="有声视频（自动）：由引擎按提示词原生生成与画面同步的声音；提示词未写对白/配乐时，模型可能自行补出人声或配乐。想要纯音效请选「仅环境音效」。">有声视频</button>
+                <button type="button" data-val="ambient" class="active" style="flex:1;" onclick="jvNbSetAudioMode('ambient')" data-i18n-key="nb.ambientAudio" data-tip="仅环境音效：按官方三段式规范提示词，只生成画面内的自然音效（脚步声、衣物摩擦、雨声等），无对白、无配乐；提示词里写了台词则照常说话。">仅环境音效</button>
                 <button type="button" data-val="silent" style="flex:1;" onclick="jvNbSetAudioMode('silent')" data-i18n-key="nb.silentVideo" data-tip="无声视频：完全不生成音轨（--audio none），出片更快、占用更低。">无声视频</button>
               </div>
             </div>
@@ -28812,7 +28812,7 @@ window.jvNb = {
   stepsMode: 'auto',
   stepsManual: 0,
   silent: false,
-  audioStyle: 'auto',
+  audioStyle: 'ambient',
   negPrompt: '',
   autoSeg: true,
   seed: -1,
@@ -30095,8 +30095,8 @@ function jvNbRenderModeGuide() {
   const box = jvNbEl('jvNbModeGuide');
   if (!box) return;
   const audioTip = jvNbEV(
-    '音频：选「仅环境音效」时只生成画面里的真实声音（脚步、衣物摩擦、雨声等），无对白、无配乐；此时想让人物说话，在提示词里写台词标签，如 <d>[中文] 你好呀。</d>；选「有声视频」则按提示词自由配音。',
-    'Audio: with "Ambient SFX", only real in-scene sounds (footsteps, clothes rustling, rain, etc.) are generated — no dialogue, no music. To make a character speak, write a line tag in the prompt, e.g. <d>[English] Hi there.</d>; with "Sound on" the model voices and scores freely.');
+    '音频：选「有声视频」时引擎按提示词自由配音，提示词没写台词也可能导致角色乱说话、自行加音乐，请谨慎选择；默认的「仅环境音效」只生成画面里的真实声音（脚步、衣物摩擦、雨声等），无对白、无配乐，此时想让人物说话，在提示词里写台词标签，如 <d>[中文] 你好呀。</d>。',
+    'Audio: with "Sound on", the model voices and scores freely — characters may talk or add music even if the prompt has no lines, so use it with care. The default "Ambient SFX" only generates real in-scene sounds (footsteps, clothes rustling, rain, etc.) with no dialogue and no music; to make a character speak, write a line tag in the prompt, e.g. <d>[English] Hi there.</d>');
   const guides = {
     t2v: [
       jvNbEV('文生视频：只需一句画面描述即可生成，无需上传任何素材。', 'Text to Video: a single line describing the scene is enough — no uploads needed.'),
