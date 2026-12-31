@@ -3997,8 +3997,12 @@ def _accel_lora_speed_rank(name: str) -> int:
     return 3
 
 
-def pick_fastest_accel_lora(loras: list[dict[str, Any]], ckpt_name: str = "", prefer_role: str = "") -> str:
-    """按已安装加速 LoRA 从最快到最慢逐级降级：4步 → 6步 → 8步，一个都没装则返回空串。"""
+def pick_fastest_accel_lora(loras: list[dict[str, Any]], ckpt_name: str = "", prefer_role: str = "", prefer_steps: int = 0) -> str:
+    """按已安装加速 LoRA 从最快到最慢逐级降级：4步 → 6步 → 8步，一个都没装则返回空串。
+
+    prefer_steps 指定步数偏好（4/6/8，新手模式画质/速度优先用）时：
+    先保证底座角色匹配，其次匹配偏好步数，最后按速度排序。
+    """
     cands = []
     for l in (loras or []):
         fn = str(l.get("filename") or "").strip()
@@ -4010,6 +4014,22 @@ def pick_fastest_accel_lora(loras: list[dict[str, Any]], ckpt_name: str = "", pr
     if not cands:
         return ""
     want = infer_ckpt_role(ckpt_name) or prefer_role or ""
+    step_pref = int(prefer_steps or 0)
+
+    def _step_hit(fn: str) -> bool:
+        r = _accel_lora_speed_rank(fn)
+        return (step_pref == 4 and r == 0) or (step_pref == 6 and r == 1) or (step_pref == 8 and r == 2)
+
+    if step_pref in (4, 6, 8):
+        return sorted(
+            cands,
+            key=lambda fn: (
+                0 if (want and infer_lora_role(fn) == want) else 1,
+                0 if _step_hit(fn) else 1,
+                _accel_lora_speed_rank(fn),
+                fn.lower(),
+            ),
+        )[0]
     return sorted(
         cands,
         key=lambda fn: (_accel_lora_speed_rank(fn), 0 if (want and infer_lora_role(fn) == want) else 1, fn.lower()),
@@ -4027,6 +4047,7 @@ def resolve_auto_checkpoint_and_lora(
     allow_missing_for_preview: bool = False,
     auto_accel_ladder: bool = False,
     force_accel: bool = False,
+    prefer_lora_steps: int = 0,
 ) -> tuple[str, str]:
     """Resolves 'auto' checkpoint/LoRA while 100% respecting any explicit user selection."""
     scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
@@ -4104,6 +4125,9 @@ def resolve_auto_checkpoint_and_lora(
         ckpt_low = final_ckpt.lower()
         if "image" in ckpt_low:
             final_lora = "none"
+        elif prefer_lora_steps in (4, 6, 8) and "image" not in ckpt_low:
+            # 新手模式画质/速度优先：按指定步数挑加速 LoRA（角色匹配优先，其次步数）。
+            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role, prefer_steps=int(prefer_lora_steps)) or "none"
         elif auto_accel_ladder:
             # 仅数字人自动选模启用速度阶梯：按已安装加速 LoRA 从 4 步 → 6 步 → 8 步逐级降级，
             # 同档优先匹配底座角色；一个都没装时返回 none，由前端/日志给出提示。
@@ -6627,6 +6651,7 @@ def compile_video_plan(
         prefer_precision=prefer_prec,
         allow_missing_for_preview=is_preview,
         force_accel=bool(getattr(req, "force_accel", False)),
+        prefer_lora_steps=int(getattr(req, "prefer_lora_steps", 0) or 0),
     )
 
     tela_ver = str(doc.get("tela_version") or "")
@@ -8976,6 +9001,7 @@ class VideoGenReq(Tela520Fields):
     prefer_tier: str = ""  # 自动选模精度偏好：nvfp4 | int8 | int4（仅 checkpoint=auto 时生效，缺货自动回落）
     force_accel: bool = False  # 新手模式一键自动：底座为 auto 时强制搭配加速 LoRA，绝不回落到 25 步整段直出
     auto_light_pair: bool = False  # 仅新手模式自动配置：int4 底座联动 int4 文本编码器 + 小体积 INT8 视频 VAE
+    prefer_lora_steps: int = 0  # 新手模式自动配置的加速 LoRA 步数偏好：画质优先=6、速度优先=4；0=不干预（仅 lora=auto 时生效）
     lora: str = "auto"
     vae: str = ""  # 新手模式手动配置：用户指定的视频 VAE 偏好（引擎默认按本地模型目录自动选择）
     video_vae: str = ""  # 专业模式「VAE 模型」：视频 VAE（文件名 / 绝对路径；空或 auto = 自动）

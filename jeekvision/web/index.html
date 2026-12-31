@@ -2676,6 +2676,13 @@ html[data-theme="dark"] .jv-nb-cta.running { background:var(--red-s); color:var(
 .jv-nb-spinner { width:28px; height:28px; border-radius:50%; border:3px solid rgba(167,139,250,.25); border-top-color:#A78BFA; animation:jvNbSpin .9s linear infinite; }
 @keyframes jvNbSpin { to { transform:rotate(360deg); } }
 .jv-nb-video { width:100%; height:100%; object-fit:contain; background:#05070D; display:block; position:absolute; inset:0; z-index:3; }
+/* 成品视频上方的关闭按钮：点击恢复默认空态（仅新手模式舞台） */
+.jv-nb-pv-close { position:absolute; top:10px; right:10px; z-index:6; display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 11px; border-radius:999px; border:1px solid rgba(148,163,184,.4); background:rgba(11,15,25,.72); color:#E2E8F0; font-size:11.5px; font-weight:600; cursor:pointer; backdrop-filter:blur(6px); box-shadow:0 2px 10px rgba(0,0,0,.28); }
+.jv-nb-pv-close svg { width:12px; height:12px; display:block; }
+.jv-nb-pv-close:hover { background:rgba(124,58,237,.4); border-color:rgba(167,139,250,.6); }
+/* 各玩法空态使用说明条（含音频/<d> 台词写法） */
+.jv-nb-mode-guide { margin-top:4px; display:flex; flex-direction:column; gap:6px; width:100%; max-width:420px; }
+.jv-nb-mg-item { font-size:11.5px; line-height:1.65; color:#94A3B8; background:rgba(124,58,237,.08); border:1px solid rgba(167,139,250,.22); border-radius:8px; padding:7px 11px; text-align:left; }
 .jv-nb-prog-overlay { position:absolute; left:16px; right:16px; bottom:14px; z-index:6; background:rgba(15,23,42,.86); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,.12); border-radius:11px; padding:10px 14px; color:#E2E8F0; display:flex; flex-direction:column; gap:7px; }
 .jv-nb-prog-top { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px; font-weight:600; }
 .jv-nb-prog-top .txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
@@ -3269,7 +3276,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
     <div class="st-nav-group">
       <div class="st-nav-cap">创作</div>
       <button class="st-nav-btn active" data-page="newbie" onclick="stSwitchPage('newbie')">
-        <svg viewBox="0 0 24 24"><path d="M5.2 9.6 4.4 4.2l4.3 2.6a9 9 0 0 1 6.6 0l4.3-2.6-.8 5.4a7.4 7.4 0 0 1 1 3.7c0 4.1-3.8 6.9-8.8 6.9s-8.8-2.8-8.8-6.9c0-1.3.4-2.6 1-3.7z"/><circle cx="9.1" cy="12.4" r="0.95" fill="currentColor" stroke="none"/><circle cx="14.9" cy="12.4" r="0.95" fill="currentColor" stroke="none"/><path d="M10.8 15.1c.6.6 1.8.6 2.4 0"/><path d="M6.4 14.1 3.9 13.6M6.4 15.7l-2.5 1M17.6 14.1l2.5-.5M17.6 15.7l2.5 1"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M12 11.2c2.9 0 5.6 2.2 5.6 5 0 2.4-2.1 3.9-5.6 3.9s-5.6-1.5-5.6-3.9c0-2.8 2.7-5 5.6-5z"/><ellipse cx="5.6" cy="8.6" rx="2.05" ry="2.6" transform="rotate(-18 5.6 8.6)"/><ellipse cx="9.6" cy="5.4" rx="2.05" ry="2.7" transform="rotate(-8 9.6 5.4)"/><ellipse cx="14.4" cy="5.4" rx="2.05" ry="2.7" transform="rotate(8 14.4 5.4)"/><ellipse cx="18.4" cy="8.6" rx="2.05" ry="2.6" transform="rotate(18 18.4 8.6)"/></svg>
         <span data-i18n-key="nav.newbie">新手模式</span>
       </button>
       <button class="st-nav-btn" data-page="special" onclick="swOpen('ref2va')">
@@ -4711,6 +4718,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 <div class="jv-nb-idle-steps">
                   <span data-i18n-key="nb.idleStep1">传素材</span><i>→</i><span data-i18n-key="nb.idleStep2">写提示词</span><i>→</i><span data-i18n-key="nb.idleStep3">点生成</span>
                 </div>
+                <div class="jv-nb-mode-guide" id="jvNbModeGuide" data-i18n-skip></div>
               </div>
               <!-- Live generation preview -->
               <div class="jv-nb-pv-wrap jv-nb-hide" id="jvNbPvWrap">
@@ -4726,6 +4734,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               </div>
               <!-- Finished video -->
               <video class="jv-nb-video hidden" id="jvNbOutVideo" controls playsinline preload="metadata"></video>
+              <button type="button" class="jv-nb-pv-close jv-nb-hide" id="jvNbCloseOutBtn" onclick="jvNbCloseStageVideo()" data-tip="关闭成品视频，恢复默认预览状态"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-i18n-key="nb.closePreview">关闭</span></button>
               <!-- Error card -->
               <div class="jv-nb-error-box jv-nb-hide" id="jvNbErrorBox" data-i18n-skip>
                 <h4 id="jvNbErrorTitle"></h4>
@@ -5392,6 +5401,23 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <button type="button" class="st-btn" data-set-palette="sunset" onclick="stSetPalette('sunset')" data-i18n-key="set.paletteSunset">日落橙</button>
           </div>
           <div class="sub" data-i18n-key="set.appearanceNote">明暗主题与全站配色可独立组合；「各页独立」保留人物替换、动作迁移、数字人等玩法各自的配色。</div>
+        </div>
+        <div style="border-bottom:1px solid var(--line);padding-bottom:12px;display:flex;flex-direction:column;gap:9px;" data-i18n-skip>
+          <div class="lbl" style="margin:0;"><span data-i18n-key="set.playbackTitle">视频播放</span></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <select id="cfgPlaybackMode" style="height:32px;" onchange="jvSetPlaybackPref(this.value)">
+              <option value="once-sound" data-i18n-key="set.pbOnceSound">单次有声播放</option>
+              <option value="once-mute" data-i18n-key="set.pbOnceMute">单次无声播放</option>
+              <option value="loop-sound" data-i18n-key="set.pbLoopSound">循环有声播放</option>
+              <option value="loop-mute" data-i18n-key="set.pbLoopMute">循环无声播放</option>
+            </select>
+            <span class="sub" data-i18n-key="set.pbNote" style="flex:1;min-width:220px;">控制所有页面生成视频的播放方式，立即生效并持久保存。</span>
+          </div>
+          <div class="lbl" style="margin:0;"><span data-i18n-key="set.assetVolumeTitle">资产库视频默认音量</span></div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <input type="range" id="cfgAssetVolume" min="0" max="100" step="1" style="width:220px;" oninput="jvSetAssetVolume(this.value)" />
+            <span class="mono" id="cfgAssetVolumeVal" style="font-size:12px;width:40px;" data-i18n-skip>80%</span>
+          </div>
         </div>
         <div>
           <div class="lbl">
@@ -13843,8 +13869,33 @@ function selectGalleryItem(item) {
 
 /* 视频回看一律自动播放：先尝试有声，若浏览器自动播放策略拒绝则退回静音起播，保证成品一定会动起来；
    媒体尚未就绪时 play() 可能被 load() 中断，loadeddata 后再补播一次（用户已暂停则不打扰）。 */
+/* 全局视频播放偏好（设置页可改，localStorage 持久化）：控制所有页面成品视频的循环/静音方式。
+   默认「循环有声」。jvAssetVolumePref 为资产库视频播放默认音量（0~1），同样持久化。 */
+const JV_PLAYBACK_PREFS = {
+  'once-sound': { loop: false, muted: false },
+  'once-mute':  { loop: false, muted: true },
+  'loop-sound': { loop: true,  muted: false },
+  'loop-mute':  { loop: true,  muted: true }
+};
+function jvPlaybackPref() {
+  const p = JV_PLAYBACK_PREFS[localStorage.getItem('jvPlaybackPref')];
+  return p || JV_PLAYBACK_PREFS['loop-sound'];
+}
+function jvAssetVolumePref() {
+  const n = Number(localStorage.getItem('jvAssetVolume'));
+  return (Number.isFinite(n) && n >= 0 && n <= 1) ? n : 0.8;
+}
+function jvSetPlaybackPref(v) { if (JV_PLAYBACK_PREFS[v]) { localStorage.setItem('jvPlaybackPref', v); } }
+function jvSetAssetVolume(v) {
+  const n = Math.max(0, Math.min(100, Number(v) || 0));
+  localStorage.setItem('jvAssetVolume', String(n / 100));
+  const lab = document.getElementById('cfgAssetVolumeVal');
+  if (lab) lab.textContent = n + '%';
+}
 function stPlayVideoUnmuted(v) {
   if (!v) return;
+  const pref = jvPlaybackPref();
+  try { v.loop = !!pref.loop; } catch {}
   const playWith = (unmuted) => {
     try {
       if (unmuted) { v.muted = false; v.defaultMuted = false; v.removeAttribute('muted'); }
@@ -13857,7 +13908,7 @@ function stPlayVideoUnmuted(v) {
       if (p && typeof p.catch === 'function') p.catch(onErr);
     } catch (err) { onErr(err); }
   };
-  playWith(true);
+  if (pref.muted) playWith(false); else playWith(true);
   if (v.readyState < 2) {
     v.addEventListener('loadeddata', () => { if (v.paused && !v.ended) playWith(!v.muted); }, { once: true });
   }
@@ -15717,6 +15768,16 @@ function fillSettingsModal() {
   const c = appStatus?.config || {};
   refreshSettingsGpuAndVram();
   renderSpillQuick();
+  // 视频播放偏好与资产库默认音量（localStorage 持久化）
+  const pbSel = document.getElementById('cfgPlaybackMode');
+  if (pbSel) pbSel.value = localStorage.getItem('jvPlaybackPref') || 'loop-sound';
+  const avSlider = document.getElementById('cfgAssetVolume');
+  if (avSlider) {
+    const pct = Math.round(jvAssetVolumePref() * 100);
+    avSlider.value = String(pct);
+    const lab = document.getElementById('cfgAssetVolumeVal');
+    if (lab) lab.textContent = pct + '%';
+  }
   const autoUpdEl = document.getElementById('cfgAutoCheckUpdate');
   if (autoUpdEl) autoUpdEl.checked = c.auto_check_update !== false;
   // sm75 兼容引擎卡片：显示当前显卡对应的引擎画像。
@@ -20770,6 +20831,7 @@ function stShowMediaViewer(item, kind) {
   } else if (kind === 'video') {
     body.innerHTML = `<video src="${esc(url)}" controls autoplay playsinline></video>`;
     const v = body.querySelector('video');
+    try { v.volume = jvAssetVolumePref(); } catch {}
     const showRes = () => { resEl.textContent = v.videoWidth && v.videoHeight ? `${v.videoWidth} × ${v.videoHeight}` : '分辨率未知'; };
     v.addEventListener('loadedmetadata', showRes, { once: true });
     v.addEventListener('error', () => { resEl.textContent = '分辨率未知'; }, { once: true });
@@ -23104,6 +23166,7 @@ function stOpenDetail(name) {
       let vid = view.querySelector(':scope > video');
       if (!vid) { vid = document.createElement('video'); vid.setAttribute('controls', ''); vid.setAttribute('playsinline', ''); view.appendChild(vid); }
       vid.src = it.url; vid.poster = it.thumb || '';
+      try { vid.volume = jvAssetVolumePref(); } catch {}
       stPlayVideoUnmuted(vid);
     }
   }
@@ -28784,6 +28847,17 @@ window.jvNb = {
 
 function jvNbEl(id) { return document.getElementById(id); }
 function jvNbEV(zh, en) { return (window.I18n?.language === 'en') ? en : zh; }
+// 玩法级舞台状态仓库：stageOut=该玩法最近一次成品 {url,name}；stageClosed=用户手动关闭预览。
+function jvNbModeStage(mode) {
+  const m = mode || jvNb.mode;
+  const ms = (jvNb.modeState = jvNb.modeState || { t2v: null, fl2v: null, ref2v: null });
+  if (!ms[m] || typeof ms[m] !== 'object') ms[m] = {};
+  return ms[m];
+}
+function jvNbCloseStageVideo() {
+  jvNbModeStage().stageClosed = true;
+  jvNbRenderStage();
+}
 function jvNbT(key, fallbackZh) {
   const v = window.I18n?.t ? I18n.t(key) : '';
   return (v && v !== key) ? v : fallbackZh;
@@ -28901,6 +28975,7 @@ function jvNbBuildPayload() {
     prefer_tier: custom ? '' : jvNbPreferTier(),
     force_accel: (!custom || jvNb.custom.lora === 'auto'),
     auto_light_pair: !custom,
+    prefer_lora_steps: custom ? 0 : (jvNb.priority === 'quality' ? 6 : 4),
     lora: custom ? (jvNb.custom.lora || 'auto') : 'auto',
     lora_strength: 1.0,
     lora_mode: 'auto',
@@ -28965,7 +29040,9 @@ function jvNbSetMode(m) {
   // 提示词与素材按玩法隔离：离开当前玩法先存快照，进入新玩法取出它的快照（没有则全新空态）。
   if (m !== jvNb.mode) {
     jvNb.modeState = jvNb.modeState || { t2v: null, fl2v: null, ref2v: null };
-    jvNb.modeState[jvNb.mode] = { prompt: jvNb.prompt || '', assets: (jvNb.assets || []).slice() };
+    // 存快照时保留该玩法的舞台状态（stageOut/stageClosed），只覆盖提示词与素材字段。
+    const prevMs = (jvNb.modeState[jvNb.mode] && typeof jvNb.modeState[jvNb.mode] === 'object') ? jvNb.modeState[jvNb.mode] : {};
+    jvNb.modeState[jvNb.mode] = Object.assign({}, prevMs, { prompt: jvNb.prompt || '', assets: (jvNb.assets || []).slice() });
     const saved = jvNb.modeState[m];
     jvNb.prompt = saved ? (saved.prompt || '') : '';
     jvNb.assets = saved ? (saved.assets || []).slice() : [];
@@ -28982,8 +29059,10 @@ function jvNbSetMode(m) {
   jvNbRenderAssetSlots();
   jvNbSyncPromptUI();
   jvNbSyncMediaBtn();
+  jvNbRenderModeGuide();
   jvNbRenderIdleSpec();
   jvNbRenderStageMeta();
+  jvNbRenderStage();
   jvNbRenderPlanCard();
   jvNbRenderTimeline();
   jvNbSchedulePlan();
@@ -30011,6 +30090,30 @@ function jvNbRenderHistory() {
 }
 
 /* ---------- Stage & CTA rendering ---------- */
+/* 各玩法右侧预览窗的空态使用说明（含音频写法）：随玩法切换与语言切换刷新 */
+function jvNbRenderModeGuide() {
+  const box = jvNbEl('jvNbModeGuide');
+  if (!box) return;
+  const audioTip = jvNbEV(
+    '音频：选「仅环境音效」时只生成画面里的真实声音（脚步、衣物摩擦、雨声等），无对白、无配乐；此时想让人物说话，在提示词里写台词标签，如 <d>[中文] 你好呀。</d>；选「有声视频」则按提示词自由配音。',
+    'Audio: with "Ambient SFX", only real in-scene sounds (footsteps, clothes rustling, rain, etc.) are generated — no dialogue, no music. To make a character speak, write a line tag in the prompt, e.g. <d>[English] Hi there.</d>; with "Sound on" the model voices and scores freely.');
+  const guides = {
+    t2v: [
+      jvNbEV('文生视频：只需一句画面描述即可生成，无需上传任何素材。', 'Text to Video: a single line describing the scene is enough — no uploads needed.'),
+      audioTip
+    ],
+    fl2v: [
+      jvNbEV('首尾帧生视频：上传首帧与尾帧图像（点左侧媒体图标或素材库），引擎自动生成两帧之间的过渡动画；只传一帧时以该帧为起点生成。', 'First/Last Frame: upload a first and a last frame image (media button or asset library) and the engine generates the transition between them; with one image, it animates from that frame.'),
+      audioTip
+    ],
+    ref2v: [
+      jvNbEV('参考生视频：上传图像 / 视频 / 音频素材后，在提示词里输入 @ 引用（如 @Picture 1）；最多 12 张图、3 个视频、3 段音频。', 'Reference to Video: upload images / videos / audio, then reference them in the prompt with @ (e.g. @Picture 1); up to 12 images, 3 videos and 3 audio clips.'),
+      audioTip
+    ]
+  };
+  const items = guides[jvNb.mode] || guides.t2v;
+  box.innerHTML = items.map(t => `<div class="jv-nb-mg-item">${esc(t)}</div>`).join('');
+}
 function jvNbRenderIdleSpec() {
   const el = jvNbEl('jvNbIdleSpec');
   if (!el) return;
@@ -30029,24 +30132,29 @@ function jvNbRenderStatusPill() {
 }
 function jvNbRenderStage() {
   const st = jvNb.status;
-  const showVideo = (st === 'done' && !!jvNb.outUrl);
-  jvNbEl('jvNbIdleBox')?.classList.toggle('jv-nb-hide', st !== 'idle' || showVideo);
+  // 成品预览按玩法独立：各玩法只显示自己的成品（用户点关闭后恢复默认空态），
+  // 切换玩法时跟随当前玩法记忆显示 / 恢复。
+  const fin = (!jvNb.running && st === 'done') ? (jvNbModeStage().stageOut || null) : null;
+  const showVideo = !!(fin && !jvNbModeStage().stageClosed);
+  jvNbEl('jvNbIdleBox')?.classList.toggle('jv-nb-hide', jvNb.running || st === 'error' || showVideo);
   jvNbEl('jvNbPvWrap')?.classList.toggle('jv-nb-hide', st !== 'running');
   jvNbEl('jvNbProgOverlay')?.classList.toggle('jv-nb-hide', st !== 'running');
   jvNbEl('jvNbErrorBox')?.classList.toggle('jv-nb-hide', st !== 'error');
   jvNbEl('jvNbStageActs')?.classList.toggle('jv-nb-hide', !(showVideo && !jvNb.running));
+  jvNbEl('jvNbCloseOutBtn')?.classList.toggle('jv-nb-hide', !showVideo);
   const v = jvNbEl('jvNbOutVideo');
+  const finUrl = fin?.url || '';
   if (v) {
     v.classList.toggle('hidden', !showVideo);
-    if (showVideo && v.getAttribute('data-src') !== jvNb.outUrl) {
-      v.setAttribute('data-src', jvNb.outUrl);
-      v.src = jvNb.outUrl;
-      try { v.load(); if (typeof stPlayVideoUnmuted === 'function') stPlayVideoUnmuted(v); } catch (_) {}
+    if (showVideo && v.getAttribute('data-src') !== finUrl) {
+      v.setAttribute('data-src', finUrl);
+      v.src = finUrl;
+      try { v.load(); v.volume = 1; if (typeof stPlayVideoUnmuted === 'function') stPlayVideoUnmuted(v); } catch (_) {}
     }
-    if (!showVideo && st === 'running' && !v.paused) { try { v.pause(); } catch (_) {} }
+    if (!showVideo && !v.paused) { try { v.pause(); } catch (_) {} }
   }
   const dl = jvNbEl('jvNbDlBtn');
-  if (dl && jvNb.outUrl) { dl.href = jvNb.outUrl; dl.setAttribute('download', jvNb.outName || 'video.mp4'); }
+  if (dl && finUrl) { dl.href = finUrl; dl.setAttribute('download', fin?.name || 'video.mp4'); }
   const errT = jvNbEl('jvNbErrorTitle'), errTxt = jvNbEl('jvNbErrorText');
   if (errT) errT.textContent = jvNbEV('本次生成未完成', 'Generation did not finish');
   if (errTxt) errTxt.textContent = jvNb.statusMsg || jvNbEV('任务已停止或被取消。', 'Task was stopped or cancelled.');
@@ -30184,6 +30292,7 @@ async function jvNbStart() {
     await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(payload) });
     const st = await apiJson('/api/task').catch(() => ({}));
     jvNb.runSeq = Number(st?.run_seq) || 0;
+    jvNb.taskMode = jvNb.mode; // 本次任务的成品归属当前玩法
     jvNb.running = true;
     jvNb.status = 'running';
     jvNb.statusMsg = '';
@@ -30242,6 +30351,11 @@ function jvNbTickTask(st) {
       jvNb.outUrl = url;
       jvNb.outName = name;
       jvNb.status = 'done';
+      // 成品归属发起任务时所在的玩法：进入该玩法恢复显示，其他玩法各自独立。
+      jvNb.taskMode = jvNb.taskMode || jvNb.mode;
+      const msDone = jvNbModeStage(jvNb.taskMode);
+      msDone.stageOut = { url, name };
+      msDone.stageClosed = false;
       jvNb.history.unshift({
         url, name,
         prompt: jvNb.taskPayload?.prompt || jvNb.prompt,
@@ -30283,6 +30397,7 @@ function jvNbOnEnter() {
   jvNbSyncMediaBtn();
   jvNbSyncSegs();
   jvNbSyncCta();
+  jvNbRenderModeGuide();
   jvNbRenderStage();
   jvNbRenderStageMeta();
   jvNbRenderPlanCard(jvNb.planError || '');
@@ -30302,6 +30417,7 @@ function jvNbInit() {
     jvNbRenderAssetSlots();
     jvNbSyncPromptUI();
     jvNbSyncMediaBtn();
+    jvNbRenderModeGuide();
     jvNbRefreshPromptTags();
     jvNbSyncCta();
     jvNbRenderStage();
