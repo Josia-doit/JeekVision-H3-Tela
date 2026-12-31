@@ -2544,13 +2544,23 @@ html[data-theme="dark"] .jv-ex-media-float {
 .jv-ex-pv-close svg { width:12px; height:12px; display:block; }
 .jv-ex-pv-close:hover { background:rgba(124,58,237,.4); border-color:rgba(167,139,250,.6); }
 /* 新手模式进度条内容下沉到视频续写页预览窗下方的浅色状态条 */
-.jv-sp-help-row > .jv-ex-prog-bar { flex:1 1 auto; min-width:0; box-sizing:border-box; min-height:42px; padding:7px 14px; border:1px solid var(--line); border-radius:10px; background:var(--surface); display:flex; flex-direction:column; gap:5px; justify-content:center; }
-.jv-ex-prog-top { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px; font-weight:600; color:var(--ink); }
+/* 底部状态条：固定 42px（与使用帮助/运行日志按钮同高）。空闲态只显示状态信息；点击生成后切换为进度条（内容编排同新手模式预览下进度条）。 */
+.jv-sp-help-row > .jv-ex-prog-bar { flex:1 1 auto; min-width:0; box-sizing:border-box; height:42px; min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); display:flex; flex-direction:column; justify-content:center; overflow:hidden; }
+.jv-ex-status-row { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--ink-2); min-width:0; }
+.jv-ex-status-dot { width:8px; height:8px; border-radius:50%; background:#10B981; flex-shrink:0; }
+.jv-ex-status-dot.busy { background:var(--purple); animation:jvSwBlink 1.2s ease-in-out infinite; }
+.jv-ex-status-dot.error { background:#EF4444; }
+.jv-ex-status-row .txt { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.jv-ex-status-row .meta { flex:0 0 auto; font-size:11px; color:var(--ink-3); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.jv-ex-prog-bar[data-state="idle"] .jv-ex-prog-inner { display:none; }
+.jv-ex-prog-bar[data-state="running"] .jv-ex-status-row { display:none; }
+.jv-ex-prog-inner { display:flex; flex-direction:column; gap:2px; justify-content:center; min-height:0; }
+.jv-ex-prog-top { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:11px; line-height:1.15; font-weight:600; color:var(--ink); }
 .jv-ex-prog-top .txt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 .jv-ex-prog-top .pct { flex:0 0 auto; font-variant-numeric:tabular-nums; color:var(--purple); font-weight:700; }
-.jv-ex-prog-track { height:5px; border-radius:999px; background:var(--blue-l); overflow:hidden; }
+.jv-ex-prog-track { height:4px; border-radius:999px; background:var(--blue-l); overflow:hidden; }
 .jv-ex-prog-fill { height:100%; width:0%; background:linear-gradient(90deg,#8B5CF6,#38BDF8); border-radius:999px; transition:width .35s ease; }
-.jv-ex-prog-bot { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:10.5px; color:var(--ink-3); }
+.jv-ex-prog-bot { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:9.5px; line-height:1.1; color:var(--ink-3); }
 .jv-ex-prog-log { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:monospace; }
 .jv-ex-prog-time { flex:0 0 auto; font-variant-numeric:tabular-nums; }
 /* 其他玩法页统一沿用全局默认 UI 主色，不再为单页叠加背景色 */
@@ -2795,15 +2805,12 @@ input.jv-nb-num-inp:read-only { color:var(--ink-3); cursor:default; }
 .jv-nb-stage-acts .jv-nb-act-btn svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 #jvNbMediaGrid .jv-ex-asset-tag { pointer-events:auto; z-index:5; cursor:pointer; border:none; font-family:inherit; }
 #jvNbMediaGrid .jv-ex-asset-tag:hover { background:rgba(124,58,237,.92); }
-/* 新手「参考生视频」与其他玩法「视频续写」素材库占位格（两面板样式统一）：图像与视频图标自带外框，直接把 SVG 放大到格子宽 1/2，不再额外套 CSS 边框；音频图标本身无外框，先补一个同风格外框再放大。注意 jvExMediaGrid 为其他玩法各页共用面板（人物替换/动作迁移/数字人/视频续写等），按用户要求统一改法。 */
+/* 新手「参考生视频」与视频续写素材库占位格（两面板样式统一）：图像/视频/音频图标均自带 24 网格外框，
+   统一放大到可见图形宽 ≈ 格子一半（容器 2/3 × 图形 18/24 = 50%）；音频外框与视频同尺寸，内部音符同线宽。 */
 #jvNbMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico,
-#jvExMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico { border:none; border-radius:0; }
+#jvExMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico { width:66.6667%; border:none; border-radius:0; }
 #jvNbMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico svg,
 #jvExMediaGrid .jv-ex-asset-cell.placeholder .jv-ex-asset-ico svg { width:100%; height:100%; }
-#jvNbMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico,
-#jvExMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico { border:1.5px solid currentColor; border-radius:8px; }
-#jvNbMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico svg,
-#jvExMediaGrid .jv-ex-asset-cell.placeholder.ph-audio .jv-ex-asset-ico svg { width:58%; height:58%; }
 .jv-nb-promptbox { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:var(--surface); box-shadow:var(--sh-sm); }
 .jv-nb-prompt-wrap { display:flex; gap:12px; align-items:stretch; }
 .jv-nb-media-col { flex:0 0 104px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; position:relative; }
@@ -4328,16 +4335,16 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 <button type="button" class="jv-ex-seg-btn active" data-val="39" onclick="jvExSetOverlap(39)" data-tip="*39 帧（截取参考视频）：约 1.6 秒，可续接原声（默认）。">39</button>
                 <button type="button" class="jv-ex-seg-btn" data-val="56" onclick="jvExSetOverlap(56)" data-tip="*56 帧（截取参考视频）：约 2.3 秒，可续接原声。">56</button>
               </span>
-              <span class="jv-ex-seg jv-ex-include-seg" id="jvExIncludeSeg" data-tip="*过渡帧是否计入续写时长：包含在内=39 帧含在 124 帧里（实际新内容约 85 帧）；不包含=在 124 帧之外额外加 39 帧（总帧数 163 帧）。">
-                <button type="button" class="jv-ex-seg-btn active" data-val="inside" onclick="jvExSetOverlapIncluded(true)" data-i18n-key="ex.ovIncluded">包含在内</button>
-                <button type="button" class="jv-ex-seg-btn" data-val="outside" onclick="jvExSetOverlapIncluded(false)" data-i18n-key="ex.ovExcluded">不包含</button>
+              <span class="jv-ex-seg jv-ex-include-seg" id="jvExIncludeSeg" data-tip="*过渡帧是否计入续写时长：包含在内=39 帧含在 124 帧里（实际新内容约 85 帧）；不包含=在 124 帧之外额外加 39 帧（总帧数 163 帧，默认）。">
+                <button type="button" class="jv-ex-seg-btn" data-val="inside" onclick="jvExSetOverlapIncluded(true)" data-i18n-key="ex.ovIncluded">包含在内</button>
+                <button type="button" class="jv-ex-seg-btn active" data-val="outside" onclick="jvExSetOverlapIncluded(false)" data-i18n-key="ex.ovExcluded">不包含</button>
               </span>
             </div>
             <div class="jv-ex-bridge-mid" id="jvExBridgeDir" onclick="jvExSetDir(jvEx.dir === 'after' ? 'before' : 'after')" data-tip="*点击切换前向续写 / 后向续写；箭头朝向表示续写方向，高亮格表示从原片截取并冻结的过渡帧位置。">
               <svg class="jv-ex-arrow" id="jvExArrow" viewBox="0 0 48 34" aria-hidden="true"><path d="M4 11h26V4l14 13-14 13v-7H4z"/></svg>
               <div class="jv-ex-film" id="jvExFilm"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
               <div class="jv-ex-film-cap" id="jvExFilmCap" data-i18n-skip>过渡帧 39 帧 · 原片尾部</div>
-              <div class="jv-ex-film-cap jv-ex-total-cap" id="jvExTotalFramesCap" data-i18n-skip>视频总帧数 124 帧</div>
+              <div class="jv-ex-film-cap jv-ex-total-cap" id="jvExTotalFramesCap" data-i18n-skip>视频总帧数 163 帧</div>
             </div>
             <div class="jv-ex-bridge-bot">
               <div class="jv-ex-prompt-icon-wrap" id="jvExMediaWrap">
@@ -4395,18 +4402,25 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           </div>
         </div>
 
-        <!-- 4. 使用帮助（独立容器） + 新手模式进度条（中间状态条） + 运行日志（独立容器） -->
+        <!-- 4. 使用帮助（独立容器） + 状态条/进度条（中间，42px） + 运行日志（独立容器） -->
         <div class="jv-sp-help-row">
           <button type="button" class="st-sp-help-btn" onclick="stSpOpenGuide()" data-tip="查看当前玩法使用说明"><span class="st-sp-help-ico">📖</span><span data-i18n-key="spGuide.helpBtn">使用帮助</span></button>
-          <div class="jv-ex-prog-bar" id="jvExProgBar">
-            <div class="jv-ex-prog-top">
-              <span class="txt" id="jvExProgText" data-i18n-skip>就绪 · 请上传续写原片视频</span>
-              <span class="pct" id="jvExProgPct">0%</span>
+          <div class="jv-ex-prog-bar" id="jvExProgBar" data-state="idle">
+            <div class="jv-ex-status-row" id="jvExStatusRow">
+              <span class="jv-ex-status-dot" id="jvExStatusDot"></span>
+              <span class="txt" id="jvExStatusText" data-i18n-skip>就绪 · 请上传续写原片视频</span>
+              <span class="meta" id="jvExStatusMeta"></span>
             </div>
-            <div class="jv-ex-prog-track"><div class="jv-ex-prog-fill" id="jvExProgFill"></div></div>
-            <div class="jv-ex-prog-bot">
-              <span class="jv-ex-prog-log" id="jvExProgLog"></span>
-              <span class="jv-ex-prog-time" id="jvExProgTime">00:00:00</span>
+            <div class="jv-ex-prog-inner" id="jvExProgInner">
+              <div class="jv-ex-prog-top">
+                <span class="txt" id="jvExProgText" data-i18n-skip>就绪 · 请上传续写原片视频</span>
+                <span class="pct" id="jvExProgPct">0%</span>
+              </div>
+              <div class="jv-ex-prog-track"><div class="jv-ex-prog-fill" id="jvExProgFill"></div></div>
+              <div class="jv-ex-prog-bot">
+                <span class="jv-ex-prog-log" id="jvExProgLog"></span>
+                <span class="jv-ex-prog-time" id="jvExProgTime"></span>
+              </div>
             </div>
           </div>
           <button type="button" class="st-sp-help-btn jv-ex-log-btn" onclick="jvExToggleLog()" data-tip="查看运行日志"><span class="st-sp-help-ico">📄</span><span data-i18n-key="ex.logBtnText">运行日志</span></button>
@@ -13721,9 +13735,13 @@ function startTaskWatch(resume = false) {
           window.jvEx.runSeq = 0;
           if (st.last_error) {
             jvExSetProgress(0, (I18n.language === 'en' ? 'Failed: ' : '生成失败：') + st.last_error);
+            jvExSetStatus((I18n.language === 'en' ? 'Failed: ' : '生成失败：') + st.last_error, 'error');
+            jvExSetBarState('idle');
             jvExAppendLog('[Error] ' + st.last_error);
           } else if (st.last_result?.url && ['video', 'image'].includes(st.last_result.kind)) {
             jvExSetProgress(100, I18n.language === 'en' ? 'Done' : '生成完毕');
+            jvExSetStatus(I18n.language === 'en' ? 'Done' : '生成完毕', '');
+            jvExSetBarState('idle');
             jvExShowOutput(st.last_result.url);
           } else {
             jvExSyncStatus();
@@ -27371,10 +27389,10 @@ const JV_EX_VIDEO_SIZE_MAP = {
 const jvExEl = id => document.getElementById(id);
 const jvEx = {
   cfgMode: 'auto', tier: 'int4', effectiveTier: 'int4', rec: JV_EX_CATALOG.int4,
-  dir: 'after', overlap: 39, overlapIncluded: true, seconds: 5, durFrames: 124,
+  dir: 'after', overlap: 39, overlapIncluded: false, seconds: 5, durFrames: 124,
   segMode: 'auto', segFrames: 175, segOverlap: 39,
   aspect: 'auto', res: 'auto', custW: 736, custH: 1312,
-  video: null, assets: [], outUrl: '', running: false, runSeq: 0,
+  video: null, assets: [], outUrl: '', running: false, submitting: false, runSeq: 0,
   atActive: -1, mediaOpen: false, logOpen: false, hw: { vram: 0, ram: 0 }
 };
 // 任务轮询（startTaskWatch）通过 window.jvEx 读取续写页运行态，顶层 const 不会挂到 window。
@@ -27467,11 +27485,11 @@ function jvExSyncStatus() {
       const ck = jvExEl('jvExManualCkpt')?.value || 'auto';
       st.textContent = jvExEV('🟢 手动配置', '🟢 Manual config');
       if (nm) nm.textContent = ck === 'auto' ? jvExEV('底模与 LoRA 自动匹配', 'Checkpoint and LoRA auto-matched') : ck;
-      return;
+    } else {
+      st.textContent = inst.base ? jvExEV('🟢 模型就绪', '🟢 Models ready') : jvExEV('🔴 模型缺失', '🔴 Models missing');
     }
-    st.textContent = inst.base ? jvExEV('🟢 模型就绪', '🟢 Models ready') : jvExEV('🔴 模型缺失', '🔴 Models missing');
   }
-  if (nm) {
+  if (nm && jvEx.cfgMode !== 'manual') {
     if (!inst.base) {
       nm.textContent = jvExEV(`推荐 ${jvEx.rec.ckptFile} · ${jvEx.rec.teFile}`, `Recommended ${jvEx.rec.ckptFile} · ${jvEx.rec.teFile}`);
     } else {
@@ -27483,11 +27501,11 @@ function jvExSyncStatus() {
       nm.textContent = (fallbackNote ? fallbackNote + ' ' : '') + '（' + found.join(' · ') + '）';
     }
   }
-  const statusTxt = jvExEl('jvExProgText');
-  if (statusTxt && !jvEx.running) {
-    statusTxt.textContent = jvEx.video
+  if (!jvEx.running && !jvEx.submitting) {
+    jvExSetStatus(jvEx.video
       ? jvExEV('就绪 · 点击「开始生成」续写视频', 'Ready · click "Start" to continue the video')
-      : jvExEV('就绪 · 请上传续写原片视频', 'Ready · upload the source video to continue');
+      : jvExEV('就绪 · 请上传续写原片视频', 'Ready · upload the source video to continue'), '');
+    jvExSetBarState('idle');
   }
 }
 function jvExJumpGetModels() {
@@ -27693,7 +27711,7 @@ const JV_EX_ASSET_PREFIX = { image: 'Picture', video: 'Video', audio: 'Audio' };
 const JV_EX_ASSET_ICONS = {
   image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg>',
   video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3V9Z" fill="currentColor" stroke="none"/></svg>',
-  audio: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>'
+  audio: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.4 15.4V9.4l5.4-1.1v5.9"/><circle cx="8.6" cy="15.4" r="1.8"/><circle cx="14" cy="14.2" r="1.8"/></svg>'
 };
 function jvExAssetKind(m) { return m.media_type === 'video' ? 'video' : (m.media_type === 'audio' ? 'audio' : 'image'); }
 function jvExAssetTag(a) {
@@ -28124,6 +28142,18 @@ function jvExAppendLog(line) {
   const pl = jvExEl('jvExProgLog');
   if (pl) pl.textContent = line;
 }
+function jvExSetBarState(mode) {
+  const bar = jvExEl('jvExProgBar');
+  if (bar) bar.dataset.state = mode === 'running' ? 'running' : 'idle';
+}
+function jvExSetStatus(text, dotCls) {
+  const t = jvExEl('jvExStatusText');
+  if (t) t.textContent = text || '';
+  const pt = jvExEl('jvExProgText');
+  if (pt) pt.textContent = text || '';
+  const dot = jvExEl('jvExStatusDot');
+  if (dot) dot.className = 'jv-ex-status-dot' + (dotCls ? ' ' + dotCls : '');
+}
 function jvExSetProgress(pct, text) {
   const f = jvExEl('jvExProgFill'), p = jvExEl('jvExProgPct'), t = jvExEl('jvExProgText');
   const v = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -28199,13 +28229,16 @@ async function jvExStart() {
   jvExEl('jvExPvWrap')?.classList.remove('jv-sw-hidden');
   jvExEl('jvExPvPicBox')?.classList.add('hidden');
   const pl0 = jvExEl('jvExProgLog'); if (pl0) pl0.textContent = '';
-  const pt0 = jvExEl('jvExProgTime'); if (pt0) pt0.textContent = '00:00:00';
+  const pt0 = jvExEl('jvExProgTime'); if (pt0) pt0.textContent = '';
+  jvExSetBarState('running');
+  jvEx.submitting = true;
   jvExSetProgress(0, jvExEV('正在提交续写任务', 'Submitting continuation task'));
   try {
     await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(payload) });
     const st = await apiJson('/api/task');
     jvEx.runSeq = Number(st?.run_seq) || 0;
     jvEx.running = true;
+    jvEx.submitting = false;
     jvEx.taskPayload = payload;
     try {
       localStorage.setItem('jv_gw_task', JSON.stringify({
@@ -28219,8 +28252,10 @@ async function jvExStart() {
       `[Submit] ${jvEx.dir === 'after' ? 'Continue after' : 'Continue before'} · bridge ${jvEx.overlap}f (${jvEx.overlapIncluded ? 'included' : 'excluded'}) · continuation ${jvEx.durFrames}f · total ${jvExTotalFrames()}f · ${jvEx.segMode === 'manual' ? 'Manual' : 'Auto'} segmentation`));
     if (typeof loadGallery === 'function') loadGallery();
   } catch (err) {
-    jvEx.running = false; jvEx.runSeq = 0;
+    jvEx.running = false; jvEx.submitting = false; jvEx.runSeq = 0;
     jvExSetProgress(0, jvExEV('提交失败：', 'Submit failed: ') + (err?.message || err));
+    jvExSetStatus(jvExEV('提交失败：', 'Submit failed: ') + (err?.message || err), 'error');
+    jvExSetBarState('idle');
     jvExAppendLog('[Error] ' + (err?.message || err));
     toast(jvExEV('提交生成失败：', 'Failed to start generation: ') + (err?.message || err));
   } finally {
@@ -28237,12 +28272,12 @@ async function jvExCancel() {
   }
 }
 function jvExReset() {
-  jvEx.cfgMode = 'auto'; jvEx.dir = 'after'; jvEx.overlap = 39;
+  jvEx.cfgMode = 'auto'; jvEx.dir = 'after'; jvEx.overlap = 39; jvEx.submitting = false;
   jvEx.seconds = 5; jvEx.durFrames = 124; jvEx.segMode = 'auto';
   jvEx.segFrames = 175; jvEx.segOverlap = 39;
   jvEx.aspect = 'auto'; jvEx.res = 'auto'; jvEx.assets = [];
   const onlyRef = jvExEl('jvExOnlyRef'); if (onlyRef) onlyRef.checked = true;
-  jvExSetCfgMode('auto'); jvExSetDir('after'); jvExSetOverlap(39); jvExSetOverlapIncluded(true);
+  jvExSetCfgMode('auto'); jvExSetDir('after'); jvExSetOverlap(39); jvExSetOverlapIncluded(false);
   jvExSetSegMode('auto'); jvExSetAspect('auto'); jvExSetRes('auto');
   const s = jvExEl('jvExSeconds'), f = jvExEl('jvExDurFrames');
   if (s) s.value = '5'; if (f) f.value = '124';
@@ -28258,8 +28293,10 @@ function jvExReset() {
   jvExClearVideo(); jvExClearOutput(); jvExRefreshPromptTags(); jvExRenderAssets();
   jvExSyncSampLabel(); jvExDetectHardware();
   const rLog = jvExEl('jvExProgLog'); if (rLog) rLog.textContent = '';
-  const rTime = jvExEl('jvExProgTime'); if (rTime) rTime.textContent = '00:00:00';
-  jvExSetProgress(0, jvExEV('就绪 · 请上传续写原片视频', 'Ready · upload the source video to continue'));
+  const rTime = jvExEl('jvExProgTime'); if (rTime) rTime.textContent = '';
+  jvExSetProgress(0, '');
+  jvExSetStatus(jvExEV('就绪 · 请上传续写原片视频', 'Ready · upload the source video to continue'), '');
+  jvExSetBarState('idle');
 }
 window.addEventListener('jvStatusUpdated', () => {
   jvSwDetectHardware();
@@ -28842,7 +28879,7 @@ const JV_NB_08_SIZE = { '16:9': '1216x672', '9:16': '672x1216', '1:1': '896x896'
 const JV_NB_ASSET_ICONS = {
   image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="M4 17l5-5 3 3 3-3 5 5"/></svg>',
   video: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3V9Z"/></svg>',
-  audio: '<svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>'
+  audio: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10.4 15.4V9.4l5.4-1.1v5.9"/><circle cx="8.6" cy="15.4" r="1.8"/><circle cx="14" cy="14.2" r="1.8"/></svg>'
 };
 const JV_NB_ASSET_PREFIX = { image: 'Picture', video: 'Video', audio: 'Audio' };
 const JV_NB_FIX_KEYS = ['checkpoint', 'lora', 'lora2', 'lora2_strength', 'lora_mode', 'steps', 'cfg', 'sampler', 'knots', 'shift', 'window_mode', 'window_frames', 'window_overlap', 'mp', 'dwd_adapter', 'step_cache', 'spark_mode'];
