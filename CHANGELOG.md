@@ -12,6 +12,45 @@
 
 ## 🇨🇳 中文
 
+### v0.2.0 (2027-01-01)
+
+**新增功能**
+
+- **新手模式**：一页式视频工作台，也是启动后的默认页面。选类型（文生视频 / 首尾帧 / 参考生视频）→ 自动配置模型 → 写提示词 → 基本设置，右侧大舞台直接预览与播放成品；三种玩法的提示词和素材各自独立保存，来回切换不丢失。
+  - 自动配置模型：按显卡显存给出默认档（≥16G 画质优先、<16G 速度优先），底座与文本编码器同档位配套，自动搭配加速 LoRA 与步数；可切「手动设置」逐个指定主模型 / 文本编码器 / LoRA；缺少必需模型（主模型、文本编码器、LoRA、视频 VAE、音频 VAE）时弹窗列出并在模型管理中自动勾选。
+  - 基本设置：时长 3 / 5 / 8 / 10 / 15 秒、画面比例 16:9 / 9:16 / 1:1 / 4:3 / 3:4、清晰度 0.5 / 0.8 / 1.0 / 1.5 MP、CFG 与步数可自动或手动、智能分段 / 整段直出并实时显示分段时间轴。
+  - 声音三档：有声视频、仅环境音效（默认，只生成画内环境声与音效，无对白无配乐；提示词里写了 `<d>[中文] 台词</d>` 仍会照常说话）、无声视频。
+  - 提示词与素材：`@` 快捷键引用、纯文本复制剪切、六段式与简易模板、三个示例随类型切换、独立负向提示词弹窗；素材库（图像 12 · 视频 3 · 音频 3）空白格点击上传、单击替换、双击放大、拖拽排序、仅注入引用素材。
+  - 预览舞台：生成中显示引擎实时预览，完成后自动有声播放并支持下载 / 全屏 / 前往资产库；三种玩法各有独立成品与关闭按钮；失败时显示错误卡与重试入口。
+  - 窄历史栏：右侧竖向历史记录，每条显示缩略图、日期、怀表 + 生成耗时、类型图标 + 时长，底部直达资产库。
+- **视频续写**（其他玩法）：上传已有视频即可前向 / 后向续写，参考帧数 22 / 39 / 56 三档并可选择是否计入总帧数，续写时长与帧数联动（帧数按 17k+5 网格吸附）；原片 / 过渡帧桥 / 续写成品三栏，点中间即可切换续写方向；提示词支持 `@` 引用、AI 提示词强化、模板与负向提示词；支持上传 Latent（`.safetensors`）文件续写；底部为使用帮助、进度条与运行日志，支持开始 / 停止生成。
+- **专业模式 VAE 设置与生成前防呆**：视频生成页新增「VAE 模型」按钮，可分别指定视频 VAE 与音频 VAE（默认自动）；缺少必需 VAE 或所选文件不存在时直接阻断并给出前往模型管理的入口。
+- **LoRA 门控**：适配引擎 0.6.3 的 `--lora :sigma=lo..hi` / `:blocks=spec`，可在 LoRA 卡片填写作用强度区间与层段。
+- **视频播放偏好**：全局设置新增单次 / 循环 × 有声 / 静音四档播放偏好，立即生效并保存；播放音量默认 100%。
+- **其他玩法使用说明**：进入人物替换 / 动作迁移 / 数字人 / 视频续写首次弹出使用指南（参考图描述要点、素材职责分工、示例提示词与一键复制），随时可从「📖 使用帮助」重开。
+
+**功能修改与体验优化**
+
+- 引擎升级至 tela 0.6.3；20 系显卡（sm75）引擎改名为「20 系显卡引擎（sm75）」，下载改为网盘页面，提供打开网盘页面、复制网盘链接与打开手动安装目录。
+- AI 改写提示词改为只改写 `detailed_description` 段，其余五段始终沿用本地规范六段式，避免思考过程外泄、残句或格式不符破坏整份提示词，不合法时直接沿用本地提示词。预览提示词窗口在改写中显示等待动画、完成后自动刷新，AI 改写内容以紫色底纹标注，新增「↩️ 恢复默认」；改写进行中点开始生成只提示等待、不排队，关闭 AI 改写开关立即中止当前改写并恢复默认提示词。
+- 其他玩法（人物替换 / 动作迁移 / 数字人）页面改版：底部统一为「使用帮助 · 进度条 · 运行日志」，生成按钮运行中切换为「停止生成」；提示词框支持 `@` 快捷键与复制 / 剪切为纯文本。
+- 右侧栏（新手模式以外的页面）改版：「最后生成作品」显示生成时间 / 生成用时 / 视频时长 / 文件名；历史记录每条三行——文件名、生成日期、类型图标 + 视频时长 + 怀表 + 生成耗时（图像为图标 + img + 怀表 + 耗时）；图像生成页只显示图像作品。
+- 主界面右上角新增明暗主题快切按钮。
+- 首启流程：尚未完成环境配置时不再进入主界面，按「选择语言 → 缺少 / 已有引擎提示 → 环境管理」依次完成，环境检测全部通过后才进入新手模式。
+- 启动时自动校正配置里失效的 Python 路径；整合包始终使用随包 Python，源码部署再依次使用已配置的 Python 与系统 Python，最后才下载绿色版 Python。
+- 视频生成页的续写控件收进独立「续写」卡片；各页面滚动位置在本次运行内独立记忆；拖动滑块时不再弹出悬停提示。
+- 超分放大与图像生成页的提示弹窗改为只覆盖内容区的页面级蒙版，不遮挡侧栏与顶部。
+- 视频缩略图：`mov` / `webm` 等非 mp4 视频同样生成首帧缩略图。
+- 新增与修改的界面文案、提示词全部补齐中英词条，明暗主题同步适配。
+
+**问题修复**
+
+- 修复新手模式线性预览因附带帧率后缀被引擎拒绝、生成立即失败的问题。
+- 修复任务失败时真实错误信息被掩盖的问题。
+- 修复视频续写原比例输出仍为 16:9，以及续写进度、日志与成品回填不生效的问题。
+- 修复安装剪枝版底座后未剪枝版本也显示为已安装的问题。
+- 修复图像生成页下拉看不到 Ideogram 底座模型的问题，文本编码器自动切换到对应 8B 组。
+
 ### v0.1.8 (2026-12-29)
 
 **新增功能**
@@ -175,6 +214,45 @@
 <a id="english"></a>
 
 ## 🇬🇧 English
+
+### v0.2.0 (2027-01-01)
+
+**New features**
+
+- **Beginner mode**: a single-page video workbench and the default landing page. Pick a type (text to video / first-last frame / reference to video) → auto-configured models → prompt → basic settings, with a large stage on the right for live preview and the finished video; prompts and media are kept separately for each of the three types, so switching never loses work.
+  - Auto model configuration: picks a default tier from your GPU memory (16GB or more: quality first; under 16GB: speed first), pairs the base model with a matching text encoder tier, and selects the acceleration LoRA and step count automatically. Switch to Manual to pick the main model / text encoder / LoRA individually. When a required model is missing (main model, text encoder, LoRA, video VAE, audio VAE) a dialog lists them and pre-checks them in Model management.
+  - Basic settings: duration 3 / 5 / 8 / 10 / 15 s, aspect 16:9 / 9:16 / 1:1 / 4:3 / 3:4, quality 0.5 / 0.8 / 1.0 / 1.5 MP, CFG and steps in auto or manual mode, smart segmentation or single pass with a live segment timeline.
+  - Three audio modes: sound video, ambient sound only (default: in-frame ambience and effects, no dialogue and no music; writing `<d>[Chinese] line</d>` in the prompt still speaks), and silent video.
+  - Prompts and media: `@` shortcut references, plain-text copy/cut, six-section and simple templates, three examples that follow the selected type, a dedicated negative prompt dialog; the media library (12 images · 3 videos · 3 audio) supports click-to-upload on empty cells, single-click replace, double-click enlarge, drag to reorder and "inject referenced media only".
+  - Stage: live engine preview during generation, then automatic playback with download / fullscreen / open library buttons; each of the three types keeps its own result and close button; failures show an error card with retry.
+  - Compact history rail: a vertical history list on the right with thumbnail, date, watch icon + elapsed time and type icon + duration per entry, plus a shortcut to the asset library at the bottom.
+- **Video continuation** (in Other modes): upload an existing video and continue forward or backward, with 22 / 39 / 56 reference-frame presets and a toggle for whether those frames count toward the total length; the continuation length and frame count stay in sync on the 17k+5 grid. The three-column layout shows source video, transition bridge and result, and clicking the bridge switches direction. Prompts support `@` references, AI prompt enhancement, templates and negative prompts; Latent (`.safetensors`) files can be uploaded for continuation. The bottom bar offers help, progress and run log, with start / stop generation.
+- **VAE selection and pre-flight guard in Pro Mode**: the video generation page adds a "VAE model" button to choose the video VAE and audio VAE (auto by default); generation is blocked when a required VAE is missing or the selected file is gone, with a direct link to Model management.
+- **LoRA gating**: supports the engine 0.6.3 `--lora :sigma=lo..hi` / `:blocks=spec` options, with strength range and block selection fields in the LoRA card.
+- **Video playback preference**: global settings add single / loop × sound / muted playback preferences that apply immediately and persist; playback volume defaults to 100%.
+- **First-use guides for other modes**: entering face/person swap, motion transfer, avatar or video continuation shows a guide (reference-image description tips, media roles, example prompts and one-click copy) that can be reopened any time from "📖 Help".
+
+**Feature changes and experience improvements**
+
+- Upgraded to tela 0.6.3; the RTX 20-series (sm75) engine is renamed "RTX 20-series engine (sm75)" and now downloads from a cloud drive page, with buttons to open the page, copy the link and open the manual install folder.
+- AI prompt rewriting now rewrites only the `detailed_description` section while the other five sections stay as the local standard six-section prompt, so leaked reasoning, truncated text or malformed output can no longer break the prompt; invalid output falls back to the local prompt. The prompt preview shows a waiting animation during rewriting and refreshes automatically, with the AI-written section highlighted in purple and a new "↩️ Restore default" action. Clicking generate during a rewrite only tells you to wait — it does not queue or auto-submit; turning AI Rewrite off cancels the rewrite immediately and restores the default prompt.
+- Face/person swap, motion transfer and avatar pages are redesigned: the bottom bar is now "Help · progress bar · run log" and the generate button switches to "Stop" while running; prompt boxes support `@` shortcuts and plain-text copy/cut.
+- Side panel (all pages except Beginner mode) redesigned: "Last output" now shows created time, elapsed time, video length and file name; each history entry has three lines — file name, date, and type icon + video length + watch icon + elapsed time (images use icon + img + watch + elapsed time); the Image generation page lists images only.
+- Added a light/dark quick toggle button at the top-right of the main window.
+- First-run flow: the main UI no longer opens before environment setup is done; you go through language selection → missing/existing engine notice → Environment management, and only reach Beginner mode after all checks pass.
+- Python path is validated and corrected on startup; portable builds always use the bundled Python, while a source install tries the configured Python and system Python first and only downloads a portable Python as the last resort.
+- Continuation controls on the video generation page are grouped into a separate "Continuation" card; per-page scroll position is remembered for the current run; slider drags no longer pop up tooltips.
+- Notice dialogs on the upscale and image pages now cover only the content area instead of the whole window, leaving the sidebar and top bar usable.
+- Video thumbnails: non-mp4 videos such as `mov` / `webm` now get a first-frame thumbnail too.
+- All added and changed UI text and tooltips are fully bilingual, with light and dark themes adapted in step.
+
+**Bug fixes**
+
+- Fixed Beginner mode linear preview being rejected by the engine because of an appended frame-rate suffix, which made generation fail immediately.
+- Fixed real engine error messages being masked when a task failed.
+- Fixed video continuation keeping 16:9 for original aspect, and continuation progress, log and result never updating.
+- Fixed the unpruned base model also showing as installed after installing the pruned version.
+- Fixed the Ideogram base model not appearing in the image page dropdown; the text encoder now switches to the matching 8B group.
 
 ### v0.1.8 (2026-12-29)
 

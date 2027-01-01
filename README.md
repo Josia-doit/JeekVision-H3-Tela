@@ -1,4 +1,4 @@
-# 吉客视界 · JeekVision-H3-Tela v0.1.8
+# 吉客视界 · JeekVision-H3-Tela v0.2.0
 
 <div align="center">
 
@@ -20,9 +20,9 @@
 
 | 压缩包 | 包含内容 | 适用对象 |
 | --- | --- | --- |
-| `JeekVision-H3-Tela-v0.1.8-windows-x86_64.zip` | 程序文件与文档，无引擎、无 Python 环境 | 已有运行环境、希望自行管理依赖的用户；解压可用，也可作为自动更新资产单包升级 |
-| `JeekVision-H3-Tela-Portable-v0.1.8-windows-x86_64-cu134.zip` | 源码 + 便携 Python 环境 + tela 0.6.1 / CUDA 13.4 引擎 | 主流 NVIDIA 显卡，解压即用 |
-| `JeekVision-H3-Tela-Portable-v0.1.8-windows-x86_64-cu134-sm75.zip` | 源码 + 便携 Python 环境 + tela 0.6.1 / CUDA 13.4 / sm_75 引擎 | RTX 20 系列等图灵架构显卡，解压即用 |
+| `JeekVision-H3-Tela-v0.2.0-windows-x86_64.zip` | 程序文件与文档，无引擎、无 Python 环境 | 已有运行环境、希望自行管理依赖的用户；解压可用，也可作为自动更新资产单包升级 |
+| `JeekVision-H3-Tela-Portable-v0.2.0-windows-x86_64-cu134.zip` | 源码 + 便携 Python 环境 + tela 0.6.3 / CUDA 13.4 引擎 | 主流 NVIDIA 显卡，解压即用 |
+| `JeekVision-H3-Tela-Portable-v0.2.0-windows-x86_64-cu134-sm75.zip` | 源码 + 便携 Python 环境 + tela 0.6.3 / CUDA 13.4 / sm_75 引擎 | RTX 20 系列等图灵架构显卡，解压即用 |
 
 便携版已内置 Python 运行时、引擎与 `ffmpeg` / `ffprobe`，`models/` 需自行下载模型后放入。模型文件体积较大，不随任何发行包分发。纯净版附带 README、CHANGELOG 与配套脚本，适合手动安装，同时供旧版在线升级；GitHub Release 另附 `update-manifest.json` 记录资产名与校验值。
 
@@ -41,17 +41,19 @@
 
 ### 显卡支持
 
-- **主流版本（cu134）**：面向支持 CUDA 13.x 的 NVIDIA 显卡，使用官方 tela 0.6.1 引擎。显存与内存预算默认交给引擎自动判断，如需限制可在设置中手动填写。
-- **SM75 版本（cu134）**：面向图灵架构 `sm_75` 显卡，使用官方 tela 0.6.1 的 sm_75 兼容引擎。支持 RTX 2060 / 2060S / 2070 / 2070S / 2080 / 2080S / 2080 Ti / Titan RTX、Tesla T4、Quadro RTX 5000/6000/8000 等 6–24GB 显卡。
+- **主流版本（cu134）**：面向支持 CUDA 13.x 的 NVIDIA 显卡，使用官方 tela 0.6.3 引擎。显存与内存预算默认交给引擎自动判断，如需限制可在设置中手动填写。
+- **SM75 版本（cu134）**：面向图灵架构 `sm_75` 显卡，使用基于官方 tela 0.6.3 编译的 sm_75 兼容引擎。支持 RTX 2060 / 2060S / 2070 / 2070S / 2080 / 2080S / 2080 Ti / Titan RTX、Tesla T4、Quadro RTX 5000/6000/8000 等 6–24GB 显卡。
   - 不支持 GTX 1650 / 1660 系列（缺少 Tensor Core）与 GTX 10 系列（Pascal 架构）。
   - 该版本需要 **R580 及以上** NVIDIA 驱动（CUDA 13.4）与 Visual C++ 2022 运行库；`ffmpeg` / `ffprobe` 随程序内置在 `runtime/` 目录。
 
 ### 功能
 
+- **新手模式**：一页式视频工作台，启动后的默认页面。选类型（文生视频 / 首尾帧 / 参考生视频）后自动配置模型并按显存给出推荐档位，时长、比例、清晰度、CFG 与步数、智能分段或整段直出都在同一页；声音支持有声视频 / 仅环境音效 / 无声视频三档；右侧大舞台实时预览并自动播放成品。三种类型的提示词与素材独立保存，可切「手动设置」逐个指定模型，缺少必需模型时弹窗列出并跳转模型管理勾选；素材库支持 `@` 引用、拖拽排序与仅注入引用素材；右侧窄历史栏直达资产库。
+- **视频续写**（其他玩法）：上传已有视频即可前向 / 后向续写，过渡帧 22 / 39 / 56 三档并可选择是否计入总帧数，续写帧数按 17k+5 网格对齐；三栏对照原片、过渡帧桥与续写成品，点击过渡帧桥可切换续写方向；支持 Latent（`.safetensors`）文件续写、AI 提示词强化、模板与负向提示词。
 - **生成方式**：无参考素材即文生视频；支持首尾帧过渡、多图片/视频/音频参考；分镜连拍让一条视频按多个镜头依次生成，每镜使用独立提示词，默认承接上一镜保持画面连贯。
-- **采样与解码分步执行（先存 Latent，再独立解码）**：用于避免长视频、高分辨率出片时解码阶段内存不足导致整次生成失败。视频生成、人物替换与动作迁移在 tela 0.6.1 及以上默认采用：采样阶段先把 Latent 文件落盘到成品视频目录，采样进程退出彻底释放显存与主机内存后，再由全新的独立进程专门解码出片，采样占用的显存不会与解码叠加。若解码中断，Latent 文件保留，可直接重新解码而不必重跑采样。「保存 Latent」提供不保存 / 同时保存 / 只保存三档，Latent 与成品视频同目录存放、清理缓存不会误删；「Latent 文件解码」面板可一次选多个文件批量解码并实时查看每段状态。
+- **采样与解码分步执行（先存 Latent，再独立解码）**：用于避免长视频、高分辨率出片时解码阶段内存不足导致整次生成失败。视频生成、人物替换与动作迁移在 tela 0.6.3 及以上默认采用：采样阶段先把 Latent 文件落盘到成品视频目录，采样进程退出彻底释放显存与主机内存后，再由全新的独立进程专门解码出片，采样占用的显存不会与解码叠加。若解码中断，Latent 文件保留，可直接重新解码而不必重跑采样。「保存 Latent」提供不保存 / 同时保存 / 只保存三档，Latent 与成品视频同目录存放、清理缓存不会误删；「Latent 文件解码」面板可一次选多个文件批量解码并实时查看每段状态。
 - **图像生成**：文生图、图生图，与视频共用素材库和模型目录；\*风格 LoRA 支持最多 8 个叠加、每行独立强度。
-- **\*人物替换**：把原片中的人物替换为参考图角色。自动配置按显存与内存推荐 INT8 / INT4 模型组合，也可手动指定底座、文本编码器与 LoRA；原片与成品双播放器支持进度同步与对齐时长对比，提供 5 秒试片、原比例/清晰度档位、六段式提示词自动完善与预览。开启外观识别 API 后会自动描述参考角色与原片人物，支持性别中性描述和「图 1 换左边的人、图 2 换蓝衣服的人」这类多人一一映射；成片自动收录到作品与资产库，支持重置本页。进度条带百分比与计时，提示词框支持 `@` 候选、彩色素材标签与 AI 兜底改写。
+- **\*人物替换**：把原片中的人物替换为参考图角色。自动配置按显存与内存推荐 INT8 / INT4 模型组合，也可手动指定底座、文本编码器与 LoRA；原片与成品双播放器支持进度同步与对齐时长对比，提供 5 秒试片、原比例/清晰度档位、六段式提示词自动完善与预览。开启外观识别 API 后会自动描述参考角色与原片人物，支持性别中性描述和「图 1 换左边的人、图 2 换蓝衣服的人」这类多人一一映射；成片自动收录到作品与资产库，支持重置本页。进度条带百分比与计时，提示词框支持 `@` 候选、彩色素材标签与 AI 提示词改写（只改写 detailed_description 段，其余五段保持规范六段式，可随时恢复默认）。
 - **\*动作迁移**：参考图决定人物、背景与光影，动作视频提供精确动作、表情、运镜与节奏，原声 1:1 沿用；支持 5 秒试片、原比例与清晰度档位、外观识别与 AI 提示词补全，并提供原片与成品对照。与人物替换的状态、素材、提示词和成品完全独立。
 - **\*数字人**：音频驱动静态人像的口型与表情同步，参考图锁定身份与画面，原声 1:1 复用；支持 5 秒试片与完整音频两种时长，默认 736P，画面与音频按引擎帧网格自动对齐。首帧画面推荐上传，用于强化参考角色一致性。
 - **超分放大**：基于 RelayVSR / SeedVR2 的图片与视频超分，支持放大器、VAE、量化与倍率联动；该特性尚处早期开发阶段，如遇异常请查看「运行日志」。
@@ -100,7 +102,7 @@
 
 ### 许可与致谢
 
-本项目基于开源项目 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 构建，主流与 SM75 版本均使用官方 tela 0.6.1 引擎，详见引擎目录内的 `LICENSE` 与说明文件。
+本项目基于开源项目 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 构建，主流版本使用官方 tela 0.6.3 引擎，SM75 版本使用基于官方 tela 0.6.3 源码编译的 sm_75 引擎，详见引擎目录内的 `LICENSE` 与说明文件。
 
 ---
 
@@ -116,9 +118,9 @@ A local AI video creation workbench built on the tela engine. Import media, writ
 
 | Archive | Contents | For |
 | --- | --- | --- |
-| `JeekVision-H3-Tela-v0.1.8-windows-x86_64.zip` | Program files and docs, no engine, no Python runtime | Users who already have a working environment; unzip to use, or use as a single-file automatic update asset |
-| `JeekVision-H3-Tela-Portable-v0.1.8-windows-x86_64-cu134.zip` | Source + portable Python + tela 0.6.1 / CUDA 13.4 engine | Mainstream NVIDIA GPUs, ready to run |
-| `JeekVision-H3-Tela-Portable-v0.1.8-windows-x86_64-cu134-sm75.zip` | Source + portable Python + tela 0.6.1 / CUDA 13.4 / sm_75 engine | RTX 20-series and other Turing GPUs, ready to run |
+| `JeekVision-H3-Tela-v0.2.0-windows-x86_64.zip` | Program files and docs, no engine, no Python runtime | Users who already have a working environment; unzip to use, or use as a single-file automatic update asset |
+| `JeekVision-H3-Tela-Portable-v0.2.0-windows-x86_64-cu134.zip` | Source + portable Python + tela 0.6.3 / CUDA 13.4 engine | Mainstream NVIDIA GPUs, ready to run |
+| `JeekVision-H3-Tela-Portable-v0.2.0-windows-x86_64-cu134-sm75.zip` | Source + portable Python + tela 0.6.3 / CUDA 13.4 / sm_75 engine | RTX 20-series and other Turing GPUs, ready to run |
 
 Portable builds bundle the Python runtime, engine and `ffmpeg` / `ffprobe`. Models are not included in any package — download them and place them under `models/`. The clean source build includes README, CHANGELOG and companion scripts for manual installation and also serves as the in-app update asset; GitHub Releases additionally provide `update-manifest.json` with the asset name and checksum.
 
@@ -137,17 +139,19 @@ The share root `JeekVision-H3-Tela` has three folders:
 
 ### GPU support
 
-- **Mainstream build (cu134)**: targets NVIDIA GPUs with CUDA 13.x support, using official tela 0.6.1. VRAM and RAM budgets are left to the engine by default; you can enter explicit limits in Settings.
-- **SM75 build (cu134)**: targets Turing `sm_75` GPUs using the official tela 0.6.1 sm_75 compatible build. Supports RTX 2060 / 2060S / 2070 / 2070S / 2080 / 2080S / 2080 Ti / Titan RTX, Tesla T4, Quadro RTX 5000/6000/8000 and other 6–24GB cards.
+- **Mainstream build (cu134)**: targets NVIDIA GPUs with CUDA 13.x support, using official tela 0.6.3. VRAM and RAM budgets are left to the engine by default; you can enter explicit limits in Settings.
+- **SM75 build (cu134)**: targets Turing `sm_75` GPUs using an sm_75 compatible engine compiled from official tela 0.6.3. Supports RTX 2060 / 2060S / 2070 / 2070S / 2080 / 2080S / 2080 Ti / Titan RTX, Tesla T4, Quadro RTX 5000/6000/8000 and other 6–24GB cards.
   - Not supported: GTX 1650 / 1660 series (no Tensor Cores) and GTX 10 series (Pascal).
   - Requires an **R580+** NVIDIA driver (CUDA 13.4) and the Visual C++ 2022 runtime. `ffmpeg` / `ffprobe` are bundled in `runtime/`.
 
 ### Features
 
+- **Beginner mode**: a single-page video workbench and the default landing page. Pick a type (text to video / first-last frame / reference to video) and models are configured automatically from a VRAM-based tier; duration, aspect, quality, CFG and steps, and smart segmentation or single pass all live on one page. Audio offers three modes — sound video / ambient sound only / silent video — and the large stage on the right previews live and plays the result automatically. Prompts and media stay separate for each type; switch to Manual to pick models individually, and missing required models are listed in a dialog that pre-checks them in Model management. The media library supports `@` references, drag-to-reorder and "inject referenced media only"; a compact history rail on the right links straight to the asset library.
+- **Video continuation** (in Other modes): upload an existing video to continue forward or backward, with 22 / 39 / 56 transition-frame presets and a toggle for whether they count toward the total length; frames snap to the 17k+5 grid. Three columns compare the source, the transition bridge and the result, and clicking the bridge flips the direction. Supports Latent (`.safetensors`) files, AI prompt enhancement, templates and negative prompts.
 - **Generation**: text-to-video with no reference media; supports first/last-frame transitions and multi-image / video / audio references. Storyboard mode renders one video shot by shot, with an independent prompt for each shot and continuity carried over from the previous one by default.
-- **Two-pass generation & Latent decoding**: sampling writes the Latent file to disk first and then exits to fully release VRAM and host RAM before a separate pure decode pass produces the video. Video generation, face/person swap and motion transfer use it by default on supported engines. If decoding runs short on memory, the Latent is kept for another decode attempt without re-running sampling. "Save Latent" offers Off / Save both / Latent only, with Latent files stored beside the finished video; the "Latent file decode" panel decodes multiple files in one batch with live status. Requires tela 0.6.1 or newer.
+- **Two-pass generation & Latent decoding**: sampling writes the Latent file to disk first and then exits to fully release VRAM and host RAM before a separate pure decode pass produces the video. Video generation, face/person swap and motion transfer use it by default on supported engines. If decoding runs short on memory, the Latent is kept for another decode attempt without re-running sampling. "Save Latent" offers Off / Save both / Latent only, with Latent files stored beside the finished video; the "Latent file decode" panel decodes multiple files in one batch with live status. Requires tela 0.6.3 or newer.
 - **Image generation**: text-to-image and image-to-image, sharing the media library and model directories with video; \*stack up to 8 style LoRAs with an independent strength per row.
-- **\*Face/person swap**: replaces the person in a source video with the character from a reference image. Auto-configuration recommends an INT8 / INT4 model set based on VRAM and RAM, or you can pick the checkpoint, text encoder and LoRA manually. Dual players support synced playback and duration-aligned comparison, with a 5-second test clip, original-aspect / quality presets, six-section prompt completion and preview. With the appearance-recognition API enabled, the reference character and the original subject are described automatically, enabling gender-neutral wording and one-to-one multi-person mapping such as "person in Picture 1 replaces the person on the left, person in Picture 2 replaces the one in blue". Results are added to the gallery automatically, and the page can be reset in one click. The progress bar shows percentage and elapsed time; the prompt box supports `@` candidates, colored reference tags and opt-in AI rewrite fallback.
+- **\*Face/person swap**: replaces the person in a source video with the character from a reference image. Auto-configuration recommends an INT8 / INT4 model set based on VRAM and RAM, or you can pick the checkpoint, text encoder and LoRA manually. Dual players support synced playback and duration-aligned comparison, with a 5-second test clip, original-aspect / quality presets, six-section prompt completion and preview. With the appearance-recognition API enabled, the reference character and the original subject are described automatically, enabling gender-neutral wording and one-to-one multi-person mapping such as "person in Picture 1 replaces the person on the left, person in Picture 2 replaces the one in blue". Results are added to the gallery automatically, and the page can be reset in one click. The progress bar shows percentage and elapsed time; the prompt box supports `@` candidates, colored reference tags and AI prompt rewriting (only the detailed_description section is rewritten, the other five sections stay in the standard six-section format, and the default can be restored at any time).
 - **\*Motion transfer**: the reference image defines the character, background and lighting while the motion video provides exact movement, expression, camera work and timing, with the original audio reused 1:1. Includes a 5-second test clip, original aspect / quality presets, appearance recognition, AI prompt completion and source/result comparison. Its parameters, media, prompts and results stay independent from face/person swap.
 - **\*Avatar**: audio drives lip sync and expressions for a still portrait; the reference image locks identity and framing, and the original audio is reused 1:1. Supports a 5-second test clip and full audio, defaults to 736P, and aligns frames and audio to the engine's frame grid. Uploading a first frame is recommended for stronger character consistency.
 - **Upscaling**: image and video upscaling with RelayVSR / SeedVR2, with linked controls for amplifier, VAE, quantization and scale. This feature is in early development — check "Run log" if anything goes wrong.
@@ -196,4 +200,4 @@ The engine and models are large and are not bundled with this project — obtain
 
 ### Credits & license
 
-Built on the open-source [sfumato-ai/tela](https://github.com/sfumato-ai/tela) project. Both the mainstream and SM75 builds use official tela 0.6.1; see `LICENSE` and the notes in the engine folder for details.
+Built on the open-source [sfumato-ai/tela](https://github.com/sfumato-ai/tela) project. The mainstream build uses the official tela 0.6.3 engine and the SM75 build uses an sm_75 engine compiled from the official tela 0.6.3 source; see `LICENSE` and the notes in the engine folder for details.
