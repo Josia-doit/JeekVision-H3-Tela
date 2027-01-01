@@ -8473,7 +8473,8 @@ function stBuildUpscalePayload() {
     scale: u.scale, quant: u.quant, detail: u.detail,
     interval: u.interval, color_fix: u.colorFix, batch_size: u.batchSize,
     overlap: u.overlap, tile: u.tile, tile_overlap: u.tileOverlap, noise: u.noise,
-    seed: u.seed, crf: u.crf, pix_fmt: u.pixFmt, extra_args: u.extraArgs
+    seed: u.seed, crf: u.crf, pix_fmt: u.pixFmt, extra_args: u.extraArgs,
+    source_page: 'upscale'
   };
 }
 
@@ -8643,6 +8644,7 @@ async function stSubmitUpscaleTasks() {
   const submitIdx = q.map((t, i) => pending.includes(t) ? i : -1).filter(i => i >= 0);
   const inputs = pending.map(t => t.path);
   const shared = stBuildUpscalePayload();
+  if (inputs.length > 1) shared.source_page = 'upscale/batch';
   try {
     // 复用超分 preflight（task=upscale），确保模型缺失等硬错误被拦截。
     const pre = await apiJson('/api/preview-cmd', {
@@ -11664,7 +11666,8 @@ function buildTaskPayload(forSubmit = false, taskOverride = '') {
       seed: u.seed,
       crf: u.crf,
       pix_fmt: u.pixFmt,
-      extra_args: u.extraArgs
+      extra_args: u.extraArgs,
+      source_page: 'upscale'
     };
   }
   if (task === 'swap') {
@@ -11717,6 +11720,9 @@ function buildTaskPayload(forSubmit = false, taskOverride = '') {
       extra_args: a.extra_args,
       name_template: (document.getElementById('stNameTemplate')?.value || '').trim(),
       pane: state.swap.pane || 'swap',
+      source_page: (typeof _stCurPage !== 'undefined' && _stCurPage === 'swap')
+        ? ('special/' + (['swap', 'remake', 'avatar'].includes(state.swap.pane) ? state.swap.pane : 'swap'))
+        : 'pro/swap',
       expert_override: isPro && expertOverride,
       ...(isPro ? stCollectCompatFields('swap') : {})
     };
@@ -11805,6 +11811,7 @@ function buildTaskPayload(forSubmit = false, taskOverride = '') {
       extra_args: isPro ? state.video.adv.extra_args : '',
       name_template: (el('stNameTemplate')?.value || '').trim(),
       expert_override: isPro && expertOverride,
+      source_page: 'pro/video',
       ...(isPro ? stCollectCompatFields() : {})
     };
     // 公共素材（多视频片段）：前置公共 ref + 注入 subject_definitions 公共块 + 视频片段标签偏移
@@ -11842,6 +11849,7 @@ function buildTaskPayload(forSubmit = false, taskOverride = '') {
     snapback: a.snapback || '',
     name_template: (el('stNameTemplate')?.value || '').trim(),
     expert_override: isPro && expertOverride,
+    source_page: 'image',
     ...(isPro ? stCollectCompatFields() : {})
   };
 }
@@ -12137,12 +12145,14 @@ async function submitGeneration(skipWarningConfirm = false) {
       return;
     }
 
+    const submitPayload = buildTaskPayload(true, launchTask);
+    submitPayload.source_page = launchTask === 'video' ? 'pro/video' : (launchTask === 'image' ? 'image' : 'pro/swap');
     if (launchTask === 'swap') {
-      await apiJson('/api/generate/swap', { method: 'POST', body: JSON.stringify(buildTaskPayload(true, launchTask)) });
+      await apiJson('/api/generate/swap', { method: 'POST', body: JSON.stringify(submitPayload) });
     } else if (launchTask === 'video') {
-      await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(buildTaskPayload(true, launchTask)) });
+      await apiJson('/api/generate/video', { method: 'POST', body: JSON.stringify(submitPayload) });
     } else {
-      await apiJson('/api/generate/image', { method: 'POST', body: JSON.stringify(buildTaskPayload(true, launchTask)) });
+      await apiJson('/api/generate/image', { method: 'POST', body: JSON.stringify(submitPayload) });
     }
     loadPromptBank();
     startTaskWatch();
@@ -24040,8 +24050,11 @@ async function stGwStart() {
       const endpoint = isLatentDecode
         ? '/api/latents/decode'
         : (gwTask.kind === 'image' ? '/api/generate/image' : '/api/generate/video');
+      const gwBody = isLatentDecode
+        ? { source_page: 'latent_decode', ...(gwTask.payload || {}) }
+        : gwTask.payload;
       await apiJson(endpoint, {
-        method: 'POST', body: JSON.stringify(gwTask.payload)
+        method: 'POST', body: JSON.stringify(gwBody)
       });
       st = await apiJson('/api/task');
     }
@@ -27300,6 +27313,7 @@ function jvSwBuildPayload(forSubmit) {
     size: customSize || 'auto',
     geometry_source: isAvatar ? 'image' : 'video',
     pane: isAvatar ? 'avatar' : (isMotion ? 'remake' : 'swap'),
+    source_page: 'special/' + (isAvatar ? 'avatar' : (isMotion ? 'remake' : 'swap')),
     steps: steps,
     cfg: cfgRaw,
     sampler: samplerRaw,
@@ -28874,6 +28888,7 @@ function jvExBuildPayload() {
     window_overlap: jvEx.segMode === 'manual' ? jvEx.segOverlap : 0,
     preload_codecs: jvExEl('jvExPreloadCodecs')?.value || '',
     pane: 'extend',
+    source_page: 'special/extend',
     audio_mode: 'generate'
   };
 }
@@ -29820,6 +29835,7 @@ function jvNbBuildPayload() {
     preview_scale: 4.0,
     preview_fps: 12,
     pane: 'video',
+    source_page: 'newbie/' + m,
     extend: '',
     refmod: '',
     refmods: [],

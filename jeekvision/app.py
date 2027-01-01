@@ -2115,12 +2115,67 @@ def _collect_system_profile(doc: dict[str, Any] | None = None) -> dict[str, Any]
     return prof
 
 
+_SOURCE_PAGE_LABELS = {
+    "newbie/t2v": "新手模式 · 文生视频",
+    "newbie/fl2v": "新手模式 · 首尾帧生成视频",
+    "newbie/ref2v": "新手模式 · 参考生视频",
+    "special/swap": "其他玩法 · 人物替换",
+    "special/remake": "其他玩法 · 动作迁移",
+    "special/avatar": "其他玩法 · 数字人",
+    "special/extend": "其他玩法 · 视频续写",
+    "pro/video": "专业模式 · 视频生成",
+    "pro/image": "专业模式 · 图像生成",
+    "pro/swap": "专业模式 · 人物替换",
+    "image": "图像生成",
+    "upscale": "超分放大",
+    "upscale/batch": "超分放大 · 批量",
+    "latent_decode": "Latent 解码",
+}
+
+
+def _resolve_source_page(req: Any, task_type: str = "") -> tuple[str, str]:
+    """返回 (来源页面标识, 人眼可读页面标签)；老请求或直连 API 按参数兜底推断。"""
+    data: dict[str, Any] = {}
+    if isinstance(req, dict):
+        data = req
+    elif req is not None:
+        try:
+            data = req.model_dump() if hasattr(req, "model_dump") else dict(vars(req))
+        except Exception:
+            data = {}
+    tag = str(data.get("source_page") or "").strip()
+    if not tag:
+        pane = str(data.get("pane") or "").strip().lower()
+        if pane == "extend" or str(data.get("extend") or "").strip():
+            tag = "special/extend"
+        elif pane in ("swap", "remake", "avatar"):
+            tag = "special/" + pane
+        elif task_type == "latent_decode":
+            tag = "latent_decode"
+        elif "inputs" in data:
+            tag = "upscale/batch"
+        elif "input_path" in data or "upscaler" in data:
+            tag = "upscale"
+        elif "role_image" in data and "guide_video" in data:
+            tag = "pro/swap"
+        elif "video_submode" in data or "seconds" in data or "shots" in data:
+            tag = "pro/video"
+        elif "megapixels" in data:
+            tag = "image"
+        else:
+            tag = task_type or "unknown"
+    return tag, _SOURCE_PAGE_LABELS.get(tag, tag)
+
+
 def _write_param_snapshot(log_path: Path, task_type: str, title: str, args: tuple[Any, ...]) -> None:
     """Write a full parameter snapshot header into a per-run log file."""
+    sp_tag, sp_label = _resolve_source_page(args[0] if args else None, task_type)
     header: dict[str, Any] = {
         "event": "task_start",
         "task_type": task_type,
         "title": title,
+        "source_page": sp_tag,
+        "source_label": sp_label,
         "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "app_version": APP_VERSION,
         "frontend_version": _LAST_FRONTEND_VERSION,
@@ -2166,6 +2221,8 @@ _RUN_PARAM_KEYS = (
     "duration", "fps", "seed", "cfg", "sampler", "shift", "lora", "lora_strength",
     "audio", "crf", "pix_fmt", "spark", "window_mode", "window_frames", "window_overlap",
     "ref_size", "preview_enabled", "ram_budget", "scale", "upscale_model",
+    "pane", "video_submode", "swap_engine", "duration_mode", "extend_direction",
+    "latent_upscaler", "audio_mode",
 )
 _MODEL_BANNER_KEYS = (
     "checkpoint", "ckpt", "text_encoder", "plato_key", "lora", "lora2",
@@ -2186,7 +2243,9 @@ def _format_run_banner(task_type: str, title: str, args: tuple[Any, ...]) -> lis
         sysp = {}
     fv = _LAST_FRONTEND_VERSION
     tela_v = str(d.get("tela_version") or sysp.get("tela_version") or "")
+    sp_tag, sp_label = _resolve_source_page(args[0] if args else None, task_type)
     lines = [
+        f"[页面] {sp_label} ({sp_tag})",
         f"[版本] 后端 v{APP_VERSION} | 前端 {('v' + fv) if fv else '未知'}"
         f" | Python {platform.python_version()}"
         + (f" | tela {tela_v}" if tela_v else ""),
@@ -2225,7 +2284,7 @@ def _format_run_banner(task_type: str, title: str, args: tuple[Any, ...]) -> lis
         if len(s) > 60:
             s = "…" + s[-48:]
         kv.append(f"{key}={s}")
-        if len(kv) >= 14:
+        if len(kv) >= 18:
             break
     if kv:
         lines.append("[参数] " + " · ".join(kv))
@@ -2548,6 +2607,8 @@ class TaskManager:
         self.run_seq = 0
         self.task_type = ""
         self.title = ""
+        self.source_page = ""
+        self.source_label = ""
         self.progress_text = ""
         # 由 tela HUD 里程碑解析出的真实进度百分比（0~100）；-1 表示引擎尚未回报。
         self.progress_pct: float = -1.0
@@ -2803,6 +2864,7 @@ class TaskManager:
             self.run_seq += 1
             self.task_type = task_type
             self.title = title
+            self.source_page, self.source_label = _resolve_source_page(args[0] if args else None, task_type)
             self.progress_text = "正在启动..."
             self.progress_pct = -1.0
             self.engine_stage = ""
@@ -2835,7 +2897,8 @@ class TaskManager:
             _ensure_run_log_dir()
             stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             safe_type = re.sub(r"[^A-Za-z0-9_-]", "_", task_type) or "task"
-            self.current_run_log = RUN_LOG_DIR / f"{stamp}_{safe_type}.log"
+            safe_source = re.sub(r"[^A-Za-z0-9_-]", "_", self.source_page) or "unknown"
+            self.current_run_log = RUN_LOG_DIR / f"{stamp}_{safe_type}_{safe_source}.log"
             try:
                 self.current_run_log.write_text("", encoding="utf-8")
             except OSError:
@@ -2844,7 +2907,7 @@ class TaskManager:
                 _write_param_snapshot(self.current_run_log, task_type, title, args)
 
         def wrapper() -> None:
-            self.log(f"▶ 开始任务：{title} (类型={task_type})")
+            self.log(f"▶ 开始任务：{title} (类型={task_type} | 页面={self.source_label} [{self.source_page}])")
             if self.current_run_log is not None:
                 self.log(f"📄 完整运行日志：{self.current_run_log}")
             for _banner_line in _format_run_banner(task_type, title, args):
@@ -2922,6 +2985,8 @@ class TaskManager:
             "event": "task_end",
             "title": self.title,
             "task_type": self.task_type,
+            "source_page": self.source_page,
+            "source_label": self.source_label,
             "ended_at": datetime.datetime.now().isoformat(timespec="seconds"),
             "elapsed_sec": self.elapsed_sec,
             "ok": not bool(self.last_error),
@@ -9054,6 +9119,7 @@ class ImageGenReq(Tela520Fields):
     snapback: str = ""        # --snapback on|off（Ideogram 零掩码编辑，默认跟随引擎）
     extra_args: str = ""
     expert_override: bool = False
+    source_page: str = ""  # 运行日志来源页面标记（如 image），仅用于日志与诊断
 
 
 class VideoGenReq(Tela520Fields):
@@ -9151,6 +9217,7 @@ class VideoGenReq(Tela520Fields):
     latent_save_mode: str = "off"  # 保存 Latent 三档：off 不保存 / both 同时保存 / only 只保存
     extra_args: str = ""
     expert_override: bool = False
+    source_page: str = ""  # 运行日志来源页面标记（newbie/t2v|fl2v|ref2v、pro/video、special/extend…）
 
 
 class SwapGenReq(Tela520Fields):
@@ -9237,6 +9304,7 @@ class SwapGenReq(Tela520Fields):
     extra_args: str = ""
     name_template: str = ""
     expert_override: bool = False
+    source_page: str = ""  # 运行日志来源页面标记（special/swap|remake|avatar、pro/swap）
 
 
 class UpscaleReq(BaseModel):
@@ -9261,6 +9329,7 @@ class UpscaleReq(BaseModel):
     pix_fmt: str = "yuv420p"
     out_name: str = ""
     extra_args: str = ""
+    source_page: str = ""  # 运行日志来源页面标记（upscale / upscale/batch）
 
 
 class UpscaleBatchReq(BaseModel):
@@ -9284,6 +9353,7 @@ class UpscaleBatchReq(BaseModel):
     crf: int = 16
     pix_fmt: str = "yuv420p"
     extra_args: str = ""
+    source_page: str = "upscale/batch"  # 运行日志来源页面标记
 
 
 class PreviewCmdReq(BaseModel):
@@ -15771,6 +15841,7 @@ class LatentDecodeApiReq(BaseModel):
     video_preset: str = ""      # 可选：--video-preset
     overlap: str = ""           # 可选：auto | N（仅多段拼接时由用户显式指定）
     vae_video_dec_quant: str = ""  # 可选：--quant vae-video-dec=<int8|int8:bf16|int4|fp16>
+    source_page: str = "latent_decode"  # 运行日志来源页面标记
 
 
 def _resolve_latent_file(name: str) -> Path:
