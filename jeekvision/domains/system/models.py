@@ -19,15 +19,6 @@ class ApplyEnvReq(BaseModel):
     models_dir: str = ""
 
 
-class OpenFolderReq(BaseModel):
-    path: str = ""
-    select: bool = False
-
-
-class OpenImageReq(BaseModel):
-    path: str = ""
-
-
 class DownloadBundleReq(BaseModel):
     path: str = ""
     precision: str = "auto"  # auto | nvfp4 | int4 | int8
@@ -86,18 +77,6 @@ class UpdateRollbackReq(BaseModel):
 
 class UpdateSkipReq(BaseModel):
     version: str = ""
-
-
-class LlmTestReq(BaseModel):
-    llm_api_base: str = ""
-    llm_api_key: str = ""
-    llm_model: str = ""
-
-
-class LlmModelsReq(BaseModel):
-    llm_api_base: str = ""
-    llm_api_key: str = ""
-    llm_provider: str = ""
 
 
 class EnvRepairReq(BaseModel):

@@ -11,6 +11,15 @@ class MediaRemoveReq(BaseModel):
     path: str = ""
 
 
+class OpenFolderReq(BaseModel):
+    path: str = ""
+    select: bool = False
+
+
+class OpenImageReq(BaseModel):
+    path: str = ""
+
+
 class MediaClearReq(BaseModel):
     media_type: str = ""  # image=仅清图片；空=清全部媒体
 
@@ -71,6 +80,18 @@ class PolishPromptReq(BaseModel):
 class SystemPromptSaveReq(BaseModel):
     name: str
     content: str = ""
+
+
+class LlmTestReq(BaseModel):
+    llm_api_base: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+
+
+class LlmModelsReq(BaseModel):
+    llm_api_base: str = ""
+    llm_api_key: str = ""
+    llm_provider: str = ""
 
 
 class ComfyParseReq(BaseModel):

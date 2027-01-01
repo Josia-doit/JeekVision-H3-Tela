@@ -58,15 +58,15 @@ from jeekvision.domains.generation.models import (
     UpscaleBatchReq, PreviewCmdReq, SwapAlignPreviewReq, LatentDecodeApiReq,
 )
 from jeekvision.domains.media.models import (
-    MediaRemoveReq, MediaClearReq, MediaOrderReq, AnalyzeMediaReq,
-    RewriteSwapPromptReq, AiWritePromptReq, PolishPromptReq, SystemPromptSaveReq,
+    MediaRemoveReq, MediaClearReq, MediaOrderReq, AnalyzeMediaReq, OpenFolderReq,
+    OpenImageReq, RewriteSwapPromptReq, AiWritePromptReq, PolishPromptReq, SystemPromptSaveReq,
+    LlmTestReq, LlmModelsReq,
     ComfyParseReq, SaveRecipeReq, WorkflowSaveReq, WorkflowLoadReq,
     WorkflowRenameReq, PromptItemReq, DeleteGalleryReq, MediaFromOutputReq,
 )
 from jeekvision.domains.system.models import (
-    ComfySetupReq, NewbieSetupReq, ApplyEnvReq, OpenFolderReq, OpenImageReq,
-    DownloadBundleReq, DownloadReq, QuantizeReq, SettingsReq, UpdatePrepareReq,
-    UpdateRollbackReq, UpdateSkipReq, LlmTestReq, LlmModelsReq, EnvRepairReq,
+    ComfySetupReq, NewbieSetupReq, ApplyEnvReq, DownloadBundleReq, DownloadReq, QuantizeReq,
+    SettingsReq, UpdatePrepareReq, UpdateRollbackReq, UpdateSkipReq, EnvRepairReq,
     EnginePathReq, EngineDownloadReq, EngineArchiveDecision, DeleteLogsReq,
     MgrDownloadReq, CacheCleanReq,
 )
@@ -8930,75 +8930,8 @@ def api_status() -> dict[str, Any]:
     }
 
 
-@app.get("/api/models/vaes")
-def api_models_vaes() -> dict[str, Any]:
-    """视频页「VAE 模型」面板：列出各模型目录 vae/ 下已安装的视频/音频 VAE。"""
-    cfg = load_config()
-    video: list[dict[str, Any]] = []
-    audio: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
-    for p in _installed_vae_files(cfg):
-        low = p.name.lower()
-        if "audio_vae" in low:
-            kind = "audio"
-        elif "video_vae" in low:
-            kind = "video"
-        else:
-            continue
-        key = (kind, low)
-        if key in seen:
-            continue
-        seen.add(key)
-        try:
-            size_gb = round(p.stat().st_size / (1024 ** 3), 2)
-        except OSError:
-            size_gb = 0
-        (audio if kind == "audio" else video).append({
-            "filename": p.name,
-            "path": str(p),
-            "size_gb": size_gb,
-        })
-    video.sort(key=lambda x: str(x.get("filename", "")).lower())
-    audio.sort(key=lambda x: str(x.get("filename", "")).lower())
-    names = {str(it["filename"]).lower() for it in video + audio}
-    return {
-        "video": video,
-        "audio": audio,
-        "has_video": any(n in names for n in OFFICIAL_VIDEO_VAE_FILES),
-        "has_audio": any(n in names for n in OFFICIAL_AUDIO_VAE_FILES),
-    }
 
 
-@app.post("/api/preview-cmd")
-def api_preview_cmd(req: PreviewCmdReq) -> dict[str, Any]:
-    """Single source of truth preview + L0-L6 conflict & anti-WDDM VRAM diagnostics."""
-    cfg = load_config()
-    models_dir = cfg.get("models_dir", "")
-    doc = run_tela_doctor(models_dir) if req.fresh else get_cached_doctor(models_dir, max_age=8.0)
-    raw = dict(req.params or {})
-    task_kind = (req.task or "video").strip().lower()
-    if task_kind == "video":
-        raw.setdefault("prompt", "")
-        vreq = VideoGenReq(**{k: v for k, v in raw.items() if k in VideoGenReq.model_fields})
-        plan = compile_video_plan(vreq, cfg, doc, is_preview=True)
-    elif task_kind == "swap":
-        raw.setdefault("role_image", "<role_image>")
-        raw.setdefault("guide_video", "<guide_video>")
-        clip_dur = float(raw.pop("clip_duration", 0.0) or 0.0)
-        sreq = SwapGenReq(**{k: v for k, v in raw.items() if k in SwapGenReq.model_fields})
-        plan = compile_swap_plan(sreq, cfg, doc, clip_dur=clip_dur, is_preview=True)
-    elif task_kind == "upscale":
-        ureq = UpscaleReq(**{k: v for k, v in raw.items() if k in UpscaleReq.model_fields})
-        plan = compile_upscale_plan(ureq, cfg, doc, is_preview=True)
-    elif task_kind == "latent_decode":
-        lreq = LatentDecodeApiReq(**{k: v for k, v in raw.items() if k in LatentDecodeApiReq.model_fields})
-        plan = _compile_latent_decode_preview(lreq, cfg, doc)
-    else:
-        raw.setdefault("prompt", "")
-        ireq = ImageGenReq(**{k: v for k, v in raw.items() if k in ImageGenReq.model_fields})
-        plan = compile_image_plan(ireq, cfg, doc, is_preview=True)
-    plan.pop("cmd", None)
-    return plan
 
 
 @app.get("/api/task")
@@ -9182,114 +9115,22 @@ async def api_logs_stream() -> StreamingResponse:
     return StreamingResponse(event_gen(), media_type="text/event-stream")
 
 
-@app.get("/api/prompts")
-def api_list_prompts(kind: str = "") -> dict[str, Any]:
-    return list_prompts_payload(kind)
 
 
-@app.post("/api/prompts/temp")
-def api_record_temp_prompt(req: PromptItemReq) -> dict[str, Any]:
-    item = record_session_prompt(req.kind, req.text, req.source)
-    payload = list_prompts_payload()
-    return {"ok": True, "item": item, **payload}
 
 
-@app.delete("/api/prompts/temp/{prompt_id}")
-def api_delete_temp_prompt(prompt_id: str) -> dict[str, Any]:
-    with _SESSION_PROMPTS_LOCK:
-        _SESSION_PROMPTS[:] = [p for p in _SESSION_PROMPTS if p.get("id") != prompt_id]
-    return {"ok": True, **list_prompts_payload()}
 
 
-@app.post("/api/prompts/saved")
-def api_save_prompt(req: PromptItemReq) -> dict[str, Any]:
-    kind = (req.kind or "").strip().lower()
-    text = (req.text or "").strip()
-    if kind not in _VALID_PROMPT_KINDS:
-        raise HTTPException(status_code=400, detail="无效的提示词类型")
-    if not text:
-        raise HTTPException(status_code=400, detail="请先输入提示词内容")
-    saved = load_saved_prompts()
-    now_str = datetime.datetime.now().strftime("%m-%d %H:%M")
-    existing = next((p for p in saved if p["kind"] == kind and p["text"] == text), None)
-    if existing:
-        if req.title.strip():
-            existing["title"] = req.title.strip()[:48]
-        existing["saved_at"] = now_str
-        saved = [existing] + [p for p in saved if p["id"] != existing["id"]]
-        entry = existing
-    else:
-        entry = {
-            "id": f"prm_{int(time.time() * 1000)}_{uuid.uuid4().hex[:4]}",
-            "kind": kind,
-            "title": (req.title or "").strip()[:48] or _prompt_short_title(text),
-            "text": text,
-            "saved_at": now_str,
-        }
-        saved.insert(0, entry)
-    save_saved_prompts(saved)
-    return {"ok": True, "item": entry, **list_prompts_payload()}
 
 
-@app.delete("/api/prompts/saved/{prompt_id}")
-def api_delete_saved_prompt(prompt_id: str) -> dict[str, Any]:
-    saved = [p for p in load_saved_prompts() if p.get("id") != prompt_id]
-    save_saved_prompts(saved)
-    return {"ok": True, **list_prompts_payload()}
 
 
-@app.get("/api/recipes")
-def api_list_recipes() -> dict[str, Any]:
-    return {"recipes": BUILTIN_RECIPES + load_user_recipes()}
 
 
-@app.post("/api/recipes")
-def api_save_recipe(req: SaveRecipeReq) -> dict[str, Any]:
-    name = req.name.strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="请填写配方名称")
-    knots_raw = str(req.params.get("knots") or "").strip()
-    if knots_raw:
-        try:
-            req.params["knots"] = validate_knots_csv(knots_raw)
-        except RuntimeError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    user_list = load_user_recipes()
-    rid = req.id.strip() or f"custom_{int(time.time() * 1000)}"
-    if any(b["id"] == rid for b in BUILTIN_RECIPES):
-        rid = f"custom_{int(time.time() * 1000)}"
-    entry = {
-        "id": rid,
-        "name": name,
-        "builtin": False,
-        "badge": req.badge.strip() or "已保存配方",
-        "source": req.source or "custom",
-        "desc": req.desc.strip() or "用户自定义/工作流导入采样配方",
-        "saved_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "params": req.params,
-    }
-    user_list = [r for r in user_list if r.get("id") != rid]
-    user_list.insert(0, entry)
-    save_user_recipes(user_list)
-    return {"ok": True, "recipe": entry, "recipes": BUILTIN_RECIPES + user_list}
 
 
-@app.delete("/api/recipes/{recipe_id}")
-def api_delete_recipe(recipe_id: str) -> dict[str, Any]:
-    if any(b["id"] == recipe_id for b in BUILTIN_RECIPES):
-        raise HTTPException(status_code=400, detail="内置官方配方不可删除")
-    user_list = load_user_recipes()
-    new_list = [r for r in user_list if r.get("id") != recipe_id]
-    save_user_recipes(new_list)
-    return {"ok": True, "recipes": BUILTIN_RECIPES + new_list}
 
 
-@app.post("/api/recipes/parse-comfy")
-def api_parse_comfy_recipe(req: ComfyParseReq) -> dict[str, Any]:
-    cfg = load_config()
-    doc = run_tela_doctor(cfg.get("models_dir", ""))
-    return _parse_comfy_workflow_json(req.raw_json, cfg.get("models_dir", ""), gpu_cc=doc.get("gpu_cc", 0))
 
 
 def _workflow_path(filename: str) -> Path:
@@ -9301,134 +9142,22 @@ def _workflow_path(filename: str) -> Path:
     return WORKFLOWS_DIR / name
 
 
-@app.get("/api/workflow/list")
-def api_workflow_list() -> dict[str, Any]:
-    items = []
-    for p in sorted(WORKFLOWS_DIR.glob("*" + WORKFLOW_EXT), key=lambda x: x.stat().st_mtime, reverse=True):
-        st = p.stat()
-        items.append({"filename": p.name, "size": st.st_size, "mtime": st.st_mtime})
-    return {"items": items, "dir": str(WORKFLOWS_DIR)}
-
-
-@app.post("/api/workflow/save")
-def api_workflow_save(req: WorkflowSaveReq) -> dict[str, Any]:
-    target = _workflow_path(req.filename)
-    tmp = target.with_suffix(WORKFLOW_EXT + ".tmp")
-    payload = {
-        "format": "jeekvision-workflow",
-        "version": 1,
-        "filename": target.name,
-        "saved_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        "data": req.data,
-    }
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(target)
-    return {"ok": True, "filename": target.name}
 
 
 
 
-@app.post("/api/workflow/rename")
-def api_workflow_rename(req: WorkflowRenameReq) -> dict[str, Any]:
-    """真正重命名 workflows/ 下的 .jv 文件（不是另存副本）。同名冲突返回 409。"""
-    src = _workflow_path(req.old_filename)
-    dst = _workflow_path(req.new_filename)
-    if not src.is_file():
-        raise HTTPException(status_code=404, detail="原工作流文件不存在")
-    if dst.resolve() == src.resolve():
-        return {"ok": True, "filename": dst.name, "unchanged": True}
-    if dst.is_file():
-        raise HTTPException(status_code=409, detail="已存在同名工作流，请换一个名称")
-    try:
-        doc = json.loads(src.read_text(encoding="utf-8"))
-    except Exception:
-        doc = {}
-    if isinstance(doc, dict):
-        doc["filename"] = dst.name
-        doc["saved_at"] = datetime.datetime.now().isoformat(timespec="seconds")
-        tmp = dst.with_suffix(WORKFLOW_EXT + ".tmp")
-        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(dst)
-        src.unlink()
-    else:
-        src.rename(dst)
-    return {"ok": True, "filename": dst.name}
 
 
-@app.get("/api/workflow/load")
-def api_workflow_load(filename: str = "") -> dict[str, Any]:
-    target = _workflow_path(filename)
-    if not target.is_file():
-        raise HTTPException(status_code=404, detail="工作流文件不存在")
-    try:
-        doc = json.loads(target.read_text(encoding="utf-8"))
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"工作流文件损坏：{exc}") from exc
-    return {"ok": True, "filename": target.name, "data": doc.get("data", {})}
 
 
-@app.delete("/api/workflow/{filename}")
-def api_workflow_delete(filename: str) -> dict[str, Any]:
-    target = _workflow_path(filename)
-    if target.is_file():
-        target.unlink()
-    return {"ok": True}
 
 
-@app.post("/api/workflow/open-folder")
-def api_workflow_open_folder() -> dict[str, Any]:
-    WORKFLOWS_DIR.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        subprocess.Popen(["explorer", str(WORKFLOWS_DIR)])
-    return {"ok": True, "path": str(WORKFLOWS_DIR)}
 
 
-@app.post("/api/pick-folder")
-def api_pick_folder(request: Request) -> dict[str, str]:
-    if os.name != "nt":
-        return {"path": ""}
-    title = message("请选择文件夹", request_language(request.headers.get("accept-language", ""))).replace("'", "''")
-    ps_script = (
-        "Add-Type -AssemblyName System.Windows.Forms; "
-        "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
-        f"$f.Description = '{title}'; "
-        "$f.ShowNewFolderButton = $true; "
-        "if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($f.SelectedPath) }"
-    )
-    try:
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-Sta", "-Command", ps_script],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        return {"path": (proc.stdout or "").strip()}
-    except Exception:
-        return {"path": ""}
 
 
-@app.post("/api/pick-file")
-def api_pick_file() -> dict[str, str]:
-    """打开文件选择器，用于锁定 tela.exe 位置。"""
-    if os.name != "nt":
-        return {"path": ""}
-    ps_script = (
-        "Add-Type -AssemblyName System.Windows.Forms; "
-        "$f = New-Object System.Windows.Forms.OpenFileDialog; "
-        "$f.Title = '请选择 tela.exe'; "
-        "$f.Filter = 'tela.exe (tela.exe)|tela.exe|所有文件 (*.*)|*.*'; "
-        "if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($f.FileName) }"
-    )
-    try:
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-Sta", "-Command", ps_script],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
-        )
-        return {"path": (proc.stdout or "").strip()}
-    except Exception:
-        return {"path": ""}
+
+
 
 
 def _resolve_comfy_models_dir(raw_path: str) -> Path:
@@ -9442,271 +9171,32 @@ def _resolve_comfy_models_dir(raw_path: str) -> Path:
     return p
 
 
-@app.get("/api/model-sets")
-def api_model_sets() -> dict[str, Any]:
-    """Capability-matched model sets from local files, plus missing/download candidates."""
-    cfg = load_config()
-    raw = cfg.get("models_dir") or str(DEFAULT_MODEL_DIR)
-    models = Path(raw)
-    if not models.is_dir():
-        return {"sets": [], "best": None, "missing": [], "candidates": [],
-                "capabilities": {}, "models_dir": str(models), "exists": False}
-    doc = run_tela_doctor(str(models))
-    scan = _scan_all_model_dirs(str(models), gpu_cc=doc.get("gpu_cc", 0))
-    extra: dict[str, list[dict[str, Any]]] = {}
-    for raw in (cfg.get("model_dirs") or [str(models)]):
-        p = Path(str(raw).strip().strip('"'))
-        if p.is_dir():
-            for tag, items in scan_extra_models(p).items():
-                extra.setdefault(tag, []).extend(items)
-    result = find_sets(scan, extra)
-    result.update({"models_dir": str(models), "exists": True})
-    return result
-
-
-@app.get("/api/env/detect")
-def api_env_detect() -> dict[str, Any]:
-    """First-run environment discovery: ComfyUI installs + usable Python interpreters."""
-    return env_probe.detect()
-
-
-@app.post("/api/env/onboarding-done")
-def api_env_onboarding_done() -> dict[str, Any]:
-    """首启信息窗点确认：标记引导已完成（沿用默认模型目录，不再需要选运行环境）。"""
-    cfg = load_config()
-    cfg["onboarding_done"] = True
-    save_config(cfg)
-    return {"ok": True, "onboarding_done": True}
-
-
-@app.get("/api/env/check")
-def api_env_check() -> dict[str, Any]:
-    """环境管理弹窗：逐项体检，正常 ✅ 缺失 ❎。不写主界面日志条。"""
-    cfg = load_config()
-    models_dir = str(cfg.get("models_dir") or DEFAULT_MODEL_DIR)
-    doc = get_cached_doctor(models_dir, max_age=8.0)
-    cuda = check_cuda_runtime_details()
-    items = env_fix.check_items(
-        tela_exe=str(TELA_EXE), models_dir=models_dir,
-        python_exe=resolve_python_exe(cfg),
-        doctor=doc, cuda=cuda,
-        ffmpeg_ok=bool(find_tool("ffmpeg")), ffprobe_ok=bool(find_tool("ffprobe")),
-        find_tool=find_tool,
-    )
-    engine_install = {
-        "missing": not TELA_EXE.is_file(),
-        "install_dir": str(TELA_EXE.parent.parent),
-        "exe": str(TELA_EXE),
-        "version": get_tela_version() if TELA_EXE.is_file() else "",
-        "unsafe_path": path_has_unsafe_chars(TELA_EXE),
-        "project_unsafe_path": path_has_unsafe_chars(ROOT_DIR),
-        "candidates": discover_local_tela_exes(),
-        "releases_url": TELA_RELEASES_URL,
-        "pinned_version": BEST_TELA_VERSION,  # 下载链接锁定的适配版本（非 latest）
-        "direct_url": TELA_LATEST_ZIP,
-        "proxy_url": TELA_PROXY_ZIP,
-        "cu12_url": TELA_CU12_ZIP,
-        "cu134_url": TELA_LATEST_ZIP,
-        "sm75_url": TELA_SM75_URL,
-    }
-    # repair_running 让前端在补齐任务进行中检测时不误弹「环境已准备好」窗口。
-    return {"ok": True, "items": items, "engine_install": engine_install,
-            "repair_running": bool(env_fix.snapshot().get("running"))}
 
 
 
 
-@app.post("/api/env/repair/start")
-def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
-    """一键补齐缺失的运行依赖（CUDA / FFmpeg / 下载组件），不下载模型。"""
-    cfg = load_config()
-    models_dir = str(cfg.get("models_dir") or DEFAULT_MODEL_DIR)
-    py_exe = resolve_python_exe(cfg)
-
-    def _download_ffmpeg() -> bool:
-        # 已存在但缺 libx264 的 ffmpeg 必须替换，否则 tela 封装时报 Unknown encoder。
-        # 注入 env_fix 的双语日志与进度回调，让下载过程/百分比出现在环境日志里。
-        need_ffmpeg = not find_tool("ffmpeg") or not ffmpeg_has_libx264(find_tool("ffmpeg"))
-        ok = _download_with_fallback("ffmpeg", force=need_ffmpeg, cancel_cb=env_fix.is_cancelled,
-                                     log_fn=env_fix.log, progress_fn=env_fix.report_progress)
-        if not find_tool("ffprobe") and not env_fix.is_cancelled():
-            ok = _download_with_fallback("ffprobe", log_fn=env_fix.log, cancel_cb=env_fix.is_cancelled,
-                                         progress_fn=env_fix.report_progress) and ok
-        return bool(ok and find_tool("ffmpeg") and ffmpeg_has_libx264(find_tool("ffmpeg"))
-                    and find_tool("ffprobe"))
-
-    started = env_fix.start_repair(
-        tela_exe=str(TELA_EXE), models_dir=models_dir, python_exe=py_exe,
-        runtime_dir=str(RUNTIME_DIR), items=req.items,
-        download_ffmpeg=_download_ffmpeg, refresh_paths=inject_nvidia_cuda_paths,
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="已有补齐任务在进行中")
-    return {"ok": True}
-
-
-@app.get("/api/env/repair/status")
-def api_env_repair_status(since: int = 0) -> dict[str, Any]:
-    return env_fix.snapshot(since=since)
-
-
-@app.post("/api/env/repair/stop")
-def api_env_repair_stop() -> dict[str, Any]:
-    env_fix.stop()
-    return {"ok": True}
 
 
 
 
-@app.post("/api/env/engine/path")
-def api_env_engine_path(req: EnginePathReq) -> dict[str, Any]:
-    """锁定 tela.exe 位置；留空恢复项目内默认引擎。"""
-    raw = str(req.exe_path or "").strip().strip('"')
-    if raw and not raw.lower().endswith((".exe", "tela")):
-        raise HTTPException(status_code=400, detail="请选择 tela.exe 可执行文件")
-    if raw and not Path(raw).is_file():
-        raise HTTPException(status_code=400, detail="文件不存在：" + raw)
-    cfg = load_config()
-    cfg["tela_exe_path"] = raw
-    save_config(cfg)
-    exe = apply_tela_exe_path(raw)
-    _DOCTOR_CACHE["ts"] = 0.0
-    ver = ""
-    try:
-        proc = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=20, cwd=str(exe.parent),
-                              env=_engine_subprocess_env(exe),
-                              creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-        m = re.search(r"(\d+\.\d+\.\d+)", (proc.stdout or "") + (proc.stderr or ""))
-        ver = m.group(1) if m else ""
-    except Exception:
-        pass
-    return {"ok": True, "exe": str(exe), "version": ver,
-            "unsafe_path": path_has_unsafe_chars(exe),
-            "project_unsafe_path": path_has_unsafe_chars(ROOT_DIR)}
 
 
-@app.get("/api/env/engine/info")
-def api_env_engine_info() -> dict[str, Any]:
-    cfg = load_config()
-    exe = TELA_EXE
-    ver = ""
-    if exe.is_file():
-        try:
-            proc = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=30, cwd=str(exe.parent),
-                                  env=_engine_subprocess_env(exe),
-                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-            out = (proc.stdout or "") + (proc.stderr or "")
-            m = re.search(r"(\d+\.\d+\.\d+)", out)
-            ver = m.group(1) if m else ""
-        except Exception as exc:
-            ver = "ERR:" + type(exc).__name__
-    # CUDA 构建变体按引擎目录里的运行库判断：cu134 带 cudart64_13.dll，cu128 带 cudart64_12.dll。
-    # 不能用版本号猜——官方每个版本同时发布 cu134/cu128 两个构建，版本号完全相同。
-    cuda_variant = ""
-    if exe.is_file():
-        bin_dir = exe.parent
-        if (bin_dir / "cudart64_13.dll").is_file() or (bin_dir / "cublasLt64_13.dll").is_file():
-            cuda_variant = "cu134"
-        elif (bin_dir / "cudart64_12.dll").is_file() or (bin_dir / "cublasLt64_12.dll").is_file():
-            cuda_variant = "cu128"
-    return {
-        "exe": str(exe), "custom": bool(cfg.get("tela_exe_path")),
-        "missing": not exe.is_file(), "version": ver,
-        "app_version": APP_VERSION,
-        "pinned_version": BEST_TELA_VERSION,
-        "cuda_variant": cuda_variant,
-        "preview_endpoint": detect_preview_endpoint(exe),
-        "engine_profile": engine_profile(),
-        "unsafe_path": path_has_unsafe_chars(exe),
-        "project_unsafe_path": path_has_unsafe_chars(ROOT_DIR),
-        "candidates": discover_local_tela_exes(),
-    }
 
 
-@app.post("/api/env/engine/rescan")
-def api_env_engine_rescan() -> dict[str, Any]:
-    """手动装好引擎后重新识别：刷新doctor缓存 + 重新扫描项目内 tela.exe。
-    不清空用户手动锁定的 exe_path；仅当未锁定时用最新扫描结果。"""
-    _DOCTOR_CACHE["ts"] = 0.0
-    cfg = load_config()
-    custom = str(cfg.get("tela_exe_path") or "").strip()
-    exe = TELA_EXE
-    ver = ""
-    if exe.is_file():
-        try:
-            proc = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace", timeout=30, cwd=str(exe.parent),
-                                  env=_engine_subprocess_env(exe),
-                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-            m = re.search(r"(\d+\.\d+\.\d+)", (proc.stdout or "") + (proc.stderr or ""))
-            ver = m.group(1) if m else ""
-        except Exception:
-            pass
-    return {
-        "ok": True, "exe": str(exe), "custom": bool(custom),
-        "missing": not exe.is_file(), "version": ver,
-        "candidates": discover_local_tela_exes(),
-    }
 
 
-@app.post("/api/env/open-install-dir")
-def api_env_open_install_dir(req: dict[str, Any] | None = None) -> dict[str, Any]:
-    """打开引擎手动安装目录 engines/，并确保目录内有《引擎安装说明.txt》。"""
-    install_dir = BIN_DIR.parent
-    install_dir.mkdir(parents=True, exist_ok=True)
-    variant = str((req or {}).get("variant") or "cu134")
-    note = install_dir / "引擎安装说明.txt"
-    if not note.exists():
-        zip_name = {
-            "cu134": "tela-windows-x86_64-cuda13.4.zip",
-            "cu12": "tela-windows-x86_64-cuda12.8.zip",
-            "sm75": "tela-rtx20xx-sm75-win64-cu134.zip",
-        }.get(variant, "tela-windows-x86_64.zip")
-        body = (
-            "Tela 引擎手动安装说明\n"
-            "========================================\n\n"
-            "1. 把下载到的引擎压缩包（例如 " + zip_name + "）放到本文件夹内。\n\n"
-            "2. 在本文件夹内【直接解压】压缩包，让 bin、assets、lib、include、presets\n"
-            "   等文件夹和 tela.exe 出现在【本文件夹里】，而不是再套一层同名子文件夹。\n"
-            "   正确：engines\\bin\\tela.exe\n"
-            "   错误：engines\\tela-xxx\\bin\\tela.exe（多套了一层）\n\n"
-            "3. 嵌套文件夹也能识别：可在环境管理页点「浏览 tela.exe」手动选中引擎主程序。\n"
-            "   但目录名/路径【不能含中文、空格或特殊符号】——tela 是 C++ 程序，\n"
-            "   在中文目录下可能启动失败或读不到模型，请放在纯英文路径。\n\n"
-            "4. 装好后回到环境管理页，点引擎卡片右上角「🔄 刷新版本」自动识别，\n"
-            "   再点「🔍 环境检测」确认依赖齐全，即可开始生成。\n"
-        )
-        try:
-            note.write_text(body, encoding="utf-8-sig")
-        except OSError:
-            pass
-    if os.name == "nt":
-        try:
-            subprocess.Popen(["explorer", str(install_dir)])
-        except OSError:
-            pass
-    return {"ok": True, "install_dir": str(install_dir), "note": str(note)}
 
 
-@app.get("/api/env/engine/capabilities")
-def api_env_engine_capabilities(force: bool = False) -> dict[str, Any]:
-    """返回引擎真实支持的采样器/新参数清单，前端据此渲染控件；探测失败回退静态表。"""
-    caps = get_engine_capabilities(force=force)
-    dev_ver = BEST_TELA_VERSION
-    cur = parse_semver(caps.get("version") or "")
-    dev = parse_semver(dev_ver)
-    caps["behind_dev"] = bool(cur is not None and dev is not None and cur < dev)
-    caps["dev_version"] = dev_ver
-    prof = engine_profile()
-    caps["profile"] = prof
-    caps["sm75"] = bool(prof["sm75"])
-    # sm75 构建基于 0.6.3，与开发适配版本一致，按探测版本判定即可；
-    # 仅当走静态兜底无法确认真实时才保守标记为落后。
-    if prof["sm75"] and caps.get("source") == "static_fallback":
-        caps["behind_dev"] = True
-    return caps
+
+
+
+
+
+
+
+
+
+
 
 
 def _engine_download_urls(variant: str) -> tuple[str, str]:
@@ -9732,98 +9222,24 @@ def _engine_download_all_urls(variant: str) -> list[str]:
 
 
 
-@app.post("/api/env/engine/download/start")
-def api_env_engine_download_start(req: EngineDownloadReq | None = None) -> dict[str, Any]:
-    """一键下载并解压指定 CUDA 版本的引擎包到项目 engines 目录。"""
-    variant = (req.variant if req and req.variant in ("cu134", "cu12", "sm75") else "cu134")
-    use_proxy = bool(req and req.use_proxy)
-    if variant == "sm75":
-        # 20 系引擎走网盘分享页，程序无法直链下载，引导用户手动下载。
-        raise HTTPException(
-            status_code=400,
-            detail="「20 系显卡引擎（sm75）」通过夸克网盘分发，请在网盘页面手动下载压缩包，"
-                   "下载后直接解压到 engines/ 目录（环境管理页可一键打开该目录）",
-        )
-    # 传全部源，下载器会先并行测速按速度排序，慢源/失败源自动切换。
-    urls = _engine_download_all_urls(variant)
-    started = engine_installer.start(
-        install_dir=BIN_DIR.parent,
-        urls=urls,
-        engine_version=BEST_TELA_VERSION,
-        variant=variant,
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="已有引擎下载任务在进行中")
-    return {"ok": True, "variant": variant, "use_proxy": use_proxy, "source_count": len(urls),
-            "engine_version": BEST_TELA_VERSION}
-
-
-@app.get("/api/env/engine/download-url")
-def api_env_engine_download_url(variant: str = "cu134", source: str = "github") -> dict[str, Any]:
-    """返回指定版本/来源的下载地址，供前端"复制链接"使用（URL 逻辑集中在后端）。"""
-    v = variant if variant in ("cu134", "cu12", "sm75") else "cu134"
-    direct, proxy = _engine_download_urls(v)
-    url = effective_download_url(proxy if source == "proxy" else direct)
-    return {"ok": True, "variant": v, "source": source, "url": url}
-
-
-@app.get("/api/env/engine/download/status")
-def api_env_engine_download_status(since: int = 0) -> dict[str, Any]:
-    return engine_installer.snapshot(since=since)
-
-
-@app.post("/api/env/engine/download/stop")
-def api_env_engine_download_stop() -> dict[str, Any]:
-    engine_installer.stop()
-    return {"ok": True}
-
-
-@app.post("/api/env/engine/download/switch")
-def api_env_engine_download_switch() -> dict[str, Any]:
-    """手动切换到下一个下载源（中断当前慢源，用下一个源重新下载）。"""
-    ok = engine_installer.request_switch()
-    if not ok:
-        raise HTTPException(status_code=409, detail="当前没有进行中的引擎下载任务")
-    return {"ok": True}
 
 
 
 
-@app.post("/api/env/engine/download/archive-decision")
-def api_env_engine_archive_decision(req: EngineArchiveDecision) -> dict[str, Any]:
-    """引擎安装成功后，用户选择保留或永久删除带版本后缀的压缩包。"""
-    return engine_installer.decide_archive(keep=bool(req.keep))
 
 
-@app.get("/api/sys/monitor")
-def api_sys_monitor(disk: str = "") -> dict[str, Any]:
-    """Lightweight CPU / RAM / disk / GPU telemetry for the header monitor."""
-    return sysmon.snapshot(disk)
 
 
-@app.post("/api/sys/clean/program")
-def api_sys_clean_program() -> dict[str, Any]:
-    """清本程序常驻显存/内存：停 tela serve + 清 cache 临时文件 + GC。
-
-    生成中拒绝，避免清掉正在跑的任务依赖的常驻服务/临时文件。
-    """
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="任务生成中，不能释放常驻资源")
-    mgr = serve_client.get_serve_manager()
-
-    def _stop() -> bool:
-        if mgr is None or not mgr.alive():
-            return False
-        mgr.stop()
-        return True
-
-    return memclean.purge_program(CACHE_DIR, stop_service=_stop)
 
 
-@app.post("/api/sys/clean/system")
-def api_sys_clean_system() -> dict[str, Any]:
-    """系统级内存加速：清空各用户进程工作集（临时效果，可能短暂卡顿）。"""
-    return memclean.purge_system()
+
+
+
+
+
+
+
+
 
 
 def _scan_all_model_dirs(models_dir: str, gpu_cc: int = 0, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -10077,22 +9493,6 @@ def _merge_model_scans(dirs: list[str], gpu_cc: int = 0) -> dict[str, Any]:
     return _augment_scan_custom_loras(merged, dirs)
 
 
-@app.get("/api/model-dirs")
-def api_model_dirs_list() -> dict[str, Any]:
-    cfg = load_config()
-    dirs = cfg.get("model_dirs") or [cfg.get("models_dir", "")]
-    doc = run_tela_doctor(str(cfg.get("models_dir", "")))
-    items: list[dict[str, Any]] = []
-    for raw in dirs:
-        p = Path(str(raw))
-        items.append({
-            "path": str(p),
-            "name": p.name or str(p),
-            "exists": p.is_dir(),
-            "is_primary": str(p) == str(cfg.get("models_dir", "")),
-            "is_project": str(p.resolve()).startswith(str(ROOT_DIR.resolve())),
-        })
-    return {"ok": True, "dirs": items, "project_dir": str(DEFAULT_MODEL_DIR)}
 
 
 def _normalize_model_dir(raw: str) -> Path:
@@ -10102,364 +9502,30 @@ def _normalize_model_dir(raw: str) -> Path:
     return Path(os.path.expandvars(os.path.expanduser(value)))
 
 
-@app.post("/api/model-dirs")
-def api_model_dirs_add(req: dict[str, Any]) -> dict[str, Any]:
-    path = _normalize_model_dir(str(req.get("path") or ""))
-    make_if_missing = bool(req.get("create", True))
-    if not path.is_dir():
-        if not make_if_missing:
-            raise HTTPException(status_code=400, detail=f"目录不存在：{path}")
-        try:
-            for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-                (path / sub).mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise HTTPException(status_code=400, detail=f"无法创建目录 {path}：{exc}") from exc
-    cfg = load_config()
-    dirs = [str(p) for p in (cfg.get("model_dirs") or [])]
-    key = str(path)
-    if key not in dirs:
-        dirs.append(key)
-    cfg["model_dirs"] = dirs
-    if req.get("set_primary"):
-        set_persistent_env_models(key)
-        cfg["models_dir"] = key
-        cfg["onboarding_done"] = True
-    save_config(cfg)
-    return api_model_dirs_list()
 
 
-@app.delete("/api/model-dirs")
-def api_model_dirs_remove(req: dict[str, Any]) -> dict[str, Any]:
-    key = str(_normalize_model_dir(str(req.get("path") or "")))
-    cfg = load_config()
-    dirs = [str(p) for p in (cfg.get("model_dirs") or []) if str(p) != key]
-    if not dirs:
-        raise HTTPException(status_code=400, detail="至少保留一个模型目录")
-    cfg["model_dirs"] = dirs
-    if str(cfg.get("models_dir", "")) == key:
-        cfg["models_dir"] = dirs[0]
-        set_persistent_env_models(dirs[0])
-    save_config(cfg)
-    return api_model_dirs_list()
 
 
-@app.get("/api/custom-models")
-def api_custom_models() -> dict[str, Any]:
-    """Audits all locally installed models by tensor signature for the custom-model tab."""
-    cfg = load_config()
-    dirs = [str(p) for p in (cfg.get("model_dirs") or [cfg.get("models_dir", "")])]
-    doc = get_cached_doctor(cfg.get("models_dir", ""), max_age=8.0)
-    return scan_custom_models(dirs, gpu_cc=doc.get("gpu_cc", 0))
 
 
-@app.get("/api/custom-loras")
-def api_custom_loras_get() -> dict[str, Any]:
-    return {"ok": True, "items": _custom_lora_entries()}
 
 
-@app.post("/api/custom-loras")
-def api_custom_loras_add(req: dict[str, Any]) -> dict[str, Any]:
-    """添加/更新用户自定义 LoRA 下载源（HF / ModelScope 仓库与文件路径）。"""
-    fn = str(req.get("filename") or "").strip()
-    if not fn or "/" in fn or "\\" in fn or fn in (".", "..") or not fn.lower().endswith(".safetensors"):
-        raise HTTPException(status_code=400, detail="文件名必须是纯 .safetensors 文件名，不能含目录")
-    ms_repo = str(req.get("ms_repo") or "").strip()
-    ms_path = str(req.get("ms_path") or "").strip()
-    hf_repo = str(req.get("hf_repo") or "").strip()
-    hf_path = str(req.get("hf_path") or "").strip()
-    if not ((ms_repo and ms_path) or (hf_repo and hf_path)):
-        raise HTTPException(status_code=400, detail="至少填写一组 ModelScope 或 HuggingFace 仓库与文件路径")
-    for p in (ms_path, hf_path):
-        if p and (".." in p.replace("\\", "/").split("/")):
-            raise HTTPException(status_code=400, detail="下载路径不能包含 ..")
-    cfg = load_config()
-    items = list(cfg.get("custom_loras") or [])
-    wanted_id = str(req.get("id") or "").strip()
-    auto_id = "custom_lora_" + hashlib.sha1(fn.encode("utf-8")).hexdigest()[:10]
-    entry = {
-        "id": wanted_id or auto_id,
-        "name": str(req.get("name") or Path(fn).stem).strip(),
-        "filename": fn,
-        "category": "loras",
-        "group": "lora",
-        "size_gb": float(req.get("size_gb") or 0.5),
-        "desc": str(req.get("desc") or "").strip(),
-    }
-    if ms_repo and ms_path:
-        entry["ms_repo"], entry["ms_path"] = ms_repo, ms_path
-    if hf_repo and hf_path:
-        entry["hf_repo"], entry["hf_path"] = hf_repo, hf_path
-    replaced = False
-    for i, old in enumerate(items):
-        if isinstance(old, dict) and (old.get("id") == entry["id"] or str(old.get("filename") or "").lower() == fn.lower()):
-            entry["id"] = str(old.get("id") or entry["id"])
-            items[i] = entry
-            replaced = True
-            break
-    if not replaced:
-        items.append(entry)
-    cfg["custom_loras"] = items
-    save_config(cfg)
-    return {"ok": True, "items": _custom_lora_entries(cfg)}
 
 
-@app.post("/api/custom-loras/delete")
-def api_custom_loras_delete(req: dict[str, Any]) -> dict[str, Any]:
-    target = str(req.get("id") or "").strip()
-    cfg = load_config()
-    items = [x for x in (cfg.get("custom_loras") or [])
-             if not (isinstance(x, dict) and str(x.get("id") or "") == target)]
-    cfg["custom_loras"] = items
-    save_config(cfg)
-    return {"ok": True, "items": _custom_lora_entries(cfg)}
 
 
-@app.post("/api/model-dirs/primary")
-def api_model_dirs_primary(req: dict[str, Any]) -> dict[str, Any]:
-    key = str(_normalize_model_dir(str(req.get("path") or "")))
-    cfg = load_config()
-    dirs = [str(p) for p in (cfg.get("model_dirs") or [])]
-    if key not in dirs:
-        raise HTTPException(status_code=400, detail="该目录不在模型目录列表中")
-    cfg["models_dir"] = key
-    cfg["onboarding_done"] = True
-    set_persistent_env_models(key)
-    save_config(cfg)
-    return api_model_dirs_list()
 
 
-@app.get("/api/model-dirs/scan")
-def api_model_dirs_scan() -> dict[str, Any]:
-    cfg = load_config()
-    dirs = [str(p) for p in (cfg.get("model_dirs") or [cfg.get("models_dir", "")])]
-    doc = run_tela_doctor(str(cfg.get("models_dir", "")))
-    return _merge_model_scans(dirs, gpu_cc=doc.get("gpu_cc", 0))
 
 
-@app.post("/api/mgr/open-model-dir")
-def api_mgr_open_model_dir(req: dict[str, Any] | None = None) -> dict[str, Any]:
-    """打开主模型目录下的指定分类子目录；分类走白名单，避免任意路径穿越。"""
-    cfg = load_config()
-    root = Path(str(cfg.get("models_dir") or DEFAULT_MODEL_DIR))
-    cat = str((req or {}).get("category") or "")
-    allowed = {"diffusion_models", "text_encoders", "vae", "loras", "model_patches", "plato_keys", "latent_upscale_models"}
-    if cat not in allowed:
-        raise HTTPException(status_code=400, detail="非法模型分类")
-    target = root / cat
-    target.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        try:
-            subprocess.Popen(["explorer", str(target)])
-        except OSError:
-            pass
-    return {"ok": True, "path": str(target)}
 
 
-@app.post("/api/env/apply")
-def api_env_apply(req: ApplyEnvReq) -> dict[str, Any]:
-    """Apply a first-run wizard choice. Config is merged, never replaced."""
-    mode = req.mode.strip().lower()
-    cfg = load_config()
-    result: dict[str, Any] = {"ok": True, "mode": mode}
-
-    if mode == "comfyui":
-        if not req.path.strip():
-            raise HTTPException(status_code=400, detail="请选择 ComfyUI 目录")
-        root = Path(req.path.strip().strip('"'))
-        models = _resolve_comfy_models_dir(str(root))
-        if not models.is_dir():
-            raise HTTPException(status_code=400, detail=f"找不到 ComfyUI 模型目录：{models}")
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-            (models / sub).mkdir(parents=True, exist_ok=True)
-        linked = flatten_subfolders_with_hardlinks(models)
-        set_persistent_env_models(str(models))
-        cfg.update({"onboarding_done": True, "user_mode": "comfyui", "models_dir": str(models), "model_dirs": [str(models)]})
-        result.update({"linked_count": len(linked)})
-        portable_py = root.parent / "python_embeded" / "python.exe"
-        if not portable_py.is_file():
-            portable_py = root / "python_embeded" / "python.exe"
-        if portable_py.is_file():
-            cfg["python_path"] = str(portable_py)
-            result["python"] = str(portable_py)
-
-    elif mode in ("python", "builtin"):
-        models_raw = req.models_dir.strip().strip('"') or str(DEFAULT_MODEL_DIR)
-        models = Path(models_raw)
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-            models.mkdir(parents=True, exist_ok=True)
-            (models / sub).mkdir(parents=True, exist_ok=True)
-        set_persistent_env_models(str(models))
-        if req.path.strip():
-            chosen = Path(req.path.strip().strip('"'))
-            if not chosen.is_file():
-                raise HTTPException(status_code=400, detail=f"Python 可执行文件不存在：{chosen}")
-            cfg["python_path"] = str(chosen)
-            result["python"] = str(chosen)
-        cfg.update({"onboarding_done": True, "user_mode": mode, "models_dir": str(models), "model_dirs": [str(models)]})
-
-    else:
-        raise HTTPException(status_code=400, detail=f"未知环境模式：{mode}")
-
-    save_config(cfg)
-    inject_nvidia_cuda_paths()
-    doc = run_tela_doctor(cfg["models_dir"])
-    models_path = Path(cfg["models_dir"])
-    result.update({
-        "models_dir": cfg["models_dir"],
-        "scan": scan_models_directory(models_path, gpu_cc=doc.get("gpu_cc", 0)),
-        "config": {"onboarding_done": True, "user_mode": cfg["user_mode"]},
-    })
-    return result
 
 
-@app.post("/api/setup-comfyui")
-def api_setup_comfyui(req: ComfySetupReq) -> dict[str, Any]:
-    if not req.path.strip():
-        raise HTTPException(status_code=400, detail="请先选择或输入 ComfyUI 目录路径")
-    models_dir = _resolve_comfy_models_dir(req.path)
-    if not models_dir.is_dir():
-        raise HTTPException(status_code=400, detail=f"找不到目录：{models_dir}")
-
-    for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-        (models_dir / sub).mkdir(parents=True, exist_ok=True)
-
-    linked = flatten_subfolders_with_hardlinks(models_dir)
-    set_persistent_env_models(str(models_dir))
-    cfg = load_config()
-    cfg["onboarding_done"] = True
-    cfg["user_mode"] = "comfyui"
-    cfg["models_dir"] = str(models_dir)
-    save_config(cfg)
-    inject_nvidia_cuda_paths()
-    doc = run_tela_doctor(str(models_dir))
-
-    return {
-        "ok": True,
-        "models_dir": str(models_dir),
-        "linked_count": len(linked),
-        "linked_files": linked[:20],
-        "scan": scan_models_directory(models_dir, gpu_cc=doc.get("gpu_cc", 0)),
-    }
 
 
-@app.post("/api/setup-newbie")
-def api_setup_newbie(req: NewbieSetupReq) -> dict[str, Any]:
-    raw = req.path.strip().strip('"')
-    if not raw:
-        raise HTTPException(status_code=400, detail="请选择模型存放文件夹路径")
-    models_dir = Path(raw)
-    try:
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-            (models_dir / sub).mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise HTTPException(status_code=400, detail=f"无法创建目录 {models_dir}：{exc}") from exc
-
-    set_persistent_env_models(str(models_dir))
-    cfg = load_config()
-    cfg["onboarding_done"] = True
-    cfg["user_mode"] = "newbie"
-    cfg["models_dir"] = str(models_dir)
-    save_config(cfg)
-    doc = run_tela_doctor(str(models_dir))
-    return {
-        "ok": True,
-        "models_dir": str(models_dir),
-        "scan": scan_models_directory(models_dir, gpu_cc=doc.get("gpu_cc", 0)),
-    }
 
 
-@app.post("/api/settings")
-def api_save_settings(req: SettingsReq) -> dict[str, Any]:
-    cfg = load_config()
-    if req.models_dir is not None and req.models_dir.strip():
-        mdir = _resolve_comfy_models_dir(req.models_dir)
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-            (mdir / sub).mkdir(parents=True, exist_ok=True)
-        flatten_subfolders_with_hardlinks(mdir)
-        set_persistent_env_models(str(mdir))
-        cfg["models_dir"] = str(mdir)
-    if req.gpu_device is not None:
-        cfg["gpu_device"] = max(0, int(req.gpu_device))
-        _invalidate_gpu_caches()
-    if req.vram_policy is not None:
-        cfg["vram_policy"] = req.vram_policy
-    if req.vram_budget_mode in ("off", "recommended", "low", "high", "custom"):
-        cfg["vram_budget_mode"] = req.vram_budget_mode
-    if req.vram_budget_custom_gb is not None:
-        cfg["vram_budget_custom_gb"] = max(0.0, round(float(req.vram_budget_custom_gb), 1))
-    if req.ram_budget_mode in ("off", "auto", "custom"):
-        cfg["ram_budget_mode"] = req.ram_budget_mode
-        cfg["ram_budget_auto"] = req.ram_budget_mode == "auto"
-    elif req.ram_budget_auto is not None:
-        # 旧客户端只有布尔开关：false 视为自定义，true 视为自动。
-        cfg["ram_budget_mode"] = "auto" if req.ram_budget_auto else "custom"
-        cfg["ram_budget_auto"] = bool(req.ram_budget_auto)
-    if req.ram_budget_custom_gb is not None:
-        cfg["ram_budget_custom_gb"] = max(0.0, round(float(req.ram_budget_custom_gb), 1))
-    if req.spill_dir is not None:
-        spill_val = str(req.spill_dir).strip()
-        # 允许留空（交给引擎默认）；填了则必须是不含中文/空格/特殊符号的纯英文路径。
-        if not spill_val or not path_has_unsafe_chars(spill_val):
-            cfg["spill_dir"] = spill_val
-    if req.engine_mode in ("render", "serve"):
-        old_mode = str(cfg.get("engine_mode", "render")).lower()
-        cfg["engine_mode"] = req.engine_mode
-        # 从 serve 切回 render：关闭常驻进程，释放显存/内存。
-        if old_mode == "serve" and req.engine_mode == "render":
-            try:
-                mgr = serve_client.get_serve_manager()
-                if mgr:
-                    mgr.stop()
-            except Exception:
-                pass
-    if req.user_ui_mode in ("beginner", "pro"):
-        cfg["user_ui_mode"] = req.user_ui_mode
-    if req.llm_api_base is not None:
-        cfg["llm_api_base"] = req.llm_api_base.strip()
-    if req.clear_llm_key:
-        cfg["llm_api_key"] = ""
-    elif req.llm_api_key is not None and req.llm_api_key.strip():
-        cfg["llm_api_key"] = req.llm_api_key.strip()
-    if req.llm_model is not None:
-        cfg["llm_model"] = req.llm_model.strip()
-    if req.llm_auto_analyze is not None:
-        cfg["llm_auto_analyze"] = bool(req.llm_auto_analyze)
-    if req.llm_provider is not None:
-        cfg["llm_provider"] = req.llm_provider.strip()
-    if req.llm_provider_default is not None:
-        cfg["llm_provider_default"] = req.llm_provider_default.strip()
-    if req.llm_media_mode is not None:
-        cfg["llm_media_mode"] = req.llm_media_mode.strip() if req.llm_media_mode.strip() in ("off", "compress", "full") else "off"
-    if req.llm_system_prompt is not None:
-        cfg["llm_system_prompt"] = req.llm_system_prompt.strip()
-    if req.llm_custom_system_prompt is not None:
-        cfg["llm_custom_system_prompt"] = req.llm_custom_system_prompt
-    if req.llm_max_tokens is not None:
-        cfg["llm_max_tokens"] = max(512, min(32768, int(req.llm_max_tokens)))
-    if req.llm_cached_models is not None:
-        cfg["llm_cached_models"] = [str(m).strip() for m in req.llm_cached_models if str(m).strip()][:300]
-    if req.auto_check_update is not None:
-        cfg["auto_check_update"] = bool(req.auto_check_update)
-    if req.update_mirror is not None:
-        try:
-            cfg["update_mirror"] = normalize_update_mirror(req.update_mirror)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if req.download_prefix is not None:
-        raw_prefix = req.download_prefix.strip()
-        if raw_prefix:
-            try:
-                cfg["download_prefix"] = normalize_update_mirror(raw_prefix)
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-        else:
-            cfg["download_prefix"] = "https://gh-proxy.com/"
-    if req.download_prefix_enabled is not None:
-        cfg["download_prefix_enabled"] = bool(req.download_prefix_enabled)
-    if req.skipped_update_version is not None:
-        cfg["skipped_update_version"] = req.skipped_update_version.strip().lstrip("vV")[:32]
-    save_config(cfg)
-    return {"ok": True, "config": cfg}
 
 
 # ==============================================================================
@@ -10555,36 +9621,8 @@ def _enrich_update_check_response(
     return res
 
 
-@app.get("/api/update/status")
-def api_update_status() -> dict[str, Any]:
-    cfg = load_config()
-    meta = _build_update_local_meta(cfg)
-    cached = load_cached_check(ROOT_DIR, max_age_sec=0)
-    if cached and cached.get("current_version") == APP_VERSION:
-        meta["last_check"] = _enrich_update_check_response(cached, cfg)
-    else:
-        meta["last_check"] = None
-    return meta
 
 
-@app.get("/api/update/check")
-def api_update_check(force: bool = False) -> dict[str, Any]:
-    cfg = load_config()
-    mirror = str(cfg.get("update_mirror") or "")
-    if not force:
-        cached = load_cached_check(ROOT_DIR)
-        if cached and cached.get("ok") and cached.get("current_version") == APP_VERSION:
-            return _enrich_update_check_response(cached, cfg)
-    res = check_remote_release(
-        current_version=APP_VERSION,
-        default_min_tela=RECOMMENDED_TELA_VERSION,
-        default_best_tela=BEST_TELA_VERSION,
-        mirror=mirror,
-        timeout=8.0,
-    )
-    if res.get("ok"):
-        save_cached_check(ROOT_DIR, res)
-    return _enrich_update_check_response(res, cfg)
 
 
 def _worker_prepare_update(mirror_override: str | None) -> dict[str, Any]:
@@ -10690,70 +9728,8 @@ def _worker_prepare_update(mirror_override: str | None) -> dict[str, Any]:
     }
 
 
-@app.post("/api/update/prepare")
-def api_update_prepare(req: UpdatePrepareReq | None = None) -> dict[str, Any]:
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="当前有任务正在运行，请等待完成后再更新。")
-    if is_git_repo(ROOT_DIR):
-        raise HTTPException(
-            status_code=400,
-            detail="检测到当前目录为 Git 仓库，请使用 git pull 更新，避免覆盖本地代码库。",
-        )
-    mirror_override = req.mirror if req is not None else None
-    if mirror_override is not None:
-        try:
-            normalize_update_mirror(mirror_override)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-    TASKS.start_task(
-        "update",
-        "下载并校验 吉客视界 新版本",
-        _worker_prepare_update,
-        mirror_override,
-    )
-    return {"ok": True}
 
 
-@app.post("/api/update/rollback")
-def api_update_rollback(req: UpdateRollbackReq) -> dict[str, Any]:
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="当前有任务正在运行，请等待完成后再回滚。")
-    if is_git_repo(ROOT_DIR):
-        raise HTTPException(
-            status_code=400,
-            detail="检测到当前目录为 Git 仓库，请直接使用 git 命令切换版本。",
-        )
-    raw_name = Path((req.backup_name or "").strip()).name
-    if not raw_name or not BACKUP_NAME_RE.match(raw_name):
-        raise HTTPException(status_code=400, detail="备份文件名无效。")
-    paths = get_update_paths(ROOT_DIR)
-    backup_path = (paths["backups_dir"] / raw_name).resolve()
-    if not backup_path.is_file() or not backup_path.is_relative_to(paths["backups_dir"].resolve()):
-        raise HTTPException(status_code=404, detail="找不到指定的历史版本备份。")
-
-    m = BACKUP_NAME_RE.match(raw_name)
-    target_ver = m.group(1) if m else "0.0.0"
-    try:
-        safety_backup = create_backup(ROOT_DIR, APP_VERSION)
-        pending = stage_archive_for_apply(
-            ROOT_DIR,
-            backup_path,
-            action="rollback",
-            from_version=APP_VERSION,
-            to_version=target_ver,
-            backup_zip=safety_backup,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"准备回滚包失败：{exc}") from exc
-
-    return {
-        "ok": True,
-        "ready_to_restart": True,
-        "from_version": APP_VERSION,
-        "to_version": target_ver,
-        "file_count": pending["file_count"],
-        "supervised": os.environ.get("TELA_SUPERVISED") == "1",
-    }
 
 
 def _schedule_server_exit(exit_code: int, delay_sec: float = 0.35, close_window: bool = False) -> None:
@@ -10783,107 +9759,16 @@ def _schedule_server_exit(exit_code: int, delay_sec: float = 0.35, close_window:
     threading.Thread(target=_trigger, daemon=True).start()
 
 
-@app.post("/api/app/quit")
-def api_app_quit() -> dict[str, Any]:
-    """主窗口"退出程序"：无运行中任务时干净关闭服务。
-
-    退出码 0 不等于 supervisor 的更新重启码 42，因此 run_jeekvision.py 的监管循环
-    不会拉起新 worker，整个程序（含黑色终端）随之结束。有任务在跑时返回 409，
-    避免生成中途被掐断。
-    """
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再退出。")
-    _schedule_server_exit(0, delay_sec=0.3)
-    return {"ok": True, "message": "吉客视界正在退出…"}
 
 
-@app.post("/api/app/close")
-def api_app_close() -> dict[str, Any]:
-    """设置页「关闭程序」：退出码 0（supervisor 不重启，整个 cmd 结束），并精确关闭本程序
-    的 --app 前端窗口。_close_app_window 按专用 --user-data-dir 匹配，只关本程序窗口，
-    不会杀掉用户自己的浏览器。有任务在跑时返回 409，避免生成中途被掐断。
-    """
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再关闭程序。")
-    _schedule_server_exit(0, delay_sec=0.3, close_window=True)
-    return {"ok": True, "message": "吉客视界正在关闭…"}
 
 
-@app.post("/api/app/restart")
-def api_app_restart() -> dict[str, Any]:
-    """设置页「重启程序」：以纯重启退出码 43 结束 worker，supervisor 不应用任何更新、
-    直接重新拉起 worker；新 worker 会重新打开前端 --app 窗口并加载页面，等效于
-    "重新运行 cmd + 刷新页面"。非监管模式（直接 python -m jeekvision.app）下 supervisor
-    不在，无法自动拉起，返回 supervised=False 让前端提示手动重启。
-    """
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再重启程序。")
-    supervised = os.environ.get("TELA_SUPERVISED") == "1"
-    if not supervised:
-        return {
-            "ok": True,
-            "restarting": False,
-            "supervised": False,
-            "message": "当前为非监管启动模式，无法自动重启，请手动重新启动 吉客视界。",
-        }
-    _schedule_server_exit(PLAIN_RESTART_EXIT_CODE, delay_sec=0.35, close_window=True)
-    return {
-        "ok": True,
-        "restarting": True,
-        "supervised": True,
-        "close_window": True,
-        "message": "正在重启程序，稍后会自动打开新窗口…",
-    }
 
 
-@app.post("/api/update/restart")
-def api_update_restart() -> dict[str, Any]:
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="当前有任务正在运行，请等待完成后再重启应用更新。")
-    paths = get_update_paths(ROOT_DIR)
-    if not paths["pending_file"].is_file():
-        raise HTTPException(status_code=400, detail="没有已校验就绪的待应用更新。")
-
-    supervised = os.environ.get("TELA_SUPERVISED") == "1"
-    if supervised:
-        # 先关掉本程序的前端 --app 窗口，再由 supervisor 应用更新并重启 worker；
-        # 新 worker 启动后会重新打开前端窗口，加载新版本页面。
-        _schedule_server_exit(UPDATE_RESTART_EXIT_CODE, delay_sec=0.35, close_window=True)
-        return {
-            "ok": True,
-            "restarting": True,
-            "supervised": True,
-            "close_window": True,
-            "message": "正在关闭窗口并应用更新，重启后会自动打开新窗口...",
-        }
-
-    # Unsupervised launch (e.g. `python -m jeekvision.app` directly): apply files safely right now, then stop.
-    res = apply_pending_update(ROOT_DIR, skip_pip=False)
-    if not res.get("ok"):
-        raise HTTPException(status_code=500, detail=res.get("error") or "应用更新失败。")
-    _schedule_server_exit(0, delay_sec=0.45)
-    return {
-        "ok": True,
-        "restarting": False,
-        "supervised": False,
-        "applied": True,
-        "to_version": res.get("to_version") or "",
-        "message": "更新已安装完成，请重新启动 吉客视界 后刷新页面。",
-    }
 
 
-@app.post("/api/update/skip")
-def api_update_skip(req: UpdateSkipReq) -> dict[str, Any]:
-    cfg = load_config()
-    cfg["skipped_update_version"] = (req.version or "").strip().lstrip("vV")[:32]
-    save_config(cfg)
-    return {"ok": True, "skipped_update_version": cfg["skipped_update_version"]}
 
 
-@app.post("/api/update/ack-result")
-def api_update_ack_result() -> dict[str, Any]:
-    mark_last_result_seen(ROOT_DIR)
-    return {"ok": True}
 
 
 # ==============================================================================
@@ -10959,10 +9844,6 @@ def _worker_fix_cublas() -> dict[str, Any]:
     return {"ok": True, "packages": pkgs, "paths": [str(p) for p in injected]}
 
 
-@app.post("/api/fix-cublas")
-def api_fix_cublas() -> dict[str, Any]:
-    TASKS.start_task("env_fix", "自动补齐 CUDA 运行库", _worker_fix_cublas)
-    return {"ok": True}
 
 
 # ffmpeg 必须用带 libx264 的构建：tela 封装视频时固定调用 libx264，
@@ -11198,10 +10079,6 @@ def _worker_fix_ffmpeg() -> dict[str, Any]:
     return {"ok": True}
 
 
-@app.post("/api/fix-ffmpeg")
-def api_fix_ffmpeg() -> dict[str, Any]:
-    TASKS.start_task("env_fix", "自动配置免安装 FFmpeg", _worker_fix_ffmpeg)
-    return {"ok": True}
 
 
 def _worker_fix_all_env() -> dict[str, Any]:
@@ -11210,10 +10087,6 @@ def _worker_fix_all_env() -> dict[str, Any]:
     return {"ok": True}
 
 
-@app.post("/api/fix-all-env")
-def api_fix_all_env() -> dict[str, Any]:
-    TASKS.start_task("env_fix", "一键自动补齐 CUDA 运行库与 FFmpeg", _worker_fix_all_env)
-    return {"ok": True}
 
 
 # ==============================================================================
@@ -11358,76 +10231,18 @@ def _worker_download_models(model_ids: list[str], models_dir: Path, gpu_cc: int 
     return {"ok": True, "completed": completed}
 
 
-@app.post("/api/download-models")
-def api_download_models(req: DownloadReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先完成模型存放目录设置")
-    mdir = _normalize_model_dir(req.target_dir) if req.target_dir.strip() else Path(cfg["models_dir"])
-    for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-        (mdir / sub).mkdir(parents=True, exist_ok=True)
-    doc = run_tela_doctor(str(mdir))
-    TASKS.start_task(
-        "download",
-        f"环境自检 + 智能双源下载 ({len(req.model_ids)} 项模型)",
-        _worker_download_models,
-        req.model_ids,
-        mdir,
-        doc.get("gpu_cc", 0),
-    )
-    return {"ok": True, "target_dir": str(mdir)}
 
 
 
 
-@app.post("/api/mgr/download/start")
-def api_mgr_download_start(req: MgrDownloadReq) -> dict[str, Any]:
-    """模型管理弹窗专用下载：8 线程直链，日志留在弹窗内。"""
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先完成模型存放目录设置")
-    mdir = _normalize_model_dir(req.target_dir.strip() or str(cfg["models_dir"]))
-    for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-        (mdir / sub).mkdir(parents=True, exist_ok=True)
-    doc = get_cached_doctor(str(cfg.get("models_dir", "")), max_age=8.0)
-    started = model_downloader.start(
-        catalog=_effective_catalog(),
-        model_ids=req.model_ids,
-        target_dir=mdir,
-        gpu_cc=int(doc.get("gpu_cc", 0) or 0),
-        mirror=bool(req.mirror),
-        verify=_is_valid_downloaded_model,
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="已有下载任务在进行中")
-    return {"ok": True, "target_dir": str(mdir), "count": len(req.model_ids)}
 
 
-@app.get("/api/mgr/download/status")
-def api_mgr_download_status(since: int = 0) -> dict[str, Any]:
-    return model_downloader.snapshot(since=since)
 
 
-@app.post("/api/mgr/download/stop")
-def api_mgr_download_stop() -> dict[str, Any]:
-    model_downloader.stop()
-    return {"ok": True}
 
 
-@app.post("/api/mgr/download/pause")
-def api_mgr_download_pause() -> dict[str, Any]:
-    """暂停下载，保留已缓存的分段。"""
-    ok = model_downloader.pause()
-    return {"ok": ok}
 
 
-@app.post("/api/mgr/download/resume")
-def api_mgr_download_resume() -> dict[str, Any]:
-    """从已缓存分段断点续传上次下载任务。"""
-    ok = model_downloader.resume()
-    if not ok:
-        raise HTTPException(status_code=409, detail="没有可恢复的下载任务")
-    return {"ok": True}
 
 
 
@@ -11436,62 +10251,6 @@ def _partial_cache_dirs(cfg: dict[str, Any]) -> list[str]:
     return [str(p) for p in (cfg.get("model_dirs") or [cfg.get("models_dir", "")]) if str(p).strip()]
 
 
-@app.get("/api/mgr/cache/scan")
-def api_mgr_cache_scan() -> dict[str, Any]:
-    """扫描模型目录下的中断下载分段缓存，标注哪些可按 catalog 续传。"""
-    cfg = load_config()
-    items = model_downloader.scan_partial_caches(_partial_cache_dirs(cfg), _effective_catalog())
-    total = sum(int(x.get("bytes") or 0) for x in items)
-    resumable = sum(1 for x in items if x.get("resumable"))
-    return {"ok": True, "items": items, "groups": len(items),
-            "resumable": resumable, "total_bytes": total}
-
-
-@app.post("/api/mgr/cache/clean")
-def api_mgr_cache_clean(req: CacheCleanReq) -> dict[str, Any]:
-    """按扫描返回的 key 清理缓存分段。"""
-    cfg = load_config()
-    result = model_downloader.clean_partial_caches(_partial_cache_dirs(cfg), req.keys)
-    return {"ok": True, **result}
-
-
-@app.post("/api/mgr/cache/resume-download")
-def api_mgr_cache_resume_download(req: CacheCleanReq) -> dict[str, Any]:
-    """从扫描到的可续传缓存直接发起下载：按 model_id 复用已落盘分段。"""
-    cfg = load_config()
-    items = model_downloader.scan_partial_caches(_partial_cache_dirs(cfg), _effective_catalog())
-    wanted = set(req.keys or [])
-    ids: list[str] = []
-    target = ""
-    for it in items:
-        if it.get("key") in wanted and it.get("resumable") and it.get("model_id"):
-            ids.append(str(it["model_id"]))
-            if not target:
-                target = str(it.get("dir") or "")
-    if not ids:
-        raise HTTPException(status_code=409, detail="所选缓存没有可续传的下载任务")
-    if not target:
-        target = str(cfg.get("models_dir", ""))
-    mdir = _normalize_model_dir(target)
-    doc = get_cached_doctor(str(cfg.get("models_dir", "")), max_age=8.0)
-    started = model_downloader.start(
-        catalog=_effective_catalog(), model_ids=ids, target_dir=mdir,
-        gpu_cc=int(doc.get("gpu_cc", 0) or 0), mirror=True,
-        verify=_is_valid_downloaded_model,
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="已有下载任务在进行中")
-    return {"ok": True, "target_dir": str(mdir), "count": len(ids)}
-
-
-# ==============================================================================
-# RefMod: bake reference images into a reusable character-modulation file
-# ==============================================================================
-@app.get("/api/refmods")
-def api_refmods_list() -> dict[str, Any]:
-    cfg = load_config()
-    items = refmod_tool.list_refmods(str(cfg.get("models_dir", "")))
-    return {"ok": True, "items": items}
 
 
 
@@ -11500,149 +10259,26 @@ def api_refmods_list() -> dict[str, Any]:
 
 
 
-@app.post("/api/refmods/build")
-def api_refmods_build(req: RefModBuildReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先配置模型目录")
-    refs = [str(p).strip().strip('"') for p in req.refs if str(p).strip()]
-    if not refs:
-        raise HTTPException(status_code=400, detail="请至少上传一张参考图")
-    for p in refs:
-        if not Path(p).is_file():
-            raise HTTPException(status_code=400, detail=f"参考图不存在：{p}")
-    good, err = refmod_tool.valid_name(req.name)
-    if not good:
-        raise HTTPException(status_code=400, detail=err)
-    final_name = refmod_tool.unique_name(req.name.strip(), str(cfg["models_dir"]))
-    if req.dtype not in ("f16", "bf16", "f32"):
-        raise HTTPException(status_code=400, detail="精度只能是 f16 / bf16 / f32")
-    if req.mask.strip() and not Path(req.mask.strip()).is_file():
-        raise HTTPException(status_code=400, detail=f"蒙版图不存在：{req.mask}")
-    # 低显存机器：按当前可用显存算保守预算，绕过引擎 preflight 的 OOM 退出（制作失败的真实原因）。
-    doc = get_cached_doctor(str(cfg.get("models_dir", "")), max_age=20.0)
-    vram_budget = refmod_tool.pick_vram_budget(
-        float(doc.get("vram_total_gb") or 0), float(doc.get("vram_free_gb") or 0)
-    )
-    started = refmod_tool.start(
-        tela_exe=str(TELA_EXE),
-        models_dir=str(cfg["models_dir"]),
-        refs=refs,
-        name=final_name,
-        dtype=req.dtype,
-        concept=req.concept,
-        description=req.description,
-        retention=req.retention,
-        mask=req.mask,
-        device=int(cfg.get("gpu_device") or 0),
-        frames=req.frames,
-        size=req.size,
-        max_seconds=req.max_seconds,
-        ref_sizes=req.ref_sizes,
-        vram_budget=vram_budget,
-    )
-    if not started:
-        raise HTTPException(status_code=409, detail="已有 RefMod 制作任务在进行中")
-    return {"ok": True, "name": final_name}
 
 
-@app.post("/api/refmods/open-folder")
-def api_refmods_open_folder() -> dict[str, Any]:
-    """打开 RefMod 存放目录，方便本地管理文件。"""
-    cfg = load_config()
-    folder = Path(str(cfg.get("models_dir", "")).strip().strip('"')) / "refmods"
-    if not folder.is_dir():
-        folder.mkdir(parents=True, exist_ok=True)
-    try:
-        if os.name == "nt":
-            subprocess.Popen(["explorer", str(folder)])
-        return {"ok": True, "path": str(folder)}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"打开目录失败：{exc}")
 
 
-@app.get("/api/refmods/thumb")
-def api_refmods_thumb(name: str) -> FileResponse:
-    """返回 RefMod 的缩略图（缩略图是 ffmpeg 生成的本地 jpg，不暴露绝对路径给前端）。"""
-    cfg = load_config()
-    safe = Path(name).name
-    thumb = Path(str(cfg.get("models_dir", "")).strip().strip('"')) / "refmods" / "thumbs" / f"{safe}.jpg"
-    if not thumb.is_file():
-        raise HTTPException(status_code=404, detail="缩略图不存在")
-    return FileResponse(str(thumb), media_type="image/jpeg")
 
 
-@app.post("/api/refmods/rename")
-def api_refmods_rename(req: RenameRefModReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先配置模型目录")
-    ok, new, err = refmod_tool.rename_refmod(str(cfg["models_dir"]), req.old_name, req.new_name)
-    if not ok:
-        raise HTTPException(status_code=400, detail=err)
-    return {"ok": True, "name": new}
 
 
-@app.post("/api/refmods/delete")
-def api_refmods_delete(req: DeleteRefModReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先配置模型目录")
-    ok, err = refmod_tool.delete_refmod(str(cfg["models_dir"]), req.name)
-    if not ok:
-        raise HTTPException(status_code=400, detail=err)
-    return {"ok": True}
 
 
-@app.get("/api/refmods/status")
-def api_refmods_status(since: int = 0) -> dict[str, Any]:
-    return refmod_tool.snapshot(since=since)
 
 
-@app.post("/api/refmods/stop")
-def api_refmods_stop() -> dict[str, Any]:
-    refmod_tool.stop()
-    return {"ok": True}
 
 
-@app.post("/api/download-bundle")
-def api_download_bundle(req: DownloadBundleReq) -> dict[str, Any]:
-    cfg = load_config()
-    raw = req.path.strip().strip('"') or cfg.get("models_dir", "")
-    if not raw:
-        raise HTTPException(status_code=400, detail="请先选择模型存放目录")
-    models_dir = Path(raw)
-    try:
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "model_patches"):
-            (models_dir / sub).mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        raise HTTPException(status_code=400, detail=f"无法创建目录 {models_dir}：{exc}") from exc
 
-    set_persistent_env_models(str(models_dir))
-    cfg["onboarding_done"] = True
-    cfg["models_dir"] = str(models_dir)
-    save_config(cfg)
 
-    doc = run_tela_doctor(str(models_dir))
-    gpu_cc = doc.get("gpu_cc", 0)
-    prec = req.precision
-    if prec == "auto":
-        prec = doc.get("recommended_precision", "int4")
 
-    target_ids = build_bundle_model_ids(prec, req.playstyles, gpu_cc=gpu_cc)
-    scan = scan_models_directory(models_dir, gpu_cc=gpu_cc)
-    installed_map = {c["id"]: c["installed"] for c in scan["catalog"]}
-    missing_ids = [mid for mid in target_ids if not installed_map.get(mid, False)]
 
-    TASKS.start_task(
-        "download",
-        f"一键配齐 ({prec.upper()} · {len(missing_ids)} 项待下载)",
-        _worker_download_models,
-        missing_ids,
-        models_dir,
-        gpu_cc,
-    )
-    return {"ok": True, "models_dir": str(models_dir), "precision": prec, "queued_models": len(missing_ids), "model_ids": missing_ids}
+
+
 
 
 # ==============================================================================
@@ -11684,29 +10320,6 @@ def _worker_quantize(models_dir: Path, src_ckpt: str, fmt: str, dst_name: str, g
     return {"ok": True, "output_model": final_name, "format": qfmt}
 
 
-@app.post("/api/quantize")
-@app.post("/api/quantize-int4")
-def api_quantize(req: QuantizeReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="尚未配置模型目录")
-    qfmt = "nvfp4" if (req.format or "").lower().strip() == "nvfp4" else "int4"
-    doc = run_tela_doctor(cfg["models_dir"])
-    if qfmt == "nvfp4" and doc["gpu_cc"] > 0 and doc["gpu_cc"] < 120:
-        raise HTTPException(status_code=400, detail=f"NVFP4 仅支持 RTX 50 系 (sm_120+)，当前显卡为 sm_{doc['gpu_cc']}，请选择 INT4。")
-    dst_name = req.dst_filename.strip() or _auto_quant_dst_name(req.src_checkpoint, qfmt)
-    TASKS.start_task(
-        "quantize",
-        f"本机压制 {qfmt.upper()} 权重 ({dst_name})",
-        _worker_quantize,
-        Path(cfg["models_dir"]),
-        req.src_checkpoint,
-        qfmt,
-        dst_name,
-        int(doc.get("gpu_device") or 0),
-        int(doc.get("gpu_count") or 1),
-    )
-    return {"ok": True, "dst_filename": dst_name}
 
 
 # ==============================================================================
@@ -11821,68 +10434,6 @@ def _probe_latent_file(path: Path) -> dict[str, Any]:
     return meta
 
 
-@app.post("/api/upload")
-async def api_upload_file(
-    file: UploadFile = File(...),
-    scope: str = Form(""),
-    src: str = Form(""),
-) -> dict[str, Any]:
-    raw_ext = Path(file.filename or "upload.bin").suffix.lower()
-    ext = re.sub(r"[^a-z0-9.]", "", raw_ext)
-    if not ext or not ext.startswith("."):
-        ext = ".bin"
-    if ext == ".aac":
-        raise HTTPException(status_code=400, detail="Tela 暂不支持裸 .aac 音频文件，请转换为 .wav / .mp3 / .m4a / .flac / .ogg 后上传。")
-    content = await file.read()
-    # 参考图缩放缓存走独立目录，不参与媒体库去重与列表扫描。
-    if scope.strip().lower() == "prep":
-        return _save_prep_upload(content, ext, file.filename or "ref", src or "")
-    duplicate = _find_duplicate_upload(content, ext)
-    if duplicate is not None:
-        media_type = _media_type_for_filename(duplicate.name)
-        if not media_type and duplicate.suffix.lower() == ".safetensors":
-            media_type = "latent"
-        meta = (probe_media_file(duplicate) if media_type in ("video", "audio")
-                else (_probe_image_size(duplicate) if media_type == "image"
-                      else (_probe_latent_file(duplicate) if media_type == "latent" else {})))
-        return {
-            "ok": True,
-            "path": str(duplicate),
-            "url": f"/outputs/uploads/{duplicate.name}",
-            "filename": duplicate.name,
-            "orig_name": file.filename or duplicate.name,
-            "media_type": media_type,
-            "meta": meta,
-            "dedup": True,
-        }
-    safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(file.filename or "media").stem).strip("_")[:40] or "media"
-    ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
-    nonce = uuid.uuid4().hex[:6]
-    out_name = f"{ts}_{nonce}_{safe_stem}{ext}"
-    dst = OUTPUT_DIR / "uploads" / out_name
-    dst.write_bytes(content)
-    if ext in MEDIA_VIDEO_EXTS:
-        media_type = "video"
-        meta = probe_media_file(dst)
-    elif ext in MEDIA_AUDIO_EXTS:
-        media_type = "audio"
-        meta = probe_media_file(dst)
-    elif ext == ".safetensors":
-        media_type = "latent"
-        meta = _probe_latent_file(dst)
-    else:
-        media_type = "image"
-        meta = _probe_image_size(dst)
-    return {
-        "ok": True,
-        "path": str(dst),
-        "url": f"/outputs/uploads/{out_name}",
-        "filename": out_name,
-        "orig_name": file.filename or out_name,
-        "media_type": media_type,
-        "meta": meta,
-        "dedup": False,
-    }
 
 
 
@@ -11919,84 +10470,10 @@ def _probe_video_frames(file_path: Path) -> tuple[int, float, float]:
         return (0, 24.0, 0.0)
 
 
-@app.post("/api/swap/align-preview")
-def api_swap_align_preview(req: SwapAlignPreviewReq) -> dict[str, Any]:
-    """裁出与成品同帧数/同时长的原片预览副本，供人物替换页「对齐时长 / 原片时长」切换。"""
-    src = Path(req.guide_video.strip())
-    out = OUTPUT_DIR / "videos" / Path(req.out_name.strip()).name
-    if not src.is_file() or not out.is_file():
-        raise HTTPException(status_code=400, detail="找不到原片或成品视频")
-    out_frames, _, out_dur = _probe_video_frames(out)
-    src_frames, _, src_dur = _probe_video_frames(src)
-    if out_frames <= 0 or src_frames <= 0:
-        raise HTTPException(status_code=400, detail="无法读取视频帧数")
-    info = {
-        "aligned": False, "src_frames": src_frames, "out_frames": out_frames,
-        "src_duration": round(src_dur, 2), "out_duration": round(out_dur, 2),
-    }
-    if out_frames >= src_frames - 1:
-        return info
-    ffmpeg = find_tool("ffmpeg")
-    if not ffmpeg:
-        raise HTTPException(status_code=400, detail="未检测到 FFmpeg")
-    prev_dir = CACHE_DIR / "swap_preview"
-    prev_dir.mkdir(parents=True, exist_ok=True)
-    sig = hashlib.sha256(f"{src}|{out.name}|{out_frames}".encode("utf-8")).hexdigest()[:12]
-    dst = prev_dir / f"align_{sig}.mp4"
-    if not dst.is_file() or dst.stat().st_size < 1024:
-        tmp = dst.with_suffix(".tmp.mp4")
-        proc = subprocess.run(
-            [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
-             "-r", "24", "-frames:v", str(out_frames),
-             "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(tmp)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        if proc.returncode != 0 or not tmp.is_file():
-            raise HTTPException(status_code=500, detail=f"裁切对齐预览失败：{(proc.stderr or '')[-200:]}")
-        os.replace(tmp, dst)
-    info.update({"aligned": True, "url": f"/cache/swap_preview/{dst.name}", "path": str(dst)})
-    return info
 
 
 
 
-@app.post("/api/media/add-from-output")
-def api_media_add_from_output(req: MediaFromOutputReq) -> dict[str, Any]:
-    """把已生成的作品复制进素材库（uploads），供提示词引用与后续生成复用。"""
-    kind = (req.kind or "").strip().lower()
-    name = Path(req.name or "").name
-    # 超分成品存在 upscales/，kind 为 upscale / upscale_batch；不映射会误报「作品信息不完整」。
-    folder = {
-        "image": "images", "video": "videos", "swap": "videos",
-        "upscale": "upscales", "upscale_batch": "upscales",
-    }.get(kind)
-    if not folder or not name:
-        raise HTTPException(status_code=400, detail="作品信息不完整")
-    src = (OUTPUT_DIR / folder / name).resolve()
-    allowed = (OUTPUT_DIR / folder).resolve()
-    if src.parent != allowed or not src.is_file():
-        raise HTTPException(status_code=400, detail="找不到该作品文件")
-    ext = src.suffix.lower()
-    if ext not in (".png", ".jpg", ".webp", ".mp4"):
-        raise HTTPException(status_code=400, detail="不支持的素材类型")
-    media_type = "image" if ext != ".mp4" else "video"
-    try:
-        fp = _media_file_fingerprint(src)
-        for existing in sorted((OUTPUT_DIR / "uploads").glob(f"*{ext}")):
-            if (existing.is_file() and existing.stat().st_size == src.stat().st_size
-                    and _media_file_fingerprint(existing) == fp):
-                return {"ok": True, "path": str(existing), "url": f"/outputs/uploads/{existing.name}",
-                        "name": name, "filename": existing.name, "media_type": media_type, "dedup": True}
-    except OSError:
-        pass
-    ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
-    stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(name).stem).strip("_")[:40] or "media"
-    dst = OUTPUT_DIR / "uploads" / f"{ts}_{uuid.uuid4().hex[:6]}_{stem}{ext}"
-    shutil.copy2(src, dst)
-    return {"ok": True, "path": str(dst), "url": f"/outputs/uploads/{dst.name}",
-            "name": name, "filename": dst.name, "media_type": media_type, "dedup": False}
 
 
 _LEGACY_PREP_NAME = re.compile(
@@ -12039,151 +10516,12 @@ def _save_media_order(names: list[str]) -> None:
     tmp.replace(MEDIA_ORDER_FILE)
 
 
-@app.get("/api/media/library")
-def api_media_library() -> dict[str, Any]:
-    _cleanup_legacy_prep_uploads()
-    root = OUTPUT_DIR / "uploads"
-    items: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for path in sorted(root.iterdir(), key=lambda p: p.stat().st_mtime):
-        if not path.is_file():
-            continue
-        kind = _media_type_for_filename(path.name)
-        if not kind:
-            continue
-        try:
-            fingerprint = _media_file_fingerprint(path)
-        except OSError:
-            continue
-        if fingerprint in seen:
-            continue
-        seen.add(fingerprint)
-        items.append({
-            "path": str(path),
-            "url": f"/outputs/uploads/{path.name}",
-            "filename": path.name,
-            "name": path.name,
-            "media_type": kind,
-            "size": path.stat().st_size,
-        })
-    # 按持久化的文件名顺序重排；顺序文件里没有的（新导入素材）保持 mtime 顺序排末尾。
-    order = _load_media_order()
-    if order:
-        rank = {name: i for i, name in enumerate(order)}
-        big = len(order) + 1
-        items.sort(key=lambda x: rank.get(x["filename"], big))
-    return {"ok": True, "items": items}
 
 
-@app.post("/api/media/library/order")
-def api_media_library_order(req: MediaOrderReq) -> dict[str, Any]:
-    """保存媒体库拖拽顺序。只保留 uploads 目录里真实存在的媒体文件名，避免写入僵尸记录。"""
-    root = OUTPUT_DIR / "uploads"
-    valid = set()
-    if root.is_dir():
-        for path in root.iterdir():
-            if path.is_file() and _media_type_for_filename(path.name):
-                valid.add(path.name)
-    names: list[str] = []
-    seen: set[str] = set()
-    for name in req.names:
-        if name in valid and name not in seen:
-            names.append(name)
-            seen.add(name)
-    _save_media_order(names)
-    return {"ok": True, "names": names}
 
 
-@app.post("/api/media/remove")
-def api_media_remove(req: MediaRemoveReq) -> dict[str, Any]:
-    raw = (req.path or "").strip()
-    if not raw:
-        raise HTTPException(status_code=400, detail="缺少媒体路径")
-    root = (OUTPUT_DIR / "uploads").resolve()
-    target = Path(raw).expanduser().resolve()
-    if target.parent != root or not target.is_file():
-        raise HTTPException(status_code=400, detail="只能移除媒体库内的素材")
-    fingerprint = _media_file_fingerprint(target)
-    deleted: list[str] = []
-    for path in list(root.iterdir()):
-        if not path.is_file() or path.suffix.lower() != target.suffix.lower():
-            continue
-        try:
-            if _media_file_fingerprint(path) != fingerprint:
-                continue
-        except OSError:
-            continue
-        path.unlink(missing_ok=True)
-        deleted.append(str(path))
-        for sidecar in (root / f"{path.name}.meta.json", path.with_suffix(".meta.json")):
-            if sidecar.is_file() and sidecar.parent == root:
-                sidecar.unlink(missing_ok=True)
-    # 原素材移除时，连带清掉它所有参考图缩放缓存（存在独立 prepared 目录）。
-    prep_dir = CACHE_DIR / "prepared"
-    if prep_dir.is_dir():
-        src_set = set(deleted) | {str(target)}
-        for sidecar in prep_dir.glob("*.prep.json"):
-            try:
-                meta = json.loads(sidecar.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if str(meta.get("src") or "") not in src_set:
-                continue
-            prep = prep_dir / sidecar.name[:-len(".prep.json")]
-            prep.unlink(missing_ok=True)
-            sidecar.unlink(missing_ok=True)
-            deleted.append(str(prep))
-    return {"ok": True, "filename": target.name, "deleted": deleted}
 
 
-@app.post("/api/media/clear")
-def api_media_clear(req: MediaClearReq) -> dict[str, Any]:
-    """清空媒体库素材及其参考图缩放缓存。media_type='image' 仅清图片，空则清全部媒体。"""
-    root = (OUTPUT_DIR / "uploads").resolve()
-    only = (req.media_type or "").strip().lower()
-    if only and only not in ("image", "video", "audio"):
-        raise HTTPException(status_code=400, detail="无效的媒体类型")
-    deleted: list[str] = []
-    removed_names: set[str] = set()
-    if root.is_dir():
-        for path in list(root.iterdir()):
-            if not path.is_file():
-                continue
-            kind = _media_type_for_filename(path.name)
-            if not kind or (only and kind != only):
-                continue
-            removed_names.add(path.name)
-            path.unlink(missing_ok=True)
-            deleted.append(str(path))
-            for sidecar in (root / f"{path.name}.meta.json", path.with_suffix(".meta.json")):
-                if sidecar.is_file() and sidecar.parent == root:
-                    sidecar.unlink(missing_ok=True)
-                    deleted.append(str(sidecar))
-        order = [n for n in _load_media_order() if n not in removed_names]
-        if order:
-            _save_media_order(order)
-        elif MEDIA_ORDER_FILE.is_file():
-            MEDIA_ORDER_FILE.unlink(missing_ok=True)
-    # 参考图缩放缓存（cache/prepared）随原素材一并清理；清全部时整目录清空。
-    prep_dir = CACHE_DIR / "prepared"
-    if prep_dir.is_dir():
-        for sidecar in list(prep_dir.glob("*.prep.json")):
-            try:
-                meta = json.loads(sidecar.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if only:
-                src = str(meta.get("src") or "")
-                src_kind = _media_type_for_filename(Path(src).name) if src else ""
-                if not src_kind:
-                    src_kind = _media_type_for_filename(str(meta.get("name") or ""))
-                if src_kind != only:
-                    continue
-            prep = prep_dir / sidecar.name[:-len(".prep.json")]
-            prep.unlink(missing_ok=True)
-            sidecar.unlink(missing_ok=True)
-            deleted.append(str(prep))
-    return {"ok": True, "media_type": only or "all", "deleted": deleted, "count": len(deleted)}
 
 
 def _write_output_meta(out_path: Path, payload: dict[str, Any]) -> None:
@@ -12252,157 +10590,14 @@ def _resolve_generation_seed(req: Any) -> int:
     return s
 
 
-@app.get("/api/gallery")
-def api_gallery(kind: str = "") -> dict[str, Any]:
-    want = (kind or "").strip().lower()
-    if want == "swap":
-        want = "video"
-    per_kind_limit = 40 if want in ("video", "image", "upscale") else 24
-    items: list[dict[str, Any]] = []
-    for folder, item_kind in (("upscales", "upscale"), ("videos", "video"), ("images", "image")):
-        if want in ("video", "image", "upscale") and item_kind != want:
-            continue
-        d = OUTPUT_DIR / folder
-        if not d.is_dir():
-            continue
-        folder_items: list[dict[str, Any]] = []
-        for p in d.iterdir():
-            if p.suffix.lower() not in (".png", ".jpg", ".webp", ".mp4"):
-                continue
-            if p.name.endswith("_orig_ref.mp4") or _SEG_TMP_RE.search(p.name):
-                continue
-            orig_pair = d / f"{p.stem}_orig_ref.mp4"
-            meta_file = p.with_suffix(".meta.json")
-            meta_obj: dict[str, Any] = {}
-            if meta_file.is_file():
-                try:
-                    meta_obj = json.loads(meta_file.read_text(encoding="utf-8"))
-                except Exception:
-                    meta_obj = {}
-            folder_items.append({
-                "kind": item_kind,
-                "name": p.name,
-                "path": str(p),
-                "url": f"/outputs/{folder}/{p.name}",
-                "orig_url": f"/outputs/{folder}/{orig_pair.name}" if orig_pair.is_file() else "",
-                "mtime": p.stat().st_mtime,
-                "time_str": datetime.datetime.fromtimestamp(p.stat().st_mtime).strftime("%m-%d %H:%M"),
-                "size_mb": round(p.stat().st_size / (1024**2), 2),
-                "thumb": (f"/api/gallery/thumb?name={quote(p.name, safe='')}&kind={item_kind}"
-                          if p.suffix.lower() == ".mp4" else f"/outputs/{folder}/{p.name}"),
-                "elapsed_sec": meta_obj.get("elapsed_sec"),
-                "created_at": meta_obj.get("created_at", ""),
-                "meta": meta_obj,
-            })
-        folder_items.sort(key=lambda x: x["mtime"], reverse=True)
-        items.extend(folder_items[:per_kind_limit])
-    items.sort(key=lambda x: x["mtime"], reverse=True)
-    return {"items": items}
 
 
-@app.get("/api/gallery/thumb")
-def api_gallery_thumb(name: str, kind: str = "") -> FileResponse:
-    """视频作品的首帧静态图，抽一次后缓存；图片作品直接返回原图。"""
-    safe = Path(name).name
-    folder = ""
-    src: Path | None = None
-    # uploads holds media-library items; the other folders hold generated works.
-    for d, k in (("uploads", "upload"), ("upscales", "upscale"), ("videos", "video"), ("images", "image")):
-        if kind and kind != k:
-            continue
-        cand = OUTPUT_DIR / d / safe
-        if cand.is_file():
-            src, folder = cand, d
-            break
-    if src is None:
-        raise HTTPException(status_code=404, detail="作品不存在")
-    if src.suffix.lower() not in MEDIA_VIDEO_EXTS:
-        return FileResponse(str(src))
-    cache_dir = CACHE_DIR / "thumbs"
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    thumb = cache_dir / f"{folder}_{Path(safe).stem}.jpg"
-    if not thumb.is_file() or thumb.stat().st_mtime < src.stat().st_mtime:
-        ffmpeg = find_tool("ffmpeg")
-        if not ffmpeg:
-            raise HTTPException(status_code=400, detail="抽取首帧需要 FFmpeg，请先配置运行环境")
-        try:
-            proc = subprocess.run(
-                [ffmpeg, "-y", "-v", "error", "-ss", "0.1", "-i", str(src),
-                 "-frames:v", "1", "-q:v", "4", str(thumb)],
-                capture_output=True, timeout=30,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
-            if proc.returncode != 0 or not thumb.is_file() or thumb.stat().st_size == 0:
-                thumb.unlink(missing_ok=True)
-                raise HTTPException(status_code=400, detail="无法抽取视频首帧")
-        except subprocess.TimeoutExpired:
-            thumb.unlink(missing_ok=True)
-            raise HTTPException(status_code=400, detail="抽取视频首帧超时")
-    return FileResponse(str(thumb), media_type="image/jpeg")
 
 
-@app.post("/api/gallery/delete")
-def api_gallery_delete(req: DeleteGalleryReq) -> dict[str, Any]:
-    folder_map = {"swap": "videos", "video": "videos", "image": "images", "upscale": "upscales"}
-    folder = folder_map.get(req.kind)
-    if not folder:
-        raise HTTPException(status_code=400, detail="无效的作品类型")
-    name = req.name.strip()
-    if not name or "/" in name or "\\" in name or ".." in name or Path(name).name != name:
-        raise HTTPException(status_code=400, detail="无效的文件名")
-    base_dir = (OUTPUT_DIR / folder).resolve()
-    target = (base_dir / name).resolve()
-    if target.parent != base_dir or not target.is_file():
-        raise HTTPException(status_code=404, detail="找不到指定作品文件")
-    deleted: list[str] = []
-    try:
-        target.unlink()
-        deleted.append(target.name)
-    except OSError as exc:
-        raise HTTPException(status_code=500, detail=f"删除文件失败：{exc}") from exc
-    meta_sidecar = target.with_suffix(".meta.json")
-    if meta_sidecar.is_file():
-        meta_sidecar.unlink(missing_ok=True)
-    return {"ok": True, "deleted": deleted}
 
 
-@app.post("/api/open-folder")
-def api_open_folder(req: OpenFolderReq | None = None) -> dict[str, Any]:
-    target = OUTPUT_DIR
-    select_file = False
-    if req and req.path.strip():
-        candidate = Path(req.path.strip()).expanduser().resolve()
-        in_outputs = False
-        try:
-            candidate.relative_to(OUTPUT_DIR.resolve())
-            in_outputs = True
-        except ValueError:
-            pass
-        if req.select and candidate.is_file() and in_outputs:
-            target, select_file = candidate, True
-        elif candidate.is_dir():
-            target = candidate
-    if os.name == "nt":
-        subprocess.Popen(["explorer", f"/select,{target}"] if select_file else ["explorer", str(target)])
-    return {"ok": True, "path": str(target), "selected": select_file}
 
 
-@app.post("/api/open-image")
-def api_open_image(req: OpenImageReq) -> dict[str, Any]:
-    """用系统默认看图程序打开一张成品图片（仅允许输出目录内的图片文件）。"""
-    raw = (req.path or "").strip()
-    if not raw:
-        raise HTTPException(status_code=400, detail="缺少图片路径")
-    candidate = Path(raw).expanduser().resolve()
-    try:
-        candidate.relative_to(OUTPUT_DIR.resolve())
-    except ValueError:
-        raise HTTPException(status_code=400, detail="只允许打开输出目录内的图片")
-    if not candidate.is_file():
-        raise HTTPException(status_code=404, detail="图片不存在")
-    if os.name == "nt":
-        os.startfile(str(candidate))
-    return {"ok": True, "path": str(candidate)}
 
 
 def _llm_is_local(base_url: str) -> bool:
@@ -12741,283 +10936,18 @@ def _vision_error(resp: requests.Response, model_name: str, provider: str = "") 
     return HTTPException(status_code=502, detail=f"视觉模型返回错误 ({resp.status_code})：{snippet}")
 
 
-@app.get("/api/llm/providers")
-def api_llm_providers() -> dict[str, Any]:
-    """AI 强化窗口的提供商预设：base URL / 默认模型 / 申请网址。"""
-    path = ROOT_DIR / "llm-providers.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        providers = data.get("providers", [])
-    except Exception:
-        providers = []
-    return {"ok": True, "providers": providers}
 
 
-@app.get("/api/system-prompts")
-def api_system_prompts() -> dict[str, Any]:
-    """列出系统提示词文件（内置官方 guide + 用户放进目录的文件）。"""
-    try:
-        items = prompt_system.list_prompts()
-        return {"ok": True, "dir": str(prompt_system.PROMPT_DIR), "auto": prompt_system.AUTO_VALUE,
-                "custom": prompt_system.CUSTOM_VALUE, "items": items}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"读取系统提示词目录失败：{exc}") from exc
 
 
-@app.get("/api/system-prompt/content")
-def api_system_prompt_content(name: str = "") -> dict[str, Any]:
-    try:
-        return {"ok": True, "name": name, "content": prompt_system.read_prompt(name)}
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@app.post("/api/system-prompt/save")
-def api_system_prompt_save(req: SystemPromptSaveReq) -> dict[str, Any]:
-    try:
-        name = prompt_system.save_prompt(req.name, req.content)
-        return {"ok": True, "name": name}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@app.post("/api/llm/test")
-def api_llm_test(req: LlmTestReq) -> dict[str, Any]:
-    cfg = load_config()
-    base = (req.llm_api_base or cfg.get("llm_api_base") or "").strip()
-    key = (req.llm_api_key if req.llm_api_key != "" else (cfg.get("llm_api_key") or "")).strip()
-    model = (req.llm_model or cfg.get("llm_model") or "").strip()
-    if not base:
-        raise HTTPException(status_code=400, detail="请先填写接口地址（Base URL）")
-    if not key and not _llm_is_local(base):
-        raise HTTPException(status_code=400, detail="请填写 API Key（本地 Ollama / LM Studio 可留空）")
-    if not model:
-        raise HTTPException(status_code=400, detail="请先填写模型名称")
-
-    t0 = time.monotonic()
-    try:
-        resp = requests.post(
-            _llm_chat_url(base),
-            headers=_llm_headers(key),
-            json={"model": model, "messages": [{"role": "user", "content": "Reply with OK only."}], "max_tokens": 64, "temperature": 0},
-            timeout=30,
-        )
-    except requests.exceptions.Timeout as exc:
-        raise HTTPException(status_code=504, detail="连接超时（30秒），请检查网络或接口地址。") from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"无法连接到接口：{exc}") from exc
-
-    latency_ms = int((time.monotonic() - t0) * 1000)
-    if resp.status_code == 401:
-        raise HTTPException(status_code=502, detail="鉴权失败 (401)：API Key 无效或已过期。")
-    if resp.status_code == 404:
-        raise HTTPException(status_code=502, detail="路径或模型不存在 (404)：请检查 Base URL 和模型名。")
-    if not resp.ok:
-        raise HTTPException(status_code=502, detail=f"接口返回错误 ({resp.status_code})：{resp.text[:200].strip()}")
-    try:
-        data = resp.json()
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="接口返回的不是有效 JSON。") from exc
-    return {"ok": True, "model": data.get("model") or model, "reply": _extract_llm_content(data)[:60], "latency_ms": latency_ms}
 
 
-@app.post("/api/llm/models")
-def api_llm_models(req: LlmModelsReq) -> dict[str, Any]:
-    cfg = load_config()
-    base = (req.llm_api_base or cfg.get("llm_api_base") or "").strip()
-    key = (req.llm_api_key if req.llm_api_key != "" else (cfg.get("llm_api_key") or "")).strip()
-    if not base:
-        raise HTTPException(status_code=400, detail="请先填写接口地址（Base URL）")
-    if not key and not _llm_is_local(base):
-        raise HTTPException(status_code=400, detail="请先填写 API Key")
-    try:
-        resp = requests.get(_llm_models_url(base), headers=_llm_headers(key), timeout=15)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"拉取模型列表失败：{exc}") from exc
-    if not resp.ok:
-        raise HTTPException(status_code=502, detail=f"该服务商不支持拉取模型列表 ({resp.status_code})，请手动填写模型名称。")
-    try:
-        data = resp.json()
-        raw_items = data.get("data") if isinstance(data, dict) else (data if isinstance(data, list) else [])
-        ids = {str(m.get("id") or m.get("name") or "").strip() for m in raw_items if isinstance(m, dict)}
-        api_models = sorted(i for i in ids if i)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"解析模型列表失败：{exc}") from exc
-    preset = set(_llm_preset_models(base, (req.llm_provider or "").strip()))
-    added = sorted(preset - set(api_models))
-    models = sorted(set(api_models) | preset)
-    return {"ok": True, "models": models[:300], "api_count": len(api_models), "preset_count": len(added), "preset_added": added}
 
 
-@app.post("/api/analyze-media")
-def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not _llm_configured(cfg):
-        raise HTTPException(status_code=400, detail="尚未配置大模型接口，请到右上角『设置』填写支持看图的模型。")
-    model_name = (cfg.get("llm_model") or "").strip()
-    has_role = bool(req.role_image.strip())
-    has_video = bool(req.guide_video.strip())
-    if not model_name:
-        raise HTTPException(status_code=400, detail="请先在『设置』填写模型名称。")
-    if not has_role and not has_video:
-        raise HTTPException(status_code=400, detail="请先上传角色参考图或原动作视频。")
-    candidates = _vision_model_candidates(cfg, model_name)
-    if not candidates:
-        raise HTTPException(
-            status_code=400,
-            detail=f"当前模型「{model_name}」不能看图。{_vision_model_hint(cfg.get('llm_provider'))}。",
-        )
-
-    strict = "Return STRICT JSON only — no markdown fences, no commentary. "
-    if has_role:
-        path = _ensure_upload_path(req.role_image)
-        image_uri = _image_to_data_uri(path)
-        sys_prompt = (
-            "You help fill in a character-swap / motion-transfer form for a video generation model. The image is the appearance "
-            "reference of the character whose identity and appearance will appear in the target video, reproducing the actions of "
-            "a performer in a source video. The character may be a human, a humanoid (alien, cartoon, mascot) or an "
-            "anthropomorphic animal. " + strict +
-            "Keys:\n"
-            '- "role_desc": concise English description (20-40 words) of the visible traits that distinguish this character: '
-            "species or being type, face, hair or fur, colors, every clothing layer or body marking with its color, notable "
-            "accessories, body proportions. "
-            "For cartoons, mascots, anime or animals also give head-to-body proportions and rendering style. "
-            "Only describe what is visible; do not describe the background; do not write tags like <Picture 1>.\n"
-            '- "char_type": "realistic", "cartoon_3d" or "anime".\n'
-            '- "is_turnaround": true only if the image is a multi-view character sheet showing the same character several times.\n'
-            '- "crop_warning": if the image looks like an uncropped phone screenshot, a short Chinese tip; otherwise "".'
-            + (
-                '\n- "bg_desc": concise English noun phrase (8-20 words) describing the visible background, setting, '
-                'backdrop colors and lighting direction of this image, for motion transfer where the background '
-                'of the target video comes from this image; do not mention the character.'
-                if req.include_bg else ""
-            )
-        )
-        user_content: Any = [
-            {"type": "text", "text": "Describe the character in this reference image."},
-            {"type": "image_url", "image_url": {"url": image_uri}},
-        ]
-    else:
-        path = _ensure_upload_path(req.guide_video)
-        image_uri = _video_frames_to_data_uri(path)
-        sys_prompt = (
-            "You help fill in a character-swap / motion-transfer form. The image shows frames from the SOURCE video; identify "
-            "the ONE character whose position, actions, expressions, lip-sync and timing the reference character will inherit. "
-            "The character may be a human, a humanoid (alien, cartoon, mascot) or an anthropomorphic animal. "
-            + strict +
-            "Keys:\n"
-            '- "target_desc": a natural English noun phrase with a leading article (a/an/the) singling out the character whose performance is reproduced in the source video, including their appearance, hair or fur, outfit or markings and colors, e.g. "the character with short dark hair wearing a blue jacket". '
-            'Use neutral words (character, figure, creature) instead of gender or species assumptions; use gender words only when clearly visible. '
-            'If only one character appears, still describe that character.\n'
-            '- "shot_note": one short Chinese sentence (40 chars max) naming who you picked, or "单人镜头，动作对象留空即可".'
-        )
-        user_content = [
-            {"type": "text", "text": "Who in these source-video frames provides the motion and timing to reproduce?"},
-            {"type": "image_url", "image_url": {"url": image_uri}},
-        ]
-
-    resp = None
-    last_err: HTTPException | None = None
-    is_local = _llm_is_local(str(cfg.get("llm_api_base") or ""))
-    timeout_s = 90 if is_local else 60
-    retry_kw = (
-        "1113", "1305", "余额", "资源包", "quota", "model_not_found", "1210", "不支持", "访问量", "稍后再试",
-        "not found", "does not support", "multimodal", "image", "vision", "out of memory", "loading model",
-    )
-    for cand in candidates + (candidates[:1] if is_local else candidates[:3]):
-        try:
-            r = requests.post(
-                _llm_chat_url(cfg["llm_api_base"]),
-                headers=_llm_headers(cfg.get("llm_api_key", "")),
-                json={
-                    "model": cand,
-                    "messages": [
-                        {"role": "system", "content": sys_prompt},
-                        {"role": "user", "content": user_content},
-                    ],
-                    "temperature": 0.2,
-                    "max_tokens": 2048,
-                },
-                timeout=timeout_s,
-            )
-        except requests.exceptions.Timeout as exc:
-            last_err = HTTPException(status_code=504, detail=f"看图识别超时（{timeout_s}秒）：「{cand}」未及时响应，请确认本地模型支持看图且已加载完成。")
-            if is_local:
-                continue
-            raise last_err from exc
-        except Exception as exc:
-            last_err = HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}")
-            if is_local:
-                continue
-            raise last_err from exc
-        if r.ok:
-            resp = r
-            model_name = cand
-            break
-        body_txt = r.text or ""
-        low = body_txt.lower()
-        retryable = r.status_code == 429 or (
-            r.status_code in ((400, 404, 422, 500, 502, 503) if is_local else (400, 402, 403, 404, 429))
-            and (is_local or any(k in low for k in retry_kw))
-        )
-        if retryable:
-            last_err = _vision_error(r, cand, cfg.get("llm_provider") or "")
-            if r.status_code == 429:
-                time.sleep(1.2)
-            continue
-        raise _vision_error(r, cand, cfg.get("llm_provider") or "")
-    if resp is None:
-        raise last_err or HTTPException(status_code=502, detail="看图识别失败：没有可用的视觉模型。")
-
-    raw_text = _extract_llm_content(resp.json())
-    try:
-        parsed = _parse_llm_json(raw_text)
-    except Exception:
-        # 推理模型可能把思考过程写进正文或输出被截断：同一模型严格重试一次再判定失败
-        try:
-            r2 = requests.post(
-                _llm_chat_url(cfg["llm_api_base"]),
-                headers=_llm_headers(cfg.get("llm_api_key", "")),
-                json={
-                    "model": model_name,
-                    "messages": [
-                        {"role": "system", "content": sys_prompt + "\nIMPORTANT: output the JSON object only, nothing else."},
-                        {"role": "user", "content": user_content},
-                    ],
-                    "temperature": 0,
-                    "max_tokens": 2048,
-                },
-                timeout=timeout_s,
-            )
-            if r2.ok:
-                parsed = _parse_llm_json(_extract_llm_content(r2.json()))
-            else:
-                raise ValueError("retry failed")
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail="模型返回内容不是有效 JSON（可能把思考过程写进了正文），请重试或更换视觉模型。") from exc
-
-    if has_role:
-        char_type = str(parsed.get("char_type") or "").strip().lower()
-        return {
-            "ok": True,
-            "model": model_name,
-            "role_desc": str(parsed.get("role_desc") or "").strip(),
-            "char_type": char_type if char_type in ("realistic", "cartoon_3d", "anime") else "realistic",
-            "is_turnaround": str(parsed.get("is_turnaround")).strip().lower() in ("true", "1", "yes"),
-            "crop_warning": str(parsed.get("crop_warning") or "").strip(),
-            "bg_desc": str(parsed.get("bg_desc") or "").strip() if req.include_bg else "",
-        }
-    target_desc = str(parsed.get("target_desc") or "").strip().rstrip(".。")
-    return {
-        "ok": True,
-        "model": model_name,
-        "target_desc": target_desc,
-        "shot_note": str(parsed.get("shot_note") or "").strip(),
-    }
 
 
 _REWRITE_SECTION_HEADERS_RE = re.compile(
@@ -13066,143 +10996,6 @@ def _rewrite_section_valid(text: str) -> bool:
     return True
 
 
-@app.post("/api/rewrite-swap-prompt")
-def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
-    """按用户要求改写六段式提示词里的 detailed_description 段：只输出这一段的画面描述正文。
-    其余五段由前端本地六段式模板固定生成，AI 永不改动整体结构；模型输出须通过格式校验（拒收思考过程/截断）。"""
-    cfg = load_config()
-    if not _llm_configured(cfg):
-        raise HTTPException(status_code=400, detail="尚未配置大模型接口，请到右上角『设置』填写支持看图的模型。")
-    model_name = (cfg.get("llm_model") or "").strip()
-    if not model_name:
-        raise HTTPException(status_code=400, detail="请先在『设置』填写模型名称。")
-    candidates = _vision_model_candidates(cfg, model_name)
-    if not candidates:
-        raise HTTPException(
-            status_code=400,
-            detail=f"当前模型「{model_name}」不能看图。{_vision_model_hint(cfg.get('llm_provider'))}。",
-        )
-    role_paths = [p.strip() for p in (req.role_images or []) if p and p.strip()][:7]
-    if not role_paths:
-        raise HTTPException(status_code=400, detail="请先上传角色参考图。")
-    uris = [_image_to_data_uri(_ensure_upload_path(p)) for p in role_paths]
-    ref_tags = ", ".join(f"<Picture {i}>" for i in range(1, len(role_paths) + 1))
-    user_text = (req.prompt or "").strip()[:1500]
-    engine = (req.swap_engine or "viggle_swap").strip().lower()
-    base_prompt = (req.base_prompt or "").strip()[:6000]
-
-    tail_rule = (
-        "Output format (strict): return ONLY the finished detailed_description body, wrapped exactly between "
-        "<rewrite> and </rewrite>, e.g. <rewrite>[Shot 1] ...</rewrite>. "
-        "Do not write any section header (no subject_definitions:, summary:, retention_analysis:, detailed_description:, "
-        "overall_soundscape:, non_diegetic_music:). Do not show your analysis or reasoning, do not explain, "
-        "do not use markdown fences or JSON. Keep every <Subject N>, <Picture N>, <Video N>, <Audio 1> tag exactly as in the baseline. "
-        "Write in English, plain ASCII punctuation, present tense; describe the target video as it plays, never write edit verbs "
-        "(replace, change, make, turn into)."
-    )
-    base_block = (
-        "\nBaseline six-section prompt (fixed skeleton, already generated by the app; only replace the body of detailed_description):\n"
-        f"\"\"\"\n{base_prompt}\n\"\"\"\n"
-        if base_prompt else ""
-    )
-    if engine == "avatar":
-        rules = (
-            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Ref2VA audio-driven talking-avatar prompt (sfumato-ai/tela). "
-            f"Reference images are numbered in order: {ref_tags}; the audio is <Audio 1>. "
-            "There is NO reference video: never mention <Video 1>, character replacement or motion transfer. "
-            "Content rules: open with '[Shot 1]' (no timestamp); do NOT specify or change shot scale, framing or camera movement; "
-            "describe natural mouth articulation, subtle facial expressions and breathing following the phonemes, cadence and "
-            "dynamic volume of <Audio 1>; keep framing, composition, lighting and environment of <Picture 1> held throughout; "
-            "quote burned-in on-screen text verbatim. 2 to 4 sentences."
-        )
-    elif engine == "motion_transfer":
-        rules = (
-            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Viggle Remake motion-transfer prompt (sfumato-ai/tela, --remake on). "
-            f"Reference images are numbered in order: {ref_tags}. <Picture 1> supplies both the performer's appearance and the background, "
-            "setting and lighting of the target video; <Video 1> supplies the shots, cuts, camera framing and movement and the exact "
-            "motion, expressions, lip-sync and timing of every performance. Characters may be humans, humanoids or anthropomorphic animals; "
-            "use neutral words (character, performer, appearance, face, hair or fur, outfit or markings). "
-            "Content rules: open with one sentence on the visual style, colour and lighting from <Picture 1> and the framing and camera "
-            "movement from <Video 1>; then write '[Shot 1]' with no timestamp (add '[Shot N] At MM:SS.mmm' only for real cuts, strictly "
-            "increasing and within the clip duration), followed by 2-4 present-tense sentences describing <Subject 1> performing every "
-            "movement and expression of the character whose performance is reproduced in <Video 1> inside <Subject 3>, with the exact "
-            "identity and background from <Picture 1>. For talking or singing write '(S1) sings [unclear]' and never guess words; "
-            "quote burned-in on-screen text verbatim; never write 'dim' or 'dimly lit'."
-        )
-    elif engine != "ref2va":
-        rules = (
-            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Viggle Remake character-swap prompt (sfumato-ai/tela, --remake on). "
-            f"Reference images are numbered in order: {ref_tags}. The user's instruction defines WHICH <Picture N> character inherits the "
-            "position, motion, expressions, lip-sync and timing of WHICH character in <Video 1>; obey the mapping in the baseline exactly, "
-            "never swap identities. Characters may be humans, humanoids or anthropomorphic animals; use neutral words "
-            "(character, performer, appearance, face, hair or fur, outfit or markings). "
-            "Content rules: open with one sentence on the visual style, lighting, colour and camera style; then '[Shot 1]' with no timestamp "
-            "(add '[Shot N] At MM:SS.mmm' only for real cuts, strictly increasing and within the clip duration); write 2-4 present-tense "
-            "sentences per shot: framing and camera move, where each <Subject N> stands, what actions and expressions it performs with the "
-            "exact motion and timing of <Video 1>, and which <Picture N> provides its appearance. For talking or singing write "
-            "'(S1) sings [unclear]' and never guess words; quote burned-in on-screen text verbatim; never write 'dim' or 'dimly lit'."
-        )
-    else:
-        rules = (
-            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Ref2VA reference-to-video character-swap prompt (sfumato-ai/tela). "
-            f"Reference images are numbered in order: {ref_tags}. "
-            "Content rules: start with '[Shot 1]' and describe each replaced character by their exact position in <Video 1> "
-            "(left/right/foreground) with the <Picture N> identity, preserving camera, background, lighting, actions and audio. 2-4 sentences."
-        )
-    sys_prompt = rules + "\n" + tail_rule
-    text_prompt = (
-        f"The user's instruction: \"{user_text}\"\n" + base_block
-        + "Write the detailed_description body only, wrapped in <rewrite></rewrite>."
-    )
-    content: list[dict[str, Any]] = [{"type": "text", "text": text_prompt}]
-    for i, uri in enumerate(uris, 1):
-        content.append({"type": "text", "text": f"<Picture {i}>:"})
-        content.append({"type": "image_url", "image_url": {"url": uri}})
-    is_local = _llm_is_local(str(cfg.get("llm_api_base") or ""))
-    timeout_s = 120 if is_local else 90
-    last_err: HTTPException | None = None
-    for cand in candidates + (candidates[:1] if is_local else candidates[:2]):
-        try:
-            r = requests.post(
-                _llm_chat_url(cfg["llm_api_base"]),
-                headers=_llm_headers(cfg.get("llm_api_key", "")),
-                json={
-                    "model": cand,
-                    "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": content}],
-                    "temperature": 0.2,
-                    "max_tokens": 4096,
-                },
-                timeout=timeout_s,
-            )
-        except requests.exceptions.Timeout as exc:
-            last_err = HTTPException(status_code=504, detail=f"AI 改写超时（{timeout_s}秒）：「{cand}」未及时响应。")
-            if is_local:
-                continue
-            raise last_err from exc
-        except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}") from exc
-        if r.ok:
-            data = r.json()
-            choices = data.get("choices") or [{}]
-            finish = str((choices[0] or {}).get("finish_reason") or "")
-            section = _extract_rewrite_section(_extract_llm_content(data))
-            if finish == "length":
-                last_err = HTTPException(
-                    status_code=502,
-                    detail=f"模型输出达到上限被截断（「{cand}」），本次改写结果不完整，已放弃。",
-                )
-                continue
-            if not _rewrite_section_valid(section):
-                last_err = HTTPException(
-                    status_code=502,
-                    detail=f"模型返回的不是合法的 detailed_description 段（「{cand}」输出了思考过程或多余内容），已放弃本次改写。",
-                )
-                continue
-            return {"ok": True, "prompt": section, "section": section, "model": cand}
-        last_err = _vision_error(r, cand, cfg.get("llm_provider") or "")
-        if not is_local and r.status_code not in (400, 402, 403, 404, 429):
-            raise last_err
-    raise last_err or HTTPException(status_code=502, detail="AI 改写失败：没有可用的视觉模型。")
 
 def _clean_model_output(text: str) -> str:
     t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I).strip()
@@ -13716,290 +11509,8 @@ def auto_orchestrate_video_beats(
     return original, 1, ""
 
 
-@app.post("/api/ai-write-prompt")
-def api_ai_write_prompt(req: AiWritePromptReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not _llm_configured(cfg):
-        raise HTTPException(status_code=400, detail="尚未配置大模型接口，请到右上角『设置』填写支持看图的模型。")
-    model_name = (cfg.get("llm_model") or "").strip()
-    if not model_name:
-        raise HTTPException(status_code=400, detail="请先在『设置』填写模型名称。")
-    if req.mode not in ("image", "video_standard", "video_multiref", "video_fl2va"):
-        raise HTTPException(status_code=400, detail=f"无效的写词模式：{req.mode}")
-    image_uris = [_image_to_data_uri(_ensure_upload_path(p)) for p in req.images[:9] if p.strip()]
-    if not image_uris:
-        raise HTTPException(status_code=400, detail="没有参考图时请先写几句草稿，再点「AI 扩写」。")
-    if _looks_text_only_model(model_name):
-        raise HTTPException(
-            status_code=400,
-            detail=f"当前模型「{model_name}」不能看图。{_vision_model_hint(cfg.get('llm_provider'))}。",
-        )
-
-    pics = ", ".join(f"<Picture {i}>" for i in range(1, len(image_uris) + 1))
-    unseen = [t.strip() for t in req.other_refs if re.fullmatch(r"<(?:Video|Audio) \d+>", t.strip())]
-    notes = (req.user_text or "").strip()
-    sec_val = max(1.0, float(req.seconds or 5.0))
-    eff_sec = seconds_to_h3_frames(sec_val) / 24.0
-    req_beats = _detect_requested_window_beats(notes, sec_val, req.window_beats)
-    notes_line = (
-        f" The user's notes: \"{notes[:1200]}\". Use them for scene, action, mood and spoken lines."
-        if notes
-        else " The user wrote no notes: choose a natural scene and action fitting the pictures."
-    )
-    unseen_line = (
-        " Also reference unseen attachments: " + ", ".join(unseen) + "."
-        if unseen
-        else ""
-    )
-    only = " Output ONLY the prompt text: no explanations, no markdown fences."
-    headers_3 = "integrated_multimodal_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-
-    if req.mode == "video_multiref":
-        rules = _build_h3_video_prompt_rules(sec_val, req_beats, is_multiref=True)
-        sys_prompt = (
-            "You write prompts for MiniMax-H3 Ref2VA video generation (sfumato-ai/tela). "
-            f"The attached pictures are {pics}. Write the exact 6-section English H3 format:\n"
-            "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-            f"Keep all <Picture N> tags consistent. {_REF_VISUAL_ANCHOR_RULE}{unseen_line} {rules}{notes_line}{only}"
-        )
-    elif req.mode == "video_fl2va":
-        rules = _build_h3_video_prompt_rules(sec_val, req_beats, is_multiref=False)
-        if len(image_uris) >= 2:
-            align_line = (
-                "Start the output with this exact first line followed by one blank line (replace N with the final shot number):\n"
-                f"How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot N) aligns with the {eff_sec:.2f}-second mark of the target video.\n"
-                "Describe a smooth continuous physical path from Picture 1 to Picture 2. "
-            )
-        elif req.frame_role == "last":
-            align_line = (
-                "Start the output with this exact first line followed by one blank line (replace N with the final shot number):\n"
-                f"How the reference pictures align with the target video — <Picture 1> (from [Shot N]) aligns with the {eff_sec:.2f}-second mark of the target video.\n"
-                "Infer a plausible opening state and converge smoothly onto <Picture 1> at the end. "
-            )
-        else:
-            align_line = (
-                "Start the output with this exact first line followed by one blank line:\n"
-                "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n"
-                "Anchor on <Picture 1> and carry the action forward naturally. "
-            )
-        sys_prompt = (
-            "You write prompts for MiniMax-H3 FL2VA/I2VA/L2VA video generation (sfumato-ai/tela). "
-            + align_line
-            + "Then write the exact 3-section English H3 format:\n" + headers_3
-            + f"{_REF_VISUAL_ANCHOR_CORE} {rules}{notes_line}{only}"
-        )
-    elif req.mode == "video_standard":
-        rules = _build_h3_video_prompt_rules(sec_val, req_beats, is_multiref=False)
-        sys_prompt = (
-            "You write prompts for MiniMax-H3 I2VA image-to-video generation (sfumato-ai/tela). <Picture 1> is the starting frame. "
-            "Start the output with this exact first line followed by one blank line:\n"
-            "For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n"
-            "Then write the exact 3-section English H3 format:\n" + headers_3
-            + f"Anchor [Shot 1] on the subjects, clothing, composition, and scene in <Picture 1> before moving forward. {_REF_VISUAL_ANCHOR_CORE} {rules}{notes_line}{only}"
-        )
-    else:
-        sys_prompt = (
-            "You write prompts for MiniMax-H3-Image photography (sfumato-ai/tela). "
-            f"Attached references: {pics}. Write ONE photographic English prompt (40-100 words) citing <Picture N>, "
-            f"with framing, outfit fabric, lighting, lens and natural texture. No tag spam. "
-            f"{_REF_VISUAL_ANCHOR_CORE}{notes_line}{only}"
-        )
-
-    content: list[dict[str, Any]] = [{"type": "text", "text": (f"Notes: {notes}" if notes else "No notes.") + " Write the prompt."}]
-    for i, uri in enumerate(image_uris, 1):
-        content.append({"type": "text", "text": f"<Picture {i}>:"})
-        content.append({"type": "image_url", "image_url": {"url": uri}})
-
-    try:
-        resp = requests.post(
-            _llm_chat_url(cfg["llm_api_base"]),
-            headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
-                "model": model_name,
-                "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": content}],
-                "temperature": 0.35,
-                "max_tokens": 3000,
-            },
-            timeout=90,
-        )
-    except requests.exceptions.Timeout as exc:
-        raise HTTPException(status_code=504, detail="AI 写词超时（90秒），请重试。") from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}") from exc
-    if not resp.ok:
-        raise _vision_error(resp, model_name, cfg.get("llm_provider") or "")
-
-    out = _clean_model_output(_extract_llm_content(resp.json()))
-    if not out:
-        raise HTTPException(status_code=502, detail="模型返回了空内容，请重试。")
-    return {"ok": True, "prompt": out, "model": model_name, "window_beats": req_beats}
 
 
-@app.post("/api/polish-prompt")
-def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
-    cfg = load_config()
-    text = req.raw_text.strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="请先输入画面或角色要点，再调用 AI 扩写")
-    if not _llm_configured(cfg):
-        raise HTTPException(status_code=400, detail="尚未在『AI 提示词强化』窗口配置大模型接口；无 AI 接口时可直接手写或使用模板。")
-    # 带素材时先拦纯文本模型，避免走到图片处理后才报 1210。
-    if req.llm_media_mode != "off" and (req.images or req.videos) and _looks_text_only_model(cfg.get("llm_model") or ""):
-        count = len([x for x in req.images if x.strip()]) + len([x for x in req.videos if x.strip()])
-        raise HTTPException(
-            status_code=400,
-            detail=f"当前模型「{cfg.get('llm_model')}」是纯文本模型，不能看图（接口会返回 1210），已带上 {count} 个参考素材。{_vision_model_hint(cfg.get('llm_provider'))}；或把窗口里的「素材上传」设为不上传。",
-        )
-
-    base_url = _llm_chat_url(cfg["llm_api_base"])
-    sec_val = max(1.0, float(req.seconds or 5.0))
-    req_beats = _detect_requested_window_beats(text, sec_val, req.window_beats)
-
-    if req.mode == "swap":
-        target_raw = req.target_desc.strip()
-        if target_raw:
-            target_subject = f"the blurred {target_raw}" if req.blur_mode != "none" else f"the {target_raw}"
-        else:
-            target_subject = "the blurred character" if req.blur_mode != "none" else "the main character"
-        turnaround_hint = (
-            "<Picture 1> is a multi-view character sheet of ONE character; render only ONE character. "
-            if req.is_turnaround
-            else ""
-        )
-        extra_hint = (
-            f"Reference additional details from {', '.join(f'<Picture {i}>' for i in range(2, req.extra_ref_count + 2))}. "
-            if req.extra_ref_count > 0
-            else ""
-        )
-        type_hint = {
-            "cartoon_3d": "The character is a 3D cartoon/chibi mascot: preserve original head-to-body ratio and compact cartoon proportions. ",
-            "anime": "The character is a stylized anime character: keep anime facial proportions, hair, outfit and shading. ",
-        }.get(req.char_type, "The character may be a human, humanoid, cartoon or animal: keep concrete facial features, hair or fur, and outfit or marking traits. ")
-        bg_clause = (
-            "Preserve the scene background, camera motion, and lighting from <Video 1>."
-            if req.keep_bg
-            else "Preserve the motion rhythm and camera movement from <Video 1>."
-        )
-        if req.prompt_style == "h3_6section":
-            sys_prompt = (
-                "You are the official MiniMax-H3 Ref2VA character-swap prompt engineer. "
-                "Rewrite into the exact 6-section English H3 Ref2VA format:\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                f"{type_hint}{turnaround_hint}{extra_hint}Replace {target_subject} with <Subject 1> from <Picture 1>. {bg_clause} Output ONLY the prompt."
-            )
-        else:
-            sys_prompt = (
-                "You are the official prompt engineer for sfumato-ai/tela character swap. "
-                f"{type_hint}{turnaround_hint}{extra_hint}"
-                f"Start with 'Replace {target_subject} in <Video 1> with the character from <Picture 1>', repeating the same actions. {bg_clause} Output ONLY the prompt."
-            )
-    elif req.mode == "image":
-        sys_prompt = (
-            "You are the official prompt engineer for sfumato-ai/tela MiniMax-H3-Image photography. "
-            "Rewrite into a concrete, photographic English prompt (framing, fabric textures, lighting, optical lens, natural skin pores). "
-            f"Avoid tag spam like 'masterpiece, 8k'. Keep any <Picture N> tags intact. {_REF_VISUAL_ANCHOR_CORE} Output ONLY the prompt."
-        )
-    elif req.mode == "video_multiref":
-        rules = _build_h3_video_prompt_rules(sec_val, req_beats, is_multiref=True)
-        sys_prompt = (
-            "You are the official MiniMax-H3 Ref2VA prompt writer (sfumato-ai/tela). "
-            "Rewrite into the exact 6-section English H3 Ref2VA format:\n"
-            "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-            f"Keep <Picture N>, <Video N>, <Audio N> tags consistent. {_REF_VISUAL_ANCHOR_RULE} {rules} Output ONLY the prompt text with no markdown fences."
-        )
-    else:
-        rules = _build_h3_video_prompt_rules(sec_val, req_beats, is_multiref=False)
-        sys_prompt = (
-            "You are the official MiniMax-H3 T2VA/I2VA/FL2VA prompt writer (sfumato-ai/tela). "
-            "Rewrite into the exact 3-section English H3 Base format:\n"
-            "integrated_multimodal_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-            f"Describe concrete camera moves and continuous physical actions, preserving any <Picture N> tags verbatim. {_REF_VISUAL_ANCHOR_CORE} {rules} Output ONLY the prompt text with no markdown fences."
-        )
-
-    # 系统提示词：选定的官方 guide / 本地文件作为 system；按模式生成的约束降为 user 侧补充。
-    guide_system = prompt_system.build_system_prompt(
-        req.mode, req.system_prompt, req.custom_system_prompt, has_refs=bool(req.images or req.videos or req.has_ref_image)
-    )
-    mode_hint = ""
-    if guide_system:
-        # 官方 guide 作为 system 时会覆盖上面带台词约束的 rules；把同一套声音纪律补到
-        # user 侧 mode_hint，确保"无台词不出声"在任何 guide 下都真正送进大模型。
-        mode_hint = (
-            f"Task context: target duration {sec_val:g}s; {req_beats} shot window(s). "
-            "Follow the section names, order, and field formats in the system guide exactly. "
-            "Preserve every <Picture N>/<Subject N>/<Video N>/<Audio N> tag from the user's notes. "
-            + (_REF_VISUAL_ANCHOR_RULE if "subject_definitions" in guide_system else _REF_VISUAL_ANCHOR_CORE)
-            + " Sound discipline: write dialogue/voice-over/singing ONLY if the user's notes explicitly provide words or ask for speech. "
-            "Otherwise describe NO speaking, whispering or vocal sound; keep overall_soundscape to ambient/physical foley and set non_diegetic_music: N/A."
-        )
-        sys_prompt = guide_system
-
-    # 参考素材：按 llm_media_mode 决定上传与否、图片是否压缩（视频抽帧不压尺寸）。
-    visuals: list[str] = []
-    if req.llm_media_mode != "off" and (req.images or req.videos):
-        compress = req.llm_media_mode == "compress"
-        for raw in req.images[:6]:
-            if not raw.strip():
-                continue
-            p = _ensure_upload_path(raw)
-            visuals.append(_image_to_data_uri(p, max_side=1024 if compress else 100000))
-        for raw in req.videos[:3]:
-            if not raw.strip():
-                continue
-            visuals.append(_video_frames_to_data_uri(_ensure_upload_path(raw)))
-
-    lead = f"{mode_hint}\n\n" if mode_hint else ""
-    if visuals:
-        parts: list[dict[str, Any]] = [{"type": "text", "text": lead + f"User notes: {text}"}]
-        for i, uri in enumerate(visuals, 1):
-            parts.append({"type": "text", "text": f"Reference visual {i}:"})
-            parts.append({"type": "image_url", "image_url": {"url": uri}})
-        user_content: Any = parts
-    else:
-        user_content = lead + text
-
-    try:
-        max_tokens = max(512, min(32768, int(req.llm_max_tokens or cfg.get("llm_max_tokens") or 8192)))
-    except (TypeError, ValueError):
-        max_tokens = 8192
-    model_name = cfg.get("llm_model") or "deepseek-chat"
-    disable_thinking = (
-        (cfg.get("llm_provider") or "").strip().lower() == "zhipu"
-        and bool(re.match(r"glm-4\.(5|6|7)", model_name.lower()))
-    )
-    try:
-        resp = requests.post(
-            base_url,
-            headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
-                "model": model_name,
-                "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_content}],
-                "temperature": 0.35,
-                "max_tokens": max_tokens,
-                **({"thinking": {"type": "disabled"}} if disable_thinking else {}),
-            },
-            timeout=90,
-        )
-        if not resp.ok:
-            if visuals:
-                raise _vision_error(resp, model_name, cfg.get("llm_provider") or "")
-            raise HTTPException(status_code=502, detail=f"大模型接口返回错误 ({resp.status_code}): {resp.text[:160]}")
-        data = resp.json()
-        choice = (data.get("choices") or [{}])[0]
-        if str(choice.get("finish_reason") or "") == "length":
-            raise HTTPException(status_code=502, detail=f"模型输出达到 {max_tokens} tokens 上限被截断，请在提示词强化窗口调大「输出上限」后重试。")
-        out = _clean_model_output(_extract_llm_content(data))
-        if not out:
-            raise HTTPException(status_code=502, detail="模型返回了空内容，请重试或调大「输出上限」。")
-        return {
-            "prompt": out,
-            "engine": "llm", "window_beats": req_beats,
-            "visuals": len(visuals), "system_prompt": req.system_prompt,
-        }
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"调用大模型 API 失败: {exc}") from exc
 
 
 # ==============================================================================
@@ -15516,86 +13027,16 @@ def _worker_decode_latents(req: LatentDecodeApiReq, cfg: dict[str, Any], doc: di
     }
 
 
-@app.get("/api/latents")
-def api_list_latents() -> dict[str, Any]:
-    return {
-        "ok": True,
-        "items": _list_latent_files(),
-        "decode_supported": engine_supports("decode_subcommand"),
-    }
 
 
-@app.post("/api/latents/decode")
-def api_decode_latents(req: LatentDecodeApiReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not engine_supports("decode_subcommand"):
-        raise HTTPException(status_code=400, detail="当前引擎不支持 tela decode 子命令，请先把引擎升级到 0.6.0 或以上。")
-    if not [x for x in (req.latents or []) if str(x).strip()]:
-        raise HTTPException(status_code=400, detail="请先把左侧 Latent 文件添加到右侧任务列表。")
-    doc = run_tela_doctor(cfg.get("models_dir", ""))
-    TASKS.start_task("latent_decode", f"Latent 解码 ({min(len(req.latents), 64)} 段)", _worker_decode_latents, req, cfg, doc)
-    return {"ok": True, "run_seq": TASKS.run_seq}
 
 
-@app.post("/api/generate/image")
-def api_gen_image(req: ImageGenReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先配置模型目录")
-    record_session_prompt("image", req.prompt)
-    doc = run_tela_doctor(cfg["models_dir"])
-    TASKS.start_task("generate", "生成超清图像", _worker_gen_image, req, cfg, doc)
-    return {"ok": True}
 
 
-@app.post("/api/generate/video")
-def api_gen_video(req: VideoGenReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先配置模型目录")
-    _vae_guard_conflicts: list[dict[str, Any]] = []
-    _check_video_vae_requirements(req, cfg, _vae_guard_conflicts)
-    _vae_guard_msgs = [
-        str(c.get("message") or "") for c in _vae_guard_conflicts
-        if c.get("severity") == "error" and c.get("hard")
-    ]
-    if _vae_guard_msgs:
-        raise HTTPException(status_code=400, detail="；".join(_vae_guard_msgs))
-    record_session_prompt("video", req.prompt)
-    doc = run_tela_doctor(cfg["models_dir"])
-    frames = seconds_to_h3_frames(req.seconds)
-    TASKS.start_task("generate", f"生成 {req.seconds:g} 秒 ({frames}帧) 有声视频", _worker_gen_video, req, cfg, doc)
-    return {"ok": True}
 
 
-@app.post("/api/generate/swap")
-def api_gen_swap(req: SwapGenReq) -> dict[str, Any]:
-    cfg = load_config()
-    if not cfg.get("models_dir"):
-        raise HTTPException(status_code=400, detail="请先配置模型目录")
-    if (req.custom_prompt or "").strip():
-        record_session_prompt("swap", req.custom_prompt)
-    doc = run_tela_doctor(cfg["models_dir"])
-    eng = (req.swap_engine or "ref2va").strip().lower()
-    pane = (req.pane or "swap").strip().lower()
-    prefix = "Ref2VA 数字人" if pane == "avatar" else (
-        "Viggle 视频编辑" if eng == "viggle_edit" else (
-            "Viggle 动作迁移" if pane == "remake" else ("Viggle 人物替换" if eng == "viggle_swap" else "视频人物替换")
-        )
-    )
-    label = f"{prefix} (5秒试片)" if req.duration_mode == "preview_5s" else f"{prefix} (全长输出)"
-    TASKS.start_task("generate", label, _worker_gen_swap, req, cfg, doc)
-    return {"ok": True, "run_seq": TASKS.run_seq}
 
 
-@app.post("/api/generate/upscale")
-def api_gen_upscale(req: UpscaleReq) -> dict[str, Any]:
-    cfg = load_config()
-    doc = run_tela_doctor(cfg.get("models_dir", ""))
-    _mode_tag = f"latent二采 ({req.latent_upscaler})" if (req.latent_upscaler or "").strip() else (req.upscaler or "relayvsr").strip()
-    label = f"超分放大 ({_mode_tag})"
-    TASKS.start_task("generate", label, _worker_gen_upscale, req, cfg, doc)
-    return {"ok": True}
 
 
 def _worker_gen_upscale_batch(req: UpscaleBatchReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
@@ -15672,14 +13113,6 @@ def _worker_gen_upscale_batch(req: UpscaleBatchReq, cfg: dict[str, Any], doc: di
     }
 
 
-@app.post("/api/generate/upscale/batch")
-def api_gen_upscale_batch(req: UpscaleBatchReq) -> dict[str, Any]:
-    cfg = load_config()
-    doc = run_tela_doctor(cfg.get("models_dir", ""))
-    _mode_tag = f"latent二采 ({req.latent_upscaler})" if (req.latent_upscaler or "").strip() else (req.upscaler or "relayvsr").strip()
-    label = f"批量超分放大 ({_mode_tag}) ×{len(req.inputs)}"
-    TASKS.start_task("generate", label, _worker_gen_upscale_batch, req, cfg, doc)
-    return {"ok": True}
 
 
 # ==============================================================================
@@ -15923,6 +13356,29 @@ def main() -> None:
     server.run()
     if _EXIT_CODE_OVERRIDE:
         sys.exit(_EXIT_CODE_OVERRIDE)
+
+
+
+# 业务域路由：实现在 domains/<域>/ 下，此处统一挂载；app.py 只保留核心路由与共享实现
+from jeekvision.domains.system.routes_models import router as system_routes_models_router
+from jeekvision.domains.generation.routes import router as generation_routes_router
+from jeekvision.domains.media.routes_prompts import router as media_routes_prompts_router
+from jeekvision.domains.media.routes import router as media_routes_router
+from jeekvision.domains.system.routes_env import router as system_routes_env_router
+from jeekvision.domains.system.routes_settings import router as system_routes_settings_router
+from jeekvision.domains.system.routes_update import router as system_routes_update_router
+from jeekvision.domains.system.routes_downloads import router as system_routes_downloads_router
+from jeekvision.domains.refmod.routes import router as refmod_routes_router
+from jeekvision.domains.media.routes_llm import router as media_routes_llm_router
+from jeekvision.domains.media.routes_vision import router as media_routes_vision_router
+from jeekvision.domains.media.routes_promptgen import router as media_routes_promptgen_router
+
+for _domain_router in (
+    system_routes_models_router, generation_routes_router, media_routes_prompts_router, media_routes_router, system_routes_env_router, system_routes_settings_router, system_routes_update_router, system_routes_downloads_router, refmod_routes_router, media_routes_llm_router, media_routes_vision_router, media_routes_promptgen_router,
+):
+    app.include_router(_domain_router)
+
+
 
 
 if __name__ == "__main__":
