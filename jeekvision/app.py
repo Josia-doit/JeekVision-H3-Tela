@@ -4275,6 +4275,8 @@ def _append_extra_loras(
         low = fname.lower()
         if not fname or low in ("none", "auto", "") or low in (primary, secondary):
             continue
+        if infer_lora_family(fname) in ("codecopsd", "dwd"):
+            continue
         resolved = abs_model_path(fname, cfg, "loras")
         spec = _format_lora_spec(resolved, float(item.get("strength", 1.0) or 1.0), mode, is_lowbit_ckpt)
         cmd.extend(["--lora", spec])
@@ -5268,12 +5270,16 @@ def select_quant_and_lora_flags(
     lora_low = (lora_file or "none").strip().lower()
     lora_fam = infer_lora_family(lora_file)
     if not has_dwd:
-        if lora_file and lora_low not in ("none", ""):
+        # 引擎硬约束：含 DiT adapter weight overrides 的专用适配器（CodecOPSD / pi-H3 DWD）
+        # 要求 `:fold` + INT8/BF16 底座，不能经主/副 LoRA 槽挂载（应走 --dwd-adapter）。
+        # 即使绕过自检也不下发，避免引擎秒退。
+        if lora_file and lora_low not in ("none", "") and infer_lora_family(lora_file) not in ("codecopsd", "dwd"):
             flags += ["--lora", _format_lora_spec(
                 lora_file.strip(), lora_strength, lora_mode, is_lowbit,
                 sigma_range=lora_sigma, blocks_spec=lora_blocks,
             )]
-        if not is_remake and lora2_file and lora2_file.strip().lower() not in ("none", ""):
+        if (not is_remake and lora2_file and lora2_file.strip().lower() not in ("none", "")
+                and infer_lora_family(lora2_file) not in ("codecopsd", "dwd")):
             flags += ["--lora", _format_lora_spec(lora2_file.strip(), lora2_strength, lora_mode, is_lowbit)]
 
     if has_dwd:
@@ -5878,7 +5884,6 @@ TRIAL_ALLOWED_CONFLICT_IDS = frozenset({
     "remake_requires_viggle_ckpt",  # Viggle Remake 模式选了普通 H3 底座
     "ref2va_mode_with_remake_ckpt", # 人物替换 Ref2VA 模式选了 Viggle 底座
     "video_lora_on_image_ckpt",     # 生图底座叠加视频加速 LoRA
-    "special_adapter_as_main_lora", # CodecOPSD / DWD 专用适配器放在主 LoRA 槽
     "dwd_requires_fl2va_int8",      # DWD 适配器与底座路线/精度不匹配
 })
 
@@ -6339,16 +6344,23 @@ def _validate_l0_l2_l3_common(
             expert_override=expert_override,
         )
 
-    if task_kind in ("video", "swap") and lora_fam in ("codecopsd", "dwd"):
+    special_lora = ""
+    if task_kind in ("video", "swap", "image"):
+        if lora_fam in ("codecopsd", "dwd"):
+            special_lora = effective_lora
+        elif infer_lora_family(lora2_file) in ("codecopsd", "dwd"):
+            special_lora = lora2_file
+    if special_lora:
+        fix_p = {"lora": "auto"} if lora_fam in ("codecopsd", "dwd") else {"lora2": "none"}
         _add_conflict(
             conflicts,
             cid="special_adapter_as_main_lora",
             layer="L3",
             severity="error",
             hard=True,
-            message=f"`{effective_lora}` 是专用适配器（CodecOPSD / DWD），放在「主 LoRA」槽位可能效果异常；仍可直接尝试，若异常建议主 LoRA 切回自动。",
-            fix_label="主 LoRA 切回自动",
-            fix_patch={"lora": "auto"},
+            message=f"`{special_lora}` 是专用适配器（CodecOPSD / DWD），引擎要求 `:fold` 与 INT8/BF16 底座，挂在 LoRA 槽位会直接报错；请使用「DWD 适配器」开关，或点击一键修复切回自动。",
+            fix_label="LoRA 切回自动",
+            fix_patch=fix_p,
         )
     elif task_kind in ("video", "swap") and lora_role in ("fl2va", "ref2va") and ckpt_role in ("fl2va", "ref2va") and lora_role != ckpt_role:
         # 部分加速 LoRA 允许跨线使用；这里只做提醒，不阻断生成。用户已确认继续即按原样尝试。
