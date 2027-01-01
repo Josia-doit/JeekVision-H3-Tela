@@ -5664,7 +5664,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             </div>
             <div class="upd-ver-row">
               <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.2.0</code></span>
-              <span>最新版本 <code class="mono" id="updLatVer" data-i18n-skip>--</code></span>
+              <span><span data-i18n-key="upd.onlineRepoLatest">线上仓库最新版本</span><code class="mono" id="updLatVer" data-i18n-skip style="margin-left:4px;">--</code></span>
               <span class="badge" id="updStatusBadge">准备检查</span>
               <span class="sub mono" id="updCheckTime"></span>
             </div>
@@ -5697,7 +5697,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             </div>
             <div class="upd-ver-row">
               <span>当前版本 <code class="mono" id="updTelaDev" data-i18n-skip>v0.6.3</code></span>
-              <span>最新版本 <code class="mono" id="updTelaLatest">--</code></span>
+              <span><span data-i18n-key="upd.onlineRepoLatest">线上仓库最新版本</span><code class="mono" id="updTelaLatest" style="margin-left:4px;">--</code></span>
               <span class="badge" id="updTelaBadge">检测中</span>
             </div>
             <div style="font-size:12px;line-height:1.5;color:var(--ink-2);margin-top:-2px;" id="updTelaDevHintRow">本程序适配引擎版本 <code class="mono" id="updTelaDevHint" data-i18n-skip>v0.6.3</code></div>
@@ -6163,7 +6163,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             </div>
             <!-- 20 系显卡引擎（sm75）面板：夸克网盘分享，手动下载 -->
             <div class="env-cuda-pane hidden" data-cuda-pane="sm75" style="display:flex;flex-direction:column;gap:8px;">
-              <div class="sub" style="line-height:1.6;">20 系显卡引擎（基于官方 tela v0.5.25 / CUDA 13.4 编译）· 用于 <b>RTX 20 系（sm_75）</b>显卡 · 约 426 MB · 夸克网盘分享 <a href="https://pan.quark.cn/s/4705a6f3c029" target="_blank" rel="noopener" style="color:var(--purple);">pan.quark.cn/s/4705a6f3c029 ↗</a><br /><b style="color:#d97706;">说明：</b>官方预编译包（cu134/cu128）只编了 sm_86/89/120、未含 sm_75 内核，20 系装官方包跑不了；此包基于官方 0.5.25 源码编译，需驱动 R580+，是目前 20 系可用的预编译引擎。内含 CUDA 13.4 运行库，无需另装系统 CUDA。网盘为分享页，需手动下载压缩包，下载后<b>直接解压到 <code>engines/</code></b>（不要再套一层文件夹）。</div>
+              <div class="sub" style="line-height:1.6;">20 系显卡引擎（基于官方 tela v0.6.3 / CUDA 13.4 编译）· 用于 <b>RTX 20 系（sm_75）</b>显卡 · 约 426 MB · 夸克网盘分享 <a href="https://pan.quark.cn/s/4705a6f3c029" target="_blank" rel="noopener" style="color:var(--purple);">pan.quark.cn/s/4705a6f3c029 ↗</a><br /><b style="color:#d97706;">说明：</b>官方预编译包（cu134/cu128）只编了 sm_86/89/120、未含 sm_75 内核，20 系装官方包跑不了；此包基于官方 0.6.3 源码编译，需驱动 R580+，是目前 20 系可用的预编译引擎。内含 CUDA 13.4 运行库，无需另装系统 CUDA。网盘为分享页，需手动下载压缩包，下载后<b>直接解压到 <code>engines/</code></b>（不要再套一层文件夹）。</div>
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
                 <button class="btn btn-sm env-dl-btn" onclick="envOpenEngineLink('sm75')" data-tip="在新标签页打开夸克网盘分享页，手动下载引擎压缩包">🌐 打开网盘页面</button>
                 <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('sm75','pan')" data-tip="复制夸克网盘分享链接到剪贴板">🔗 复制网盘链接</button>
@@ -17425,7 +17425,7 @@ async function envRefreshEngineCard() {
         : `<span style="color:var(--green);font-weight:700;">✓ ${escHtml(info.exe)}</span>`;
       const sm75Now = !!(info.engine_profile && info.engine_profile.sm75);
       const cudaTip = sm75Now
-        ? EV('当前为 20 系显卡引擎（sm75，基于官方 tela v0.5.25 / CUDA 13.4 编译），适用于 RTX 20 系显卡；官方预编译包未编入 sm_75 内核，需驱动 R580+。', 'Currently the RTX 20-series engine (sm75, built from official tela v0.5.25 / CUDA 13.4) for RTX 20-series GPUs; official prebuilt packages omit the sm_75 kernel, driver R580+ required.')
+        ? EV('当前为 20 系显卡引擎（sm75，基于官方 tela v0.6.3 / CUDA 13.4 编译），适用于 RTX 20 系显卡；官方预编译包未编入 sm_75 内核，需驱动 R580+。', 'Currently the RTX 20-series engine (sm75, built from official tela v0.6.3 / CUDA 13.4) for RTX 20-series GPUs; official prebuilt packages omit the sm_75 kernel, driver R580+ required.')
         : info.cuda_variant === 'cu128'
           ? EV('当前为 CUDA 12.8 构建，驱动 R570+ 可用，适用于 RTX 30/40/50 系（不含 20 系：官方包未编 sm_75 内核）。', 'CUDA 12.8 build, driver R570+, for RTX 30/40/50-series (not 20-series: official builds omit sm_75).')
           : info.cuda_variant === 'cu134'

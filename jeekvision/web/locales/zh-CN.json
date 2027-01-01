@@ -2743,6 +2743,7 @@
   "显存预算设置": "显存预算设置",
   "内存预算设置": "内存预算设置",
   "upd.viewFullNotes": "查看完整更新日志",
+  "upd.onlineRepoLatest": "线上仓库最新版本",
   "rmgr.title": "RefMod 管理",
   "rmgr.hint": "点击任意一条重命名，点右侧垃圾桶删除（会弹出确认）。",
   "rmgr.btn": "⚙ RefMod 管理",

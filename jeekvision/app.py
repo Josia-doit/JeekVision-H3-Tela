@@ -104,7 +104,7 @@ TELA_VERSION_TAG = f"v{BEST_TELA_VERSION}"
 TELA_LATEST_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu134.zip"
 TELA_CU12_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu128.zip"
 TELA_PROXY_ZIP = "https://gh-proxy.com/" + TELA_LATEST_ZIP
-# 20 系 (sm_75) 引擎为专用编译构建（基于官方 tela v0.5.25，cu134），通过夸克网盘分享分发。
+# 20 系 (sm_75) 引擎为专用编译构建（基于官方 tela v0.6.3，cu134），通过夸克网盘分享分发。
 # 官方预编译包未编入 sm_75 内核，20 系只能用该构建；网盘为分享页链接，需在浏览器中手动下载后解压。
 TELA_SM75_URL = "https://pan.quark.cn/s/4705a6f3c029"
 # 国内 GitHub 加速镜像前缀（2026 实测可用）。下载前并行测速选最快，慢源自动切换。
@@ -1730,7 +1730,7 @@ def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dic
         data["samplers"] = list(_STATIC_CAPABILITIES["samplers"])
         data["source"] = "static_fallback"
         data["probe_error"] = probe_error
-    # 20 系 (sm_75) 用专用编译构建（基于官方 tela v0.5.25，能力全集）。
+    # 20 系 (sm_75) 用专用编译构建（基于官方 tela v0.6.3，能力全集）。
     # 探测成功时 features 就是引擎真实能力，无需干预；仅在探测失败走静态兜底
     # 且仍是 20 系时保守关闭 0.5.x 能力，避免给可能残留的老 fork（0.4.27）注入未知 flag。
     if engine_profile()["sm75"] and data.get("source") == "static_fallback":
@@ -1762,7 +1762,7 @@ def engine_supports(cap: str) -> bool:
 def engine_profile(gpu_cc: int | None = None) -> dict[str, Any]:
     """Single source of truth for which engine family is active.
 
-    20-series (sm_75, cc 75) runs a dedicated build based on official tela 0.5.25,
+    20-series (sm_75, cc 75) runs a dedicated build based on official tela 0.6.3,
     distributed via a pan-share link, because official prebuilt packages omit sm_75 kernels.
     Everything else uses official tela. cc<=0 (undetected) is treated as official so
     nothing is silently gated.
@@ -10108,7 +10108,7 @@ def api_env_open_install_dir(req: dict[str, Any] | None = None) -> dict[str, Any
         zip_name = {
             "cu134": "tela-windows-x86_64-cuda13.4.zip",
             "cu12": "tela-windows-x86_64-cuda12.8.zip",
-            "sm75": "tela-v0.5.25-rtx20xx-sm75-win64-cu134.zip",
+            "sm75": "tela-rtx20xx-sm75-win64-cu134.zip",
         }.get(variant, "tela-windows-x86_64.zip")
         body = (
             "Tela 引擎手动安装说明\n"
@@ -10148,7 +10148,7 @@ def api_env_engine_capabilities(force: bool = False) -> dict[str, Any]:
     prof = engine_profile()
     caps["profile"] = prof
     caps["sm75"] = bool(prof["sm75"])
-    # 新 sm75 构建基于 0.5.25（比 dev 还新），按探测版本判定即可；
+    # sm75 构建基于 0.6.3，与开发适配版本一致，按探测版本判定即可；
     # 仅当走静态兜底无法确认真实时才保守标记为落后。
     if prof["sm75"] and caps.get("source") == "static_fallback":
         caps["behind_dev"] = True
