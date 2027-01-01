@@ -22941,10 +22941,10 @@ function stRenderSide() {
         <div class="st-side-kv"><span>${esc(ev('文件名', 'File name'))}</span><b title="${esc(n.name)}">${esc(n.name)}</b></div>`;
   };
   /* 历史记录每条：第一行文件名（无图标），第二行生成日期，第三行按类型区分：
-     视频=类型图标+时长；图像=图像图标+img+怀表+生成耗时。 */
+     视频=类型图标+时长+空格+怀表+生成耗时；图像=图像图标+img+怀表+生成耗时。 */
   const histHtmlOf = (list) => (list.length ? list.slice(0, 20).map(it => {
     const third = stIsVideoKind(it)
-      ? `${stKindIconHtml(it)}${stDurTxt(it) ? `<span class="st-hist-dur">${esc(stDurTxt(it))}</span>` : ''}`
+      ? `${stKindIconHtml(it)}${stDurTxt(it) ? `<span class="st-hist-dur">${esc(stDurTxt(it))}</span>` : ''}<span class="st-hist-hg">${ST_WATCH_SVG}</span><span class="st-hist-el">${esc(stElapsedTxt(it) || '—')}</span>`
       : `${stKindIconHtml(it)}<span class="st-hist-imgtxt">img</span><span class="st-hist-hg">${ST_WATCH_SVG}</span><span class="st-hist-el">${esc(stElapsedTxt(it) || '—')}</span>`;
     return `
       <div class="st-hist-row" data-name="${esc(it.name)}" onclick="stOpenDetail(this.dataset.name)">
@@ -25044,6 +25044,7 @@ const jvSw = {
   hw: { vram: 0, ram: 0 }, rec: null, installed: {},
   panes: { swap: 1, remake: 1, avatar: 1, edit: 1, extend: 1, dub: 1, facefix: 1 },
   curPane: 'swap',
+  _rewriteSeq: 0, _rewriteAbort: null,
   // 人物替换 / 动作迁移 / 数字人各自独立页面状态：参数、素材、成品、日志互不通用。
   paneDefaults: { swap: { aspect: 'auto', res: 'auto' }, remake: { aspect: 'auto', res: 'auto' }, avatar: { aspect: 'auto', res: '736P' } },
   paneState: {}, paneLogs: { swap: '', remake: '', avatar: '' }, taskPane: ''
@@ -25736,6 +25737,7 @@ function jvSwToggleAutoPrompt() {
   jvSw.autoPrompt = !jvSw.autoPrompt;
   jvSwEl('jvSwAutoPromptBtn')?.classList.toggle('active-pill', jvSw.autoPrompt);
   if (jvSw.autoPrompt) { jvSwAnalyzeRole(true); jvSwAnalyzeTarget(true); }
+  else { jvSwAbortRewrite(true); }
   jvSwSyncStatus();
 }
 
@@ -25807,9 +25809,43 @@ function jvSwApiSyncEnabled() {
   try { saved = localStorage.getItem(JV_SW_API_ENABLE_KEY) === '1'; } catch (e) {}
   if (!ready && saved) { try { localStorage.removeItem(JV_SW_API_ENABLE_KEY); } catch (e) {} }
   jvSw.apiEnabled = ready && saved;
-  if (!jvSw.apiEnabled) jvSwApiClearDescs();
+  if (!jvSw.apiEnabled) {
+    jvSwApiClearDescs();
+    if (jvSw._rewritePipeline || jvSw._retrying) jvSwAbortRewrite(true);
+  }
   jvSwApiPaintEnabled();
   return jvSw.apiEnabled;
+}
+/* 立即放弃进行中的 AI 识别/改写：中止在途请求、清掉改写态并恢复默认提示词。
+   关闭 AI 改写或关闭自动完善时调用，避免长耗时请求把预览与开始生成一直卡在「AI 正在改写」。 */
+function jvSwAbortRewrite(restoreDefault) {
+  jvSw._rewriteSeq = (jvSw._rewriteSeq || 0) + 1;
+  try { jvSw._rewriteAbort?.abort(); } catch (e) {}
+  jvSw._rewriteAbort = null;
+  jvSw._rewritePipeline = null;
+  jvSw._retrying = false;
+  jvSw._rolePromise = null; jvSw._targetPromise = null;
+  jvSw._rolePath = ''; jvSw._roleForce = false; jvSw._targetPath = '';
+  Object.values(jvSw.paneState || {}).forEach(st => {
+    if (!st) return;
+    st.apiEnabled = !!jvSw.apiEnabled;
+    st._retrying = false;
+    if (restoreDefault) st.useAiRewrite = false;
+  });
+  if (restoreDefault) {
+    jvSw.useAiRewrite = false;
+    if (jvSw.paneState?.[jvSw.curPane]) jvSw.paneState[jvSw.curPane].useAiRewrite = false;
+    jvSwAiRewrite = ''; jvSwAiRewriteKey = '';
+    jvSwSetPromptStatus('ok', jvSwEV('AI 改写已关闭 · 已恢复默认提示词', 'AI Rewrite off · default prompt restored'));
+    const modal = jvSwPaneEl('jvSwPromptModal');
+    if (modal && !modal.classList.contains('jv-sw-hidden')) {
+      jvSwRenderPromptPreview();
+      const st = jvSw.paneState?.[jvSw.curPane];
+      if (st) st.promptPreviewText = jvSwPaneEl('jvSwPromptPreview')?.textContent || '';
+    }
+  }
+  jvSwSyncToolLabels();
+  jvSwSyncStatus();
 }
 function jvSwApiToggle() {
   const cb = jvSwEl('jvSwApiEnable');
@@ -25826,6 +25862,7 @@ function jvSwApiToggle() {
     }
     jvSw.apiEnabled = true;
     try { localStorage.setItem(JV_SW_API_ENABLE_KEY, '1'); } catch (e) {}
+    Object.values(jvSw.paneState || {}).forEach(st => { if (st) st.apiEnabled = true; });
     jvSwApiPaintEnabled();
     // 开启 AI 改写后立即执行一次完整改写（识别 + 整体改写），结果用屏幕中央卡片告知成败
     jvSwRunRewritePipeline({ force: true });
@@ -25833,8 +25870,9 @@ function jvSwApiToggle() {
     jvSw.apiEnabled = false;
     try { localStorage.setItem(JV_SW_API_ENABLE_KEY, '0'); } catch (e) {}
     jvSwApiClearDescs();
+    jvSwAbortRewrite(true);
     jvSwApiPaintEnabled();
-    toast(jvSwEV('AI 改写已关闭 · 已改写内容保持有效，修改提示词后重新补全', 'AI Rewrite off · Current rewritten prompt stays; editing the prompt regenerates it'));
+    toast(jvSwEV('AI 改写已关闭 · 已放弃改写并恢复默认提示词', 'AI Rewrite off · rewrite cancelled, default prompt restored'));
   }
 }
 function jvSwApiTestStatus(msg, cls) {
@@ -25850,24 +25888,35 @@ async function jvSwRunRewritePipeline(opts) {
   opts = opts || {};
   if (!jvSw.apiEnabled || !jvSw.autoPrompt) return;
   if (jvSw._rewritePipeline) return jvSw._rewritePipeline;
+  const seq = jvSw._rewriteSeq;
+  try { jvSw._rewriteAbort?.abort(); } catch (e) {}
+  const ac = new AbortController();
+  jvSw._rewriteAbort = ac;
+  const stale = () => seq !== jvSw._rewriteSeq || ac.signal.aborted || !jvSw.apiEnabled || !jvSw.autoPrompt;
   const run = (async () => {
     jvCenterNote(jvSwEV('正在 AI 改写提示词…', 'AI rewriting the prompt…'), 2600);
     try {
       jvSw._retrying = true; jvSwSyncToolLabels();
       try {
         await jvSwAnalyzeRole(!!opts.force);
+        if (stale()) return;
         await jvSwAnalyzeTarget(!!opts.force);
+        if (stale()) return;
         await jvSwRewritePrompt(true);
+        if (stale()) return;
       } finally {
-        jvSw._retrying = false; jvSwSyncToolLabels();
+        if (!stale() && seq === jvSw._rewriteSeq) { jvSw._retrying = false; jvSwSyncToolLabels(); }
       }
+      if (stale()) return;
       const ok = !!(jvSw.useAiRewrite && jvSwAiRewrite && jvSwAiRewriteKey === jvSwAiRewriteCacheKey());
       jvCenterNote(ok
         ? jvSwEV('✨ AI 改写成功 · 现在可以直接开始生成', '✨ AI rewrite done · ready to generate')
         : jvSwEV('⚠️ AI 改写未成功 · 将沿用本地六段式提示词', '⚠️ AI rewrite failed · the local six-section prompt will be used'), 3200);
     } finally {
-      jvSw._rewritePipeline = null;
-      // 预览提示词窗口若开着，改写结束后自动把等待占位刷新为真实内容
+      if (jvSw._rewritePipeline === run) jvSw._rewritePipeline = null;
+      if (jvSw._rewriteAbort === ac) jvSw._rewriteAbort = null;
+      jvSwSyncToolLabels();
+      // 预览提示词窗口若开着，改写结束/取消后自动把等待占位刷新为真实内容
       const modal = jvSwPaneEl('jvSwPromptModal');
       if (modal && !modal.classList.contains('jv-sw-hidden')) jvSwPreviewPrompt();
     }
@@ -25941,31 +25990,25 @@ async function jvSwApiSave() {
       jvSw.apiEnabled = false;
       try { localStorage.setItem(JV_SW_API_ENABLE_KEY, '0'); } catch (e) {}
       jvSwApiClearDescs();
+      jvSwAbortRewrite(true);
       jvSwApiPaintEnabled();
       return toast(jvSwEV('API 已保存，但连通测试未通过，外观识别保持关闭', 'API saved, but connection test failed; recognition stays off'));
     }
     jvSw.apiEnabled = true;
     try { localStorage.setItem(JV_SW_API_ENABLE_KEY, '1'); } catch (e) {}
+    Object.values(jvSw.paneState || {}).forEach(st => { if (st) st.apiEnabled = true; });
     jvSwApiPaintEnabled();
     toast(jvSwEV('API 设置已保存，连接正常', 'API saved, connection OK'));
     jvSwPop('jvSwPopApi');
-    if (jvSw.autoPrompt) {
-      jvSw._retrying = true; jvSwSyncToolLabels();
-      jvSwSetPromptStatus('busy', jvSwEV('正在识别参考图并 AI 改写提示词…', 'Detecting and AI rewriting…'));
-      try {
-        await jvSwAnalyzeRole(true); await jvSwAnalyzeTarget(true);
-        await jvSwRewritePrompt(true);
-        if (jvSwPaneEl('jvSwPromptModal') && !jvSwPaneEl('jvSwPromptModal').classList.contains('jv-sw-hidden')) jvSwPreviewPrompt();
-      } finally {
-        jvSw._retrying = false; jvSwSyncToolLabels();
-      }
-    }
+    if (jvSw.autoPrompt) await jvSwRunRewritePipeline({ force: true });
   } catch (e) { toast(jvSwEV('保存 API 设置失败：', 'Failed to save API settings: ') + (e?.message || e)); }
 }
 
 /* 自动识别每张参考图的外观（多人替换时每个 <Picture N> 都要锁定各自身份） */
 async function jvSwAnalyzeRole(force) {
   if (!jvSw.apiEnabled) { jvSwApiClearDescs(); return; }
+  const seq = jvSw._rewriteSeq;
+  const stale = () => seq !== jvSw._rewriteSeq || !jvSw.apiEnabled;
   const pane = jvSw.curPane;
   const refs = (jvSw.refs || []).slice(0, 7);
   if (!refs.length) { jvSw.roleDesc = ''; jvSw.descForPath = ''; return; }
@@ -25977,14 +26020,15 @@ async function jvSwAnalyzeRole(force) {
   jvSw._rolePath = first.path;
   jvSw._roleForce = !!force;
   jvSw.descForPath = first.path;
-  jvSw._rolePromise = (async () => {
+  const p = (async () => {
     jvSwSetPromptStatus('busy', jvSwEV('正在识别参考图角色外观…', 'Detecting character appearance…'));
     for (let i = 0; i < refs.length; i++) {
-      if (!jvSw.apiEnabled) return;
+      if (stale()) return;
       const r = refs[i];
       if (!force && jvSw.roleDescs[r.path]) continue;
       try {
-        const res = await apiJson('/api/analyze-media', { method: 'POST', body: JSON.stringify({ role_image: r.path, include_bg: pane === 'remake' }) });
+        const res = await apiJson('/api/analyze-media', { method: 'POST', body: JSON.stringify({ role_image: r.path, include_bg: pane === 'remake' }), signal: jvSw._rewriteAbort?.signal });
+        if (stale()) return;
         const desc = String(res?.role_desc || '').trim();
         const bg = String(res?.bg_desc || '').trim();
         if (!jvSw.refs.some(x => x.path === r.path)) return;
@@ -26002,6 +26046,7 @@ async function jvSwAnalyzeRole(force) {
           jvSwPreviewPrompt();
         }
       } catch (err) {
+        if (stale() || err?.name === 'AbortError') return;
         if (i === 0) {
           if (jvSw.refs[0]?.path === r.path) { jvSw.roleDesc = ''; jvSw.bgDesc = ''; jvSw.descForPath = ''; }
           const errMsg = err?.message || String(err || '');
@@ -26012,11 +26057,14 @@ async function jvSwAnalyzeRole(force) {
         // 其余参考图静默失败，未配 API 时不重复弹错
       }
     }
-  })().finally(() => { jvSw._rolePromise = null; });
-  return jvSw._rolePromise;
+  })().finally(() => { if (jvSw._rolePromise === p) jvSw._rolePromise = null; });
+  jvSw._rolePromise = p;
+  return p;
 }
 async function jvSwAnalyzeTarget(force) {
   if (!jvSw.apiEnabled) { jvSwApiClearDescs(); return; }
+  const seq = jvSw._rewriteSeq;
+  const stale = () => seq !== jvSw._rewriteSeq || !jvSw.apiEnabled;
   const pane = jvSw.curPane;
   const vid = jvSw.vid;
   if (!vid || !vid.path) { jvSw.targetDesc = ''; jvSw.vidDescForPath = ''; return; }
@@ -26024,20 +26072,23 @@ async function jvSwAnalyzeTarget(force) {
   if (jvSw._targetPromise && jvSw._targetPath === vid.path) return jvSw._targetPromise;
   jvSw._targetPath = vid.path;
   jvSw.vidDescForPath = vid.path;
-  jvSw._targetPromise = (async () => {
+  const p = (async () => {
     try {
-      const res = await apiJson('/api/analyze-media', { method: 'POST', body: JSON.stringify({ guide_video: vid.path }) });
+      const res = await apiJson('/api/analyze-media', { method: 'POST', body: JSON.stringify({ guide_video: vid.path }), signal: jvSw._rewriteAbort?.signal });
+      if (stale()) return;
       if (jvSw.vid?.path !== vid.path) return;
       jvSw.targetDesc = String(res?.target_desc || '').trim();
       if (jvSw.curPane === pane && jvSwPaneEl('jvSwPromptModal') && !jvSwPaneEl('jvSwPromptModal').classList.contains('jv-sw-hidden')) jvSwPreviewPrompt();
     } catch (err) {
+      if (stale() || err?.name === 'AbortError') return;
       if (jvSw.vid?.path === vid.path) { jvSw.targetDesc = ''; jvSw.vidDescForPath = ''; }
       if (force && typeof jvCenterNote === 'function') jvCenterNote(jvSwEV('⚠️ 原片人物识别失败：', '⚠️ Source person detection failed: ') + (err?.message || err), 4000);
     } finally {
-      jvSw._targetPromise = null;
+      if (jvSw._targetPromise === p) jvSw._targetPromise = null;
     }
   })();
-  return jvSw._targetPromise;
+  jvSw._targetPromise = p;
+  return p;
 }
 
 /* ---- 人物替换提示词框：复用视频页的 <Picture N>/<Video 1> 彩色引用标签与 @ 选素材 ---- */
@@ -26373,6 +26424,8 @@ function jvSwSanitizeAiSection(raw) {
 }
 async function jvSwRewritePrompt(force) {
   if (!jvSw.autoPrompt || !jvSw.apiEnabled) return '';
+  const seq = jvSw._rewriteSeq;
+  const stale = () => seq !== jvSw._rewriteSeq || !jvSw.apiEnabled;
   const key = jvSwAiRewriteCacheKey();
   if (!force && jvSwAiRewrite && jvSwAiRewriteKey === key) return jvSwAiRewrite;
   const role_images = (jvSw.refs || []).slice(0, 7).map(x => x.path).filter(Boolean);
@@ -26389,7 +26442,8 @@ async function jvSwRewritePrompt(force) {
   };
   jvSwSetPromptStatus('busy', jvSwEV('正在 AI 改写 detailed_description 段…', 'AI rewriting the detailed_description section…'));
   try {
-    const res = await apiJson('/api/rewrite-swap-prompt', { method: 'POST', body: JSON.stringify(body) });
+    const res = await apiJson('/api/rewrite-swap-prompt', { method: 'POST', body: JSON.stringify(body), signal: jvSw._rewriteAbort?.signal });
+    if (stale()) return '';
     const section = jvSwSanitizeAiSection(res?.section || res?.prompt || '');
     if (section) {
       jvSwAiRewrite = section; jvSwAiRewriteKey = jvSwAiRewriteCacheKey();
@@ -26400,6 +26454,7 @@ async function jvSwRewritePrompt(force) {
     }
     jvSwSetPromptStatus('warn', jvSwEV('AI 返回的段落格式不合法（可能是思考过程或未写完），已沿用本地六段式', 'AI returned an invalid section (reasoning leak or truncated); using local six-section'));
   } catch (e) {
+    if (stale() || e?.name === 'AbortError') return '';
     const errMsg = e?.message || String(e || '');
     jvSwSetPromptStatus('warn', jvSwEV('AI 改写失败，沿用本地六段式：', 'AI rewrite failed; using local six-section: ') + errMsg);
     if (force && typeof jvCenterNote === 'function') jvCenterNote(jvSwEV('⚠️ AI 改写失败：', '⚠️ AI rewrite failed: ') + errMsg, 4000);
@@ -26810,29 +26865,20 @@ async function jvSwPreviewPrompt() {
   if (jvSw.paneState[pane]) jvSw.paneState[pane].promptPreviewText = jvSwPaneEl('jvSwPromptPreview')?.textContent || '';
 }
 async function jvSwRetryRewrite() {
-  if (jvSw._retrying) return;
+  if (jvSw._retrying || jvSw._rewritePipeline) return;
   if (!jvSw.apiEnabled || !jvSw.autoPrompt || !(jvSw.refs || []).length) {
     return toast(jvSwEV('请先开启 🤖 AI 改写并上传参考图', 'Enable 🤖 AI Rewrite and upload reference images first'));
   }
-  jvSw._retrying = true;
-  jvSwSyncToolLabels();
-  const pane = jvSw.curPane;
-  const box = jvSwPaneEl('jvSwPromptPreview');
+  jvSwAiRewrite = ''; jvSwAiRewriteKey = '';
   jvSwSetPromptStatus('busy', jvSwEV('正在重新识别并改写 detailed_description 段…', 'Re-detecting and rewriting the detailed_description section…'));
-  if (box) box.textContent = jvSwEV('正在重新识别并改写 detailed_description 段…', 'Re-detecting and rewriting the detailed_description section…');
-  try {
-    jvSwAiRewrite = ''; jvSwAiRewriteKey = '';
-    await jvSwAnalyzeRole(true);
-    await jvSwAnalyzeTarget(true);
-    await jvSwRewritePrompt(true);
-    if (jvSw.curPane === pane) jvSwRenderPromptPreview();
-  } finally {
-    jvSw._retrying = false;
-    jvSwSyncToolLabels();
-  }
+  const modal = jvSwPaneEl('jvSwPromptModal');
+  const run = jvSwRunRewritePipeline({ force: true });
+  if (modal && !modal.classList.contains('jv-sw-hidden')) jvSwPreviewPrompt();
+  await run;
 }
 /* 恢复默认：撤销 AI 改写，回到本地默认六段式提示词（其余五段与段落结构永远是默认格式） */
 function jvSwResetPromptDefault() {
+  jvSwAbortRewrite(false);
   jvSw.useAiRewrite = false;
   if (jvSw.paneState?.[jvSw.curPane]) jvSw.paneState[jvSw.curPane].useAiRewrite = false;
   jvSwAiRewrite = ''; jvSwAiRewriteKey = '';
