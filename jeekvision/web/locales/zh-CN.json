@@ -2768,7 +2768,6 @@
   "复制经 gh-proxy 加速的下载地址到剪贴板": "复制经 gh-proxy 加速的下载地址到剪贴板",
   "CUDA 13.4 官方引擎，适合 RTX 30~50 系、驱动 R580 及以上": "CUDA 13.4 官方引擎，适合 RTX 30~50 系、驱动 R580 及以上",
   "CUDA 12.8 官方引擎，适合 RTX 30~50 系、驱动 R570 及以上": "CUDA 12.8 官方引擎，适合 RTX 30~50 系、驱动 R570 及以上",
-  "sm75 兼容引擎，专为 RTX 20 系显卡准备": "sm75 兼容引擎，专为 RTX 20 系显卡准备",
   "按驱动选择": "按驱动选择",
   "核": "核",
   "识别到 ComfyUI 模型目录": "识别到 ComfyUI 模型目录",
@@ -3194,7 +3193,6 @@
   "nb.restAuto": "其余全自动",
   "nb.duration": "视频时长",
   "nb.aspect": "画面比例",
-  "nb.aspectAuto": "自动",
   "nb.quality": "清晰度",
   "nb.qAuto": "智能推荐",
   "nb.qEco": "省显存",
@@ -3296,5 +3294,6 @@
   "stVae.warnTitle": "VAE 模型不完整",
   "stVae.warnVideo": "缺少视频 VAE",
   "stVae.warnAudio": "缺少音频 VAE",
-  "stVae.warnSuffix": "请先到「模型管理」下载安装缺失的 VAE；补齐前生成会被阻断。"
+  "stVae.warnSuffix": "请先到「模型管理」下载安装缺失的 VAE；补齐前生成会被阻断。",
+  "↩️ 恢复默认": "↩️ 恢复默认"
 }

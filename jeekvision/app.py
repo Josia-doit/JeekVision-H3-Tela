@@ -104,14 +104,9 @@ TELA_VERSION_TAG = f"v{BEST_TELA_VERSION}"
 TELA_LATEST_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu134.zip"
 TELA_CU12_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu128.zip"
 TELA_PROXY_ZIP = "https://gh-proxy.com/" + TELA_LATEST_ZIP
-# 20 系 (sm_75) 走社区编译引擎 xiantuhenlan/Xiantu-Tela-RTX20（基于官方 tela v0.5.25，cu134）。
-# 官方预编译包未编入 sm_75 内核，20 系只能用该社区构建；锁定到标签版本，避免 latest 漂移。
-TELA_SM75_ZIP = (
-    "https://github.com/xiantuhenlan/Xiantu-Tela-RTX20/releases/download/v0.5.25/"
-    "tela-v0.5.25-rtx20xx-sm75-win64-cu134.zip"
-)
-TELA_SM75_PROXY_ZIP = "https://gh-proxy.com/" + TELA_SM75_ZIP
-TELA_SM75_REPO = "https://github.com/xiantuhenlan/Xiantu-Tela-RTX20"
+# 20 系 (sm_75) 引擎为专用编译构建（基于官方 tela v0.5.25，cu134），通过夸克网盘分享分发。
+# 官方预编译包未编入 sm_75 内核，20 系只能用该构建；网盘为分享页链接，需在浏览器中手动下载后解压。
+TELA_SM75_URL = "https://pan.quark.cn/s/4705a6f3c029"
 # 国内 GitHub 加速镜像前缀（2026 实测可用）。下载前并行测速选最快，慢源自动切换。
 GH_PROXY_PREFIXES = (
     "https://ghfast.top/",
@@ -529,6 +524,42 @@ def save_config(cfg: dict[str, Any]) -> None:
     tmp = CONFIG_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(CONFIG_FILE)
+
+
+def resolve_python_exe(cfg: dict[str, Any] | None = None) -> str:
+    """当前生效的 Python 解释器路径（一定指向磁盘上真实存在的文件）。
+
+    整合包用随包 python_embeded，源码部署用启动本程序的系统 Python（或首次启动
+    自动下载的绿色版），两者都体现在“正在运行本程序的解释器”上，因此以它为基准；
+    只有配置里的 python_path 确实存在且就是它时才算数，其它一律不采用。
+    """
+    cur = str(Path(sys.executable))
+    if Path(cur).is_file():
+        return cur
+    if cfg is None:
+        cfg = load_config()
+    raw = str(cfg.get("python_path") or "").strip().strip('"')
+    return raw if raw and Path(raw).is_file() else cur
+
+
+def sync_python_path_config() -> str:
+    """启动时校正配置里的 python_path，保证它不会指向失效或错误的目录。
+
+    合法值 = 正在运行本程序的解释器路径；不一致或文件已不存在时改写配置并写回。
+    返回校正后的路径（供启动日志说明）。
+    """
+    cfg = load_config()
+    cur = resolve_python_exe(cfg)
+    raw = str(cfg.get("python_path") or "").strip()
+    if raw == cur:
+        return cur
+    cfg["python_path"] = cur
+    try:
+        save_config(cfg)
+        print(f">> Python 目录已校正：{raw or '(空)'} -> {cur}")
+    except Exception:
+        pass
+    return cur
 
 
 def load_user_recipes() -> list[dict[str, Any]]:
@@ -1699,7 +1730,7 @@ def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dic
         data["samplers"] = list(_STATIC_CAPABILITIES["samplers"])
         data["source"] = "static_fallback"
         data["probe_error"] = probe_error
-    # 20 系 (sm_75) 现在用闲兔社区构建（基于官方 tela v0.5.25，能力全集）。
+    # 20 系 (sm_75) 用专用编译构建（基于官方 tela v0.5.25，能力全集）。
     # 探测成功时 features 就是引擎真实能力，无需干预；仅在探测失败走静态兜底
     # 且仍是 20 系时保守关闭 0.5.x 能力，避免给可能残留的老 fork（0.4.27）注入未知 flag。
     if engine_profile()["sm75"] and data.get("source") == "static_fallback":
@@ -1731,8 +1762,8 @@ def engine_supports(cap: str) -> bool:
 def engine_profile(gpu_cc: int | None = None) -> dict[str, Any]:
     """Single source of truth for which engine family is active.
 
-    20-series (sm_75, cc 75) runs the community build xiantuhenlan/Xiantu-Tela-RTX20,
-    based on official tela 0.5.25, because official prebuilt packages omit sm_75 kernels.
+    20-series (sm_75, cc 75) runs a dedicated build based on official tela 0.5.25,
+    distributed via a pan-share link, because official prebuilt packages omit sm_75 kernels.
     Everything else uses official tela. cc<=0 (undetected) is treated as official so
     nothing is silently gated.
     """
@@ -1747,7 +1778,7 @@ def engine_profile(gpu_cc: int | None = None) -> dict[str, Any]:
         "kind": "sm75_fork" if sm75 else "official",
         "sm75": sm75,
         "gpu_cc": cc,
-        "repo": TELA_SM75_REPO if sm75 else TELA_RELEASES_URL,
+        "repo": TELA_SM75_URL if sm75 else TELA_RELEASES_URL,
     }
 
 
@@ -5954,7 +5985,7 @@ def _validate_l0_l2_l3_common(
             layer="L0",
             severity="error",
             hard=True,
-            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。切换 xiantuhenlan/Xiantu-Tela-RTX20 兼容引擎可支持 20 系。",
+            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。在环境管理 → 下载引擎中切换「20 系显卡引擎（sm75）」可支持 20 系。",
         )
     dq = (dit_quant or "auto").strip().lower()
     if (ckpt_prec == "nvfp4" or dq in ("nvfp4", "nvfp4a8")) and 0 < gpu_cc < 120:
@@ -8843,6 +8874,7 @@ class RewriteSwapPromptReq(BaseModel):
     swap_engine: str = "viggle_swap"  # viggle_swap（人物替换）| motion_transfer（动作迁移）| ref2va（旧参考生视频链路）
     asset_type: str = "portrait"  # portrait（角色图）| turnaround（三视图）
     lang: str = "zh"  # zh | en — 跟随软件语言输出中文/英文六段式提示词
+    base_prompt: str = ""  # 前端本地生成的六段式基础稿，AI 只改写 detailed_description 段
 
 
 class AiWritePromptReq(BaseModel):
@@ -9898,7 +9930,7 @@ def api_env_check() -> dict[str, Any]:
     cuda = check_cuda_runtime_details()
     items = env_fix.check_items(
         tela_exe=str(TELA_EXE), models_dir=models_dir,
-        python_exe=str(cfg.get("python_path") or sys.executable),
+        python_exe=resolve_python_exe(cfg),
         doctor=doc, cuda=cuda,
         ffmpeg_ok=bool(find_tool("ffmpeg")), ffprobe_ok=bool(find_tool("ffprobe")),
         find_tool=find_tool,
@@ -9917,9 +9949,7 @@ def api_env_check() -> dict[str, Any]:
         "proxy_url": TELA_PROXY_ZIP,
         "cu12_url": TELA_CU12_ZIP,
         "cu134_url": TELA_LATEST_ZIP,
-        "sm75_url": TELA_SM75_ZIP,
-        "sm75_proxy_url": TELA_SM75_PROXY_ZIP,
-        "sm75_repo": TELA_SM75_REPO,
+        "sm75_url": TELA_SM75_URL,
     }
     # repair_running 让前端在补齐任务进行中检测时不误弹「环境已准备好」窗口。
     return {"ok": True, "items": items, "engine_install": engine_install,
@@ -9935,7 +9965,7 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
     """一键补齐缺失的运行依赖（CUDA / FFmpeg / 下载组件），不下载模型。"""
     cfg = load_config()
     models_dir = str(cfg.get("models_dir") or DEFAULT_MODEL_DIR)
-    py_exe = str(cfg.get("python_path") or sys.executable)
+    py_exe = resolve_python_exe(cfg)
 
     def _download_ffmpeg() -> bool:
         # 已存在但缺 libx264 的 ffmpeg 必须替换，否则 tela 封装时报 Unknown encoder。
@@ -10126,18 +10156,21 @@ def api_env_engine_capabilities(force: bool = False) -> dict[str, Any]:
 
 
 def _engine_download_urls(variant: str) -> tuple[str, str]:
-    """返回 (github直链, gh-proxy加速链)。variant: cu134 | cu12 | sm75。"""
+    """返回 (直链, 加速链)。variant: cu134 | cu12 | sm75；sm75 为网盘分享页链接（两值相同）。"""
     v = variant if variant in ("cu134", "cu12", "sm75") else "cu134"
     if v == "sm75":
-        return TELA_SM75_ZIP, TELA_SM75_PROXY_ZIP
+        return TELA_SM75_URL, TELA_SM75_URL
     direct = TELA_CU12_ZIP if v == "cu12" else TELA_LATEST_ZIP
     proxy = TELA_PROXY_ZIP if v == "cu134" else "https://gh-proxy.com/" + direct
     return direct, proxy
 
 
 def _engine_download_all_urls(variant: str) -> list[str]:
-    """生成全部下载源（4 个国内加速镜像 + GitHub 直连），供下载前并行测速选最快。"""
+    """生成全部下载源（4 个国内加速镜像 + GitHub 直连），供下载前并行测速选最快。
+    sm75 为网盘分享页链接，加速前缀拼接无意义，只返回网盘链接本身。"""
     direct, _proxy = _engine_download_urls(variant)
+    if variant == "sm75":
+        return [direct]
     urls = [prefix + direct for prefix in GH_PROXY_PREFIXES]
     urls.append(direct)  # 直连兜底
     return [effective_download_url(u) for u in urls]
@@ -10153,6 +10186,13 @@ def api_env_engine_download_start(req: EngineDownloadReq | None = None) -> dict[
     """一键下载并解压指定 CUDA 版本的引擎包到项目 engines 目录。"""
     variant = (req.variant if req and req.variant in ("cu134", "cu12", "sm75") else "cu134")
     use_proxy = bool(req and req.use_proxy)
+    if variant == "sm75":
+        # 20 系引擎走网盘分享页，程序无法直链下载，引导用户手动下载。
+        raise HTTPException(
+            status_code=400,
+            detail="「20 系显卡引擎（sm75）」通过夸克网盘分发，请在网盘页面手动下载压缩包，"
+                   "下载后直接解压到 engines/ 目录（环境管理页可一键打开该目录）",
+        )
     # 传全部源，下载器会先并行测速按速度排序，慢源/失败源自动切换。
     urls = _engine_download_all_urls(variant)
     started = engine_installer.start(
@@ -12221,6 +12261,40 @@ def _save_prep_upload(content: bytes, ext: str, filename: str, src: str) -> dict
     }
 
 
+def _probe_latent_file(path: Path) -> dict[str, Any]:
+    """读取 Latent（.safetensors）可识别信息：大小、格式元数据与张量名/形状/精度，供预览展示。"""
+    meta: dict[str, Any] = {}
+    try:
+        meta["size_mb"] = round(path.stat().st_size / (1024 * 1024), 1)
+    except OSError:
+        pass
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+            if len(head) == 8:
+                n = int.from_bytes(head, "little")
+                if 0 < n < (8 << 20):
+                    hdr = json.loads(fh.read(n).decode("utf-8", errors="replace"))
+                    if isinstance(hdr, dict):
+                        md = hdr.get("__metadata__")
+                        if isinstance(md, dict):
+                            meta["format"] = str(md.get("format") or "")
+                        tensors: list[dict[str, Any]] = []
+                        for name, info in hdr.items():
+                            if name == "__metadata__" or not isinstance(info, dict):
+                                continue
+                            tensors.append({
+                                "name": str(name),
+                                "dtype": str(info.get("dtype") or ""),
+                                "shape": list(info.get("shape") or []) if isinstance(info.get("shape"), list) else [],
+                            })
+                        meta["tensor_count"] = len(tensors)
+                        meta["tensors"] = tensors[:8]
+    except (OSError, ValueError):
+        pass
+    return meta
+
+
 @app.post("/api/upload")
 async def api_upload_file(
     file: UploadFile = File(...),
@@ -12240,8 +12314,11 @@ async def api_upload_file(
     duplicate = _find_duplicate_upload(content, ext)
     if duplicate is not None:
         media_type = _media_type_for_filename(duplicate.name)
+        if not media_type and duplicate.suffix.lower() == ".safetensors":
+            media_type = "latent"
         meta = (probe_media_file(duplicate) if media_type in ("video", "audio")
-                else (_probe_image_size(duplicate) if media_type == "image" else {}))
+                else (_probe_image_size(duplicate) if media_type == "image"
+                      else (_probe_latent_file(duplicate) if media_type == "latent" else {})))
         return {
             "ok": True,
             "path": str(duplicate),
@@ -12264,6 +12341,9 @@ async def api_upload_file(
     elif ext in MEDIA_AUDIO_EXTS:
         media_type = "audio"
         meta = probe_media_file(dst)
+    elif ext == ".safetensors":
+        media_type = "latent"
+        meta = _probe_latent_file(dst)
     else:
         media_type = "image"
         meta = _probe_image_size(dst)
@@ -12990,20 +13070,54 @@ def _extract_llm_content(data: dict[str, Any]) -> str:
 
 
 def _parse_llm_json(raw: str) -> dict[str, Any]:
-    txt = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S | re.I).strip()
-    m_fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", txt, flags=re.S | re.I)
-    if m_fence:
-        txt = m_fence.group(1).strip()
-    else:
-        s_idx = txt.find("{")
-        e_idx = txt.rfind("}")
-        if s_idx != -1 and e_idx > s_idx:
-            txt = txt[s_idx : e_idx + 1]
-    obj = json.loads(txt)
-    if not isinstance(obj, dict):
-        raise ValueError("JSON root is not an object")
-    return obj
+    """从模型输出中取出 JSON 对象。推理模型把思考过程写进正文时，前面可能夹着花括号或整段分析，
+    这里逐个扫描平衡的 {...} 对象，返回第一个能解析成 dict 的。"""
+    txt = re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>", "", raw or "", flags=re.S | re.I).strip()
 
+    def _try(s: str) -> dict[str, Any] | None:
+        s = (s or "").strip()
+        if not s.startswith("{"):
+            return None
+        try:
+            obj = json.loads(s)
+        except Exception:
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    whole = _try(txt)
+    if whole is not None:
+        return whole
+    for fence in re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", txt, flags=re.S | re.I):
+        obj = _try(fence)
+        if obj is not None:
+            return obj
+    starts = [m.start() for m in re.finditer(r"\{", txt)][:16]
+    for s_idx in starts:
+        depth = 0
+        in_str = False
+        esc = False
+        for i in range(s_idx, len(txt)):
+            ch = txt[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    obj = _try(txt[s_idx : i + 1])
+                    if obj is not None:
+                        return obj
+                    break
+    raise ValueError("no valid JSON object found in model output")
 
 def _ensure_upload_path(raw_path: str) -> Path:
     """Allows uploaded media as well as outputs/images|videos|upscales for seamless cross-panel handoff."""
@@ -13306,7 +13420,7 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
                         {"role": "user", "content": user_content},
                     ],
                     "temperature": 0.2,
-                    "max_tokens": 1200,
+                    "max_tokens": 2048,
                 },
                 timeout=timeout_s,
             )
@@ -13342,8 +13456,29 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
     raw_text = _extract_llm_content(resp.json())
     try:
         parsed = _parse_llm_json(raw_text)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="模型返回内容不是有效 JSON，请重试或更换视觉模型。") from exc
+    except Exception:
+        # 推理模型可能把思考过程写进正文或输出被截断：同一模型严格重试一次再判定失败
+        try:
+            r2 = requests.post(
+                _llm_chat_url(cfg["llm_api_base"]),
+                headers=_llm_headers(cfg.get("llm_api_key", "")),
+                json={
+                    "model": model_name,
+                    "messages": [
+                        {"role": "system", "content": sys_prompt + "\nIMPORTANT: output the JSON object only, nothing else."},
+                        {"role": "user", "content": user_content},
+                    ],
+                    "temperature": 0,
+                    "max_tokens": 2048,
+                },
+                timeout=timeout_s,
+            )
+            if r2.ok:
+                parsed = _parse_llm_json(_extract_llm_content(r2.json()))
+            else:
+                raise ValueError("retry failed")
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="模型返回内容不是有效 JSON（可能把思考过程写进了正文），请重试或更换视觉模型。") from exc
 
     if has_role:
         char_type = str(parsed.get("char_type") or "").strip().lower()
@@ -13365,9 +13500,56 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
     }
 
 
+_REWRITE_SECTION_HEADERS_RE = re.compile(
+    r"(?im)^\s*(?:subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:"
+)
+_REASONING_LEAK_RE = re.compile(
+    r"(?i)^\s*(?:i need to|i need|i will|i'll|i should|let me|let's|okay|ok[,.]|alright|"
+    r"the user(?:'s)? (?:wants|instruction|request|asks)|looking at the|reading the|so this is|"
+    r"first[, ]|step \d|we need to|to do this|analysis\s*:|thought\s*:|思考)"
+)
+
+
+def _strip_reasoning(text: str) -> str:
+    t = text or ""
+    t = re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>", "", t, flags=re.S | re.I)
+    return t.strip()
+
+
+def _extract_rewrite_section(raw: str) -> str:
+    """从模型输出中取出 <rewrite>…</rewrite> 的正文；缺少标记时退回清洗后的正文，由校验把关。"""
+    t = _strip_reasoning(raw)
+    blocks = re.findall(r"<rewrite>(.*?)</rewrite>", t, flags=re.S | re.I)
+    if blocks:
+        t = blocks[-1]
+    t = t.strip()
+    t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+    t = re.sub(r"\s*```\s*$", "", t)
+    t = re.sub(r"^\s*detailed_description\s*:\s*", "", t, flags=re.I)
+    return t.strip()
+
+
+def _rewrite_section_valid(text: str) -> bool:
+    """只接受一段干净的 detailed_description 正文；推理过程、六段标题、列表式分析、截断输出一律拒收。"""
+    if not text or len(text) < 20 or len(text) > 2600:
+        return False
+    if _REWRITE_SECTION_HEADERS_RE.search(text):
+        return False
+    if _REASONING_LEAK_RE.search(text):
+        return False
+    if len([ln for ln in text.splitlines() if ln.strip()]) > 8:
+        return False
+    if re.search(r"(?m)^\s*(?:\d+[.)]\s+|[-*]\s+)", text):
+        return False
+    if not re.search(r"[.!?\"')\]]$", text):
+        return False
+    return True
+
+
 @app.post("/api/rewrite-swap-prompt")
 def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
-    """按用户要求整体改写角色替换 / 动作迁移提示词：只看全部参考图，输出六段式英文提示词。"""
+    """按用户要求改写六段式提示词里的 detailed_description 段：只输出这一段的画面描述正文。
+    其余五段由前端本地六段式模板固定生成，AI 永不改动整体结构；模型输出须通过格式校验（拒收思考过程/截断）。"""
     cfg = load_config()
     if not _llm_configured(cfg):
         raise HTTPException(status_code=400, detail="尚未配置大模型接口，请到右上角『设置』填写支持看图的模型。")
@@ -13387,274 +13569,72 @@ def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
     ref_tags = ", ".join(f"<Picture {i}>" for i in range(1, len(role_paths) + 1))
     user_text = (req.prompt or "").strip()[:1500]
     engine = (req.swap_engine or "viggle_swap").strip().lower()
-    asset_type = (req.asset_type or "portrait").strip().lower()
-    zh = (req.lang or "zh").strip().lower() != "en"
+    base_prompt = (req.base_prompt or "").strip()[:6000]
+
+    tail_rule = (
+        "Output format (strict): return ONLY the finished detailed_description body, wrapped exactly between "
+        "<rewrite> and </rewrite>, e.g. <rewrite>[Shot 1] ...</rewrite>. "
+        "Do not write any section header (no subject_definitions:, summary:, retention_analysis:, detailed_description:, "
+        "overall_soundscape:, non_diegetic_music:). Do not show your analysis or reasoning, do not explain, "
+        "do not use markdown fences or JSON. Keep every <Subject N>, <Picture N>, <Video N>, <Audio 1> tag exactly as in the baseline. "
+        "Write in English, plain ASCII punctuation, present tense; describe the target video as it plays, never write edit verbs "
+        "(replace, change, make, turn into)."
+    )
+    base_block = (
+        "\nBaseline six-section prompt (fixed skeleton, already generated by the app; only replace the body of detailed_description):\n"
+        f"\"\"\"\n{base_prompt}\n\"\"\"\n"
+        if base_prompt else ""
+    )
     if engine == "avatar":
-        # 数字人 = 静态角色图 + 音频驱动口型（Ref2VA 多模态参考），没有视频引导；
-        # 只使用 <Picture 1> 锁身份与画面、<Audio 1> 驱动表演并 1:1 复用音轨。
-        if zh:
-            sys_prompt = (
-                "你是 MiniMax-H3 数字人（音频驱动静态人像）提示词撰写器（sfumato-ai/tela，Ref2VA）。\n"
-                f"按序编号的参考图为：{ref_tags}，附加音频为 <Audio 1>。\n"
-                "本玩法没有参考视频，禁止出现 <Video 1>，禁止写换人或动作迁移指令。\n"
-                "输出语言：中文，陈述句，现在时，使用中文标点。只描述成片播放时是什么样，以正向陈述写清来源分工。\n"
-                "严格按以下六个段落顺序输出，subject_definitions: 位于第一行：\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "段落标题、<Picture N> / <Subject N> / <Audio 1> 标签以及 fully_preserved / fully_copy 标记保持英文原样。\n"
-                "规则：\n"
-                "1) subject_definitions：<Subject 1> 是 <Picture 1> 中的人物，面容、五官、发型与服饰与 <Picture 1> 完全一致；"
-                "<Picture 1> 是人物身份、构图、景别与场景的唯一权威；<Audio 1> 提供完整人声与配乐，并驱动口型。\n"
-                "2) summary：以 [reference generation + audio reuse] 开头，写 <Subject 1> 在 <Picture 1> 的画面中随 <Audio 1> 对口型并带自然表情，"
-                "构图、景别与场景全程保持 <Picture 1> 不变，不指定说话或唱歌内容；<Audio 1> 原声 1:1 复用。不引入新标签。\n"
-                "3) retention_analysis（逐字执行）：写 '<Picture 1>: fully_preserved - 人物身份、面容、发型、服饰、构图、景别与场景全程保持不变'；"
-                "写 '<Audio 1>: fully_copy - <Audio 1> 作为完整音轨 1:1 复用，口型与音素、节奏严格同步'。\n"
-                "4) detailed_description：以 '[Shot 1]' 开头，不指定或改变景别与镜头，写清晰的口部动作、自然表情、呼吸与 <Audio 1> 的音素、语速和音量起伏同步；"
-                "画面构图、景别、光影与环境完全保持 <Picture 1> 不变；画面文字逐字照录。\n"
-                "5) overall_soundscape 与 non_diegetic_music 各写一行：<Audio 1> 1:1 复用为完整音轨；配乐已包含在 <Audio 1> 中则写 N/A。\n"
-                "6) 只输出提示词正文：无解释、无 Markdown 代码围栏、无 JSON。\n"
-                f"用户要求：\"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "按参考图与音频，用中文整体改写数字人提示词。"}
-            ]
-        else:
-            sys_prompt = (
-                "You write an audio-driven talking-avatar prompt for MiniMax-H3 (sfumato-ai/tela, Ref2VA multi-reference). "
-                f"The attached images are strictly numbered in order: {ref_tags}; the attached audio is <Audio 1>. "
-                "There is NO reference video: never mention <Video 1>, character replacement, or motion transfer. "
-                "Write in English, plain ASCII punctuation, present tense. Describe the TARGET video as it plays; "
-                "NEVER write edit instructions ('replace', 'change', 'make', 'turn into'). "
-                "Use EXACTLY these six sections in this order, with subject_definitions: at character 0:\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "Rules:\n"
-                "1) In subject_definitions, define <Subject 1> as the character from <Picture 1>, keeping their appearance, "
-                "facial features, hairstyle, and outfit exactly as shown in <Picture 1>. State that <Picture 1> is the sole "
-                "authority for character identity, framing, shot scale and scene, and <Audio 1> provides the complete vocal "
-                "and musical performance driving lip-sync.\n"
-                "2) In summary, start with '[reference generation + audio reuse]' and write an audio-driven video of <Subject 1> "
-                "from <Picture 1> lip-syncing to <Audio 1> with natural facial expressions, keeping the framing, shot scale and "
-                "environment of <Picture 1> unchanged, without specifying speech or singing content. "
-                "<Audio 1> is reused 1:1 as the complete soundtrack. Never introduce new reference tags.\n"
-                "3) In retention_analysis, which is obeyed literally: write '<Picture 1>: fully_preserved - character identity, "
-                "facial features, hairstyle, outfit, framing, shot scale and scene from <Picture 1> remain unchanged throughout'; "
-                "write '<Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio, with lip movements "
-                "strictly matching the phonemes and rhythm of <Audio 1>'.\n"
-                "4) In detailed_description, open with '[Shot 1]' and do NOT specify or change shot scale, framing or camera "
-                "movement: describe natural mouth articulation, subtle facial expressions and breathing following the phonemes, "
-                "cadence and dynamic volume of <Audio 1>, while the framing, shot scale, composition, lighting and environment "
-                "of <Picture 1> are held throughout. Quote burned-in on-screen text verbatim.\n"
-                "5) In overall_soundscape and non_diegetic_music, write one line each: <Audio 1> reused 1:1 as the complete "
-                "soundtrack, and 'N/A' when the music is already contained in <Audio 1>.\n"
-                "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON, no non-ASCII punctuation.\n"
-                f"The user's instruction: \"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "Rewrite the talking-avatar prompt strictly from the reference image and audio."}
-            ]
-    elif engine == "motion_transfer":
-        # 动作迁移 = Viggle Remake 视频画布精确动作 + <Picture 1> 人物与背景双替换。
-        # 实测：Ref2VA 的 :prompt 语义引用与完整 VAE 视频参考均无法逐帧复刻动作；
-        # 只有 --remake on 的画布能锁定 <Video 1> 的动作，提示词再把人物与场景归属改到 <Picture 1>。
-        if zh:
-            sys_prompt = (
-                "你是 MiniMax-H3 Viggle Remake 动作迁移提示词撰写器（sfumato-ai/tela，--remake on）。\n"
-                f"按序编号的参考图为：{ref_tags}。<Picture 1> 同时给出成片表演者的外貌与成片场景的背景、光影；"
-                "<Video 1> 是编辑源视频，提供镜头、切点、运镜以及全部表演精确的动作、表情、口型与时序。\n"
-                "用户指令（中文或英文）可补充动作、运镜以及附加参考图的用途；严格按用户指令分配每张参考图的角色与场景归属。\n"
-                "人物可以是真人、人形角色或拟人动物；使用中性词：人物、表演者、外貌、面容、发色或毛发、服饰或斑纹。\n"
-                "输出语言：英文（Viggle Remake 引擎实测中文提示词会使角色与背景绑定失效并退回原视频画面），陈述句，现在时，使用英文标点。"
-                "只描述成片播放时是什么样，以正向陈述写清各素材的来源分工。\n"
-                "严格按以下六个段落顺序输出，subject_definitions: 位于第一行：\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "段落标题、<Picture N> / <Video N> / <Subject N> / <Audio N> 标签以及 fully_preserved / motion_preserved / fully_copy 标记保持英文原样。\n"
-                "规则：\n"
-                "1) subject_definitions：以 '<Video 1> is the source video for the editing task: ...' 开头，写明它提供镜头、切点、运镜以及全部表演精确的动作、表情与时序；"
-                "用 <Subject 1> 定义 <Picture 1> 中的人物，写出具体可辨识的面容、发色与发型、服饰、配饰，写明它出现在 <Video 1> 被复刻表演的人物位置并复刻其精确动作、表情、口型与时序；"
-                "用 <Subject 2> 定义 <Video 1> 中被复刻表演的人物动作来源；"
-                "用 <Subject 3> 定义 <Picture 1> 中的背景、场景与光影（陈设、色彩与光线方向），作为成片全片场景并沿用 <Video 1> 的镜头与运镜；"
-                "每张附加 <Picture N> 单独一行写明其补充的外观、道具或场景细节；复用原声时定义 <Audio 1>。\n"
-                "2) summary：以 [video editing + character and setting replacement + audio reuse] 开头（复用原声时保留 + audio reuse），"
-                "用 'becomes' 描述 <Subject 1> 出现在 <Video 1> 被复刻表演的人物位置、在 <Subject 3> 的场景中复刻 <Subject 2> 的精确动作与表情；不引入新标签。\n"
-                "3) retention_analysis（逐字执行）：写 '<Video 1> (source video editing): fully_preserved - 镜头、切点、构图与运镜以及全部表演的动作、表情、口型与时序。'；"
-                "写 '<Picture 1> (appears in [Shot 1]): fully_preserved - 成片每一帧的人物身份、面容、发型、服饰以及背景、场景与光影均来自 <Picture 1>。'；"
-                "写 '<Subject 1> (throughout [Shot 1]): fully_preserved - ...'（写明具体外貌来自 <Picture 1>）；"
-                "写 '<Subject 2> (throughout [Shot 1]): motion_preserved - 身体动作、转头、表情时序、口型、视线、位置与景别来自 <Video 1>。'；"
-                "写 '<Subject 3> (throughout [Shot 1]): fully_preserved - 背景、场景与光影来自 <Picture 1>，镜头与运镜来自 <Video 1>。'；"
-                "每张附加 <Picture N> 写一行 'reference - ...'；复用原声时写 '<Audio 1>: fully_copy - <Audio 1> 作为完整音轨 1:1 复用。'。\n"
-                "4) detailed_description：开头一句写视觉风格、色彩与光影取自 <Picture 1>，构图与运镜取自 <Video 1>；"
-                "随后写 '[Shot 1]'（无时间戳；真实切点才加 '[Shot N] At MM:SS.mmm'），用 2-4 句现在时描述 <Subject 1> "
-                "在 <Subject 3> 的场景中按 <Video 1> 精确的动作与时序完成表演，以及外观与背景来源；"
-                "说话或唱歌写 '(S1) sings [unclear]' 形式，画面文字逐字照录。\n"
-                "5) overall_soundscape 与 non_diegetic_music 各写一行：环境音与物理声响、观众听到的配乐或 N/A。\n"
-                "6) 只输出提示词正文：无解释、无 Markdown 代码围栏、无 JSON。\n"
-                f"用户要求：\"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "按参考图与动作源视频的精确分工，输出英文动作迁移提示词。"}
-            ]
-        else:
-            sys_prompt = (
-                "You write a Viggle Remake MOTION-TRANSFER prompt for MiniMax-H3 (sfumato-ai/tela, --remake on). "
-                f"The attached images are strictly numbered in order: {ref_tags}. "
-                "<Picture 1> supplies BOTH the performer's appearance and the background, setting and lighting of the target video. "
-                "<Video 1> is the source video for the editing task: it provides the shots, cuts, camera framing and movement, "
-                "and the exact motion, expressions, lip-sync and timing of every performance. "
-                "The user's instruction (Chinese or English) may add motion, camera or supplementary reference notes; "
-                "obey its reference assignment EXACTLY. "
-                "Characters may be humans, humanoids (aliens, cartoons, mascots) or anthropomorphic animals; "
-                "use neutral words such as character, performer, appearance, face, hair or fur, and outfit or markings. "
-                "Write in English, plain ASCII punctuation, present tense. Describe the TARGET video as it plays; "
-                "NEVER write edit instructions ('replace', 'change', 'make', 'turn into'). "
-                "Use EXACTLY these six sections in this order, with subject_definitions: at character 0:\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "Rules:\n"
-                "1) In subject_definitions, start with '<Video 1> is the source video for the editing task: ...' stating that it "
-                "supplies the shots, cuts, camera framing and movement, and the exact motion, expression, lip-sync and timing of every performance. "
-                "Define <Subject 1> as the character in <Picture 1> with visible traits (face, hair or fur, outfit or markings, accessories) "
-                "precise enough to identify that character, and state that <Subject 1> becomes the performer at the position of the character "
-                "whose performance is reproduced in <Video 1>, performing the exact body motion, head turns, expressions, lip-sync, gaze, "
-                "position and timing of that performance. "
-                "Define <Subject 2> as the character whose performance is reproduced in <Video 1>. "
-                "Define <Subject 3> as the background, setting and lighting shown in <Picture 1>, forming the setting throughout the clip "
-                "while following the camera framing and camera movement of <Video 1>. "
-                "Place every additional <Picture N> on its own line for supplementary appearance, prop or scene details; "
-                "define <Audio 1> when the source soundtrack is reused.\n"
-                "2) In summary, start with '[video editing + character and setting replacement + audio reuse]' (drop '+ audio reuse' when audio is not kept) "
-                "and use 'becomes' to describe the result state: <Subject 1> from <Picture 1> at the position of the character whose performance "
-                "is reproduced, performing every movement and expression of <Subject 2> inside <Subject 3>, with the original sound from <Audio 1>. "
-                "Never introduce new reference tags.\n"
-                "3) In retention_analysis, which is obeyed literally: "
-                "write '<Video 1> (source video editing): fully_preserved - the shots and the cuts, the camera framing and movement, "
-                "and the motion, expressions, lip-sync and timing of every performance.'; "
-                "'<Picture 1> (appears in [Shot 1]): fully_preserved - the identity, face, hair or fur, outfit or markings of <Subject 1>, "
-                "and the background, setting and lighting of <Subject 3> in every frame come from <Picture 1>.'; "
-                "one '<Subject 1> (throughout [Shot 1]): fully_preserved - ...' line with exact visible traits from <Picture 1>; "
-                "one '<Subject 2> (throughout [Shot 1]): motion_preserved - body motion, head turns, expression timing, mouth movement, "
-                "lip-sync, gaze, position and scale come from <Video 1>.' line; "
-                "one '<Subject 3> (throughout [Shot 1]): fully_preserved - the background, setting and lighting come from <Picture 1>, "
-                "with the camera framing and camera movement of <Video 1>.' line; "
-                "one '<Picture N> (appears in [Shot 1]): reference - ...' line per extra picture; "
-                "'<Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio track.' when audio is kept. "
-                "Never write (Sx) speaker IDs in retention_analysis.\n"
-                "4) In detailed_description, open with one sentence on the visual style, colour and lighting from <Picture 1>, "
-                "and the framing and camera movement from <Video 1>. Then write '[Shot 1]' with no timestamp "
-                "(add '[Shot N] At MM:SS.mmm' only for real cuts, strictly increasing and within the clip duration), "
-                "2-4 present-tense sentences describing <Subject 1> performing every movement and expression of the character whose "
-                "performance is reproduced in <Video 1> inside <Subject 3>, with the exact identity and background from <Picture 1>. "
-                "For talking or singing write '(S1) sings [unclear]' and quote burned-in on-screen text verbatim.\n"
-                "5) In overall_soundscape and non_diegetic_music, write one line each: ambience and physical sounds, "
-                "and the music heard by the audience or 'N/A'. Preserve the original soundtrack unless the user asked otherwise.\n"
-                "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON, no non-ASCII punctuation.\n"
-                f"The user's instruction: \"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "Rewrite the motion-transfer prompt strictly following the user's reference images."}
-            ]
-    elif engine != "ref2va":
-        # 人物替换 = Viggle Remake Swap（--remake on）：官方 short_guide.md 写作契约，中英双语
-        if zh:
-            sys_prompt = (
-                "你是 MiniMax-H3 Viggle Remake 人物替换提示词撰写器（sfumato-ai/tela，--remake on）。\n"
-                f"按序编号的参考图为：{ref_tags}。" +
-                "用户指令（中文或英文）定义哪张 <Picture N> 的角色继承 <Video 1> 中哪个人物的位置、动作、表情、口型与时序；"
-                "严格按用户给出的左右位置与身份映射撰写。\n"
-                "人物可以是真人、人形角色或拟人动物；使用中性词：人物、表演者、外貌、面容、发色或毛发、服饰或斑纹。\n"
-                "输出语言：中文，陈述句，现在时，使用中文标点。只描述成片播放时是什么样，以正向陈述写清来源分工。\n"
-                "严格按以下六个段落顺序输出，subject_definitions: 位于第一行：\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "段落标题、<Picture N> / <Video N> / <Subject N> / <Audio N> 标签以及 fully_preserved / reference / fully_copy 标记保持英文原样。\n"
-                "规则：\n"
-                "1) subject_definitions：以 '<Video 1> 是本次编辑任务的源视频：...' 开头，写明它提供镜头、切点、运镜、背景、光影以及全部表演的动作、表情与时序；"
-                "每张 <Picture N> 单独一行，绑定对应的 <Subject N> 与 <Video 1> 中被继承表演的人物；"
-                "每位独立角色写一个 <Subject N>，必须写清参考图中具体可辨识的外貌特征（面容、发色与发型、服饰、配饰），不能只写泛指的‘角色’；复用原声时定义 <Audio 1>。\n"
-                "2) summary：以 [video editing + character replacement + audio reuse] 开头（复用原声时保留 + audio reuse），"
-                "用 'becomes' 表达替换后的结果状态，写明其余人物、场景与音轨保持原样，镜头、切点、运镜、动作与时序来自 <Video 1>。不引入新标签。\n"
-                "3) retention_analysis（逐字执行）：写 '<Video 1> (source video editing): fully_preserved - ...'；"
-                "每张参考图写一行 '<Picture N> (appears in [Shot 1]): fully_preserved - ...'，写明 <Subject N> 的身份、面容、发型、服饰在每一帧来自 <Picture N>；"
-                "每位换入角色写一行 '<Subject N> (throughout [Shot 1]): fully_preserved - ...'；"
-                "原视频表演者写一行 '<Subject M> (throughout [Shot 1]): motion_preserved - ...'；"
-                "复用原声时写 '<Audio 1>: fully_copy - <Audio 1> 作为完整音轨 1:1 复用。'。\n"
-                "4) detailed_description：开头一句写视觉风格、光影、色彩与镜头风格，随后写 '[Shot 1]'（无时间戳；真实切点才加 '[Shot N] At MM:SS.mmm'），"
-                "每镜头 2-4 句现在时，写构图与运镜、各 <Subject N> 的位置、按 <Video 1> 动作与时序完成的表演，以及外观来源 <Picture N>；"
-                "说话或唱歌写 '(S1) sings [unclear]' 形式，画面文字逐字照录。\n"
-                "5) overall_soundscape 与 non_diegetic_music 各写一行：环境音与物理声响、观众听到的配乐或 N/A。\n"
-                "6) 只输出提示词正文：无解释、无 Markdown 代码围栏、无 JSON。\n"
-                f"用户要求：\"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "按用户的角色映射关系，用中文整体改写人物替换提示词。"}
-            ]
-        else:
-            sys_prompt = (
-                "You write a Viggle Remake character-swap prompt for MiniMax-H3 (sfumato-ai/tela, --remake on). "
-                f"The attached images are strictly numbered in order: {ref_tags}. "
-                "The user's instruction (Chinese or English) defines WHICH <Picture N> character inherits the position, "
-                "motion, expressions, lip-sync and timing of WHICH character in <Video 1>. "
-                "Obey the user's mapping EXACTLY — never swap left/right or reassign identities. "
-                "Characters may be humans, humanoids (aliens, cartoons, mascots) or anthropomorphic animals; "
-                "use neutral words such as character, performer, appearance, face, hair or fur, and outfit or markings. "
-                "Write in English, plain ASCII punctuation, present tense. Describe the TARGET video as it plays; "
-                "NEVER write edit instructions ('replace', 'change', 'make', 'turn into'). "
-                "Use EXACTLY these six sections in this order, with subject_definitions: at character 0:\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "Rules:\n"
-                "1) In subject_definitions, start with '<Video 1> is the source video for the editing task: ...' stating that it "
-                "supplies the shots, cuts, camera framing and movement, background, lighting, and the complete motion, expression and timing of every performance. "
-                "Place every <Picture N> on its own line and bind it to its <Subject N> and to the specific character in <Video 1> whose performance is inherited. "
-                "Write ONE <Subject N> per individual character, never one subject for a group; describe visible traits from the attached image "
-                "(face, hair or fur, outfit or markings, accessories) precisely enough to exclude every other character in frame. "
-                "Define <Audio 1> when the source soundtrack is reused.\n"
-                "2) In summary, start with '[video editing + character replacement + audio reuse]' (drop '+ audio reuse' when audio is not kept) "
-                "and use 'becomes' to describe the result state, not operation verbs. State that all other characters, the place and the soundtrack are unchanged, "
-                "and the shots, cuts, camera, motion and timing of <Video 1> are kept. Never introduce new reference tags.\n"
-                "3) In retention_analysis, which is obeyed literally: "
-                "write '<Video 1> (source video editing): fully_preserved - the shots and the cuts, the camera framing and movement, the background, the lighting, "
-                "the unchanged characters, and the motion, expressions, lip-sync and timing of every performance.'; "
-                "one '<Picture N> (appears in [Shot 1]): fully_preserved - ...' line per picture stating that the identity, face, hair or fur "
-                "and outfit or markings of <Subject N> in every frame come from <Picture N>; "
-                "one '<Subject N> (throughout [Shot 1]): fully_preserved - ...' line per swapped-in subject with its exact visible traits from <Picture N>, "
-                "and one '<Subject M> (throughout [Shot 1]): motion_preserved - ...' line for the performer in <Video 1>; "
-                "'<Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio track.' when audio is kept. "
-                "Never write (Sx) speaker IDs in retention_analysis.\n"
-                "4) In detailed_description, open with one sentence on the visual style, lighting, colour and camera style, then '[Shot 1]' with no timestamp "
-                "(add '[Shot N] At MM:SS.mmm' only for real cuts, strictly increasing and within the clip duration). "
-                "Write 2-4 sentences per shot in present tense: framing and camera move, where each <Subject N> stands, what actions and expressions it performs "
-                "with the exact motion and timing of <Video 1>, and which <Picture N> provides its appearance. "
-                "Never write 'dim' or 'dimly lit'. For talking or singing write '(S1) sings [unclear]' and never guess words; quote burned-in on-screen text verbatim.\n"
-                "5) In overall_soundscape and non_diegetic_music, write one line each: ambience and physical sounds, and the music heard by the audience or 'N/A'. "
-                "Preserve the original soundtrack unless the user asked otherwise.\n"
-                "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON, no non-ASCII punctuation.\n"
-                f"The user's instruction: \"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "Rewrite the character-swap prompt strictly following the user's mapping."}
-            ]
-    else:
-        sys_prompt = (
-            "You rewrite a prompt for MiniMax-H3 Ref2VA reference-to-video (sfumato-ai/tela), the legacy character-swap path. "
-            f"The attached images are strictly numbered in order: {ref_tags}. "
-            + "The user's instruction (Chinese or English) defines WHICH character in <Video 1> must be replaced by WHICH <Picture N> character. "
-            "Obey the user's mapping EXACTLY — never swap left/right or reassign identities. "
-            "Characters may be humans, humanoids (aliens, cartoons, mascots) or anthropomorphic animals; "
-            "use neutral words such as character, performer, appearance, face, hair or fur, and outfit or markings. "
-            "Rewrite the FULL prompt in English using EXACTLY these six sections:\n"
-            "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-            "Rules:\n"
-            "1) In subject_definitions, start with one explicit mapping line: "
-            "'<Picture N> -> <Subject N> -> <Video 1> <exact character described by the user>'. "
-            "Define each <Subject N> as the character in <Picture N> with a concise visible description (face, hair or fur, outfit or markings, colors, accessories).\n"
-            "2) In summary, restate the one-to-one mapping and state that identities and positions must never be swapped or mixed.\n"
-            "3) In retention_analysis, give each <Subject N> a 'fully_preserved' line for appearance from <Picture N> and an "
-            "'attribute_transfer' line for position/pose/expression/lip-sync ONLY from the matched character in <Video 1>; add '<Audio 1>: fully_copy'.\n"
-            "4) In detailed_description, start with '[Shot 1]' and describe each replaced character by their exact position in <Video 1> "
-            "(e.g. left/right/foreground) with the <Picture N> identity, preserving camera, background, lighting, actions and audio.\n"
-            "5) In overall_soundscape and non_diegetic_music, keep the original audio unchanged unless the user asked otherwise.\n"
-            "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON.\n"
-            f"The user's instruction: \"{user_text}\""
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Ref2VA audio-driven talking-avatar prompt (sfumato-ai/tela). "
+            f"Reference images are numbered in order: {ref_tags}; the audio is <Audio 1>. "
+            "There is NO reference video: never mention <Video 1>, character replacement or motion transfer. "
+            "Content rules: open with '[Shot 1]' (no timestamp); do NOT specify or change shot scale, framing or camera movement; "
+            "describe natural mouth articulation, subtle facial expressions and breathing following the phonemes, cadence and "
+            "dynamic volume of <Audio 1>; keep framing, composition, lighting and environment of <Picture 1> held throughout; "
+            "quote burned-in on-screen text verbatim. 2 to 4 sentences."
         )
-        content: list[dict[str, Any]] = [
-            {"type": "text", "text": "Rewrite the character-swap prompt strictly following the user's mapping."}
-        ]
+    elif engine == "motion_transfer":
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Viggle Remake motion-transfer prompt (sfumato-ai/tela, --remake on). "
+            f"Reference images are numbered in order: {ref_tags}. <Picture 1> supplies both the performer's appearance and the background, "
+            "setting and lighting of the target video; <Video 1> supplies the shots, cuts, camera framing and movement and the exact "
+            "motion, expressions, lip-sync and timing of every performance. Characters may be humans, humanoids or anthropomorphic animals; "
+            "use neutral words (character, performer, appearance, face, hair or fur, outfit or markings). "
+            "Content rules: open with one sentence on the visual style, colour and lighting from <Picture 1> and the framing and camera "
+            "movement from <Video 1>; then write '[Shot 1]' with no timestamp (add '[Shot N] At MM:SS.mmm' only for real cuts, strictly "
+            "increasing and within the clip duration), followed by 2-4 present-tense sentences describing <Subject 1> performing every "
+            "movement and expression of the character whose performance is reproduced in <Video 1> inside <Subject 3>, with the exact "
+            "identity and background from <Picture 1>. For talking or singing write '(S1) sings [unclear]' and never guess words; "
+            "quote burned-in on-screen text verbatim; never write 'dim' or 'dimly lit'."
+        )
+    elif engine != "ref2va":
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Viggle Remake character-swap prompt (sfumato-ai/tela, --remake on). "
+            f"Reference images are numbered in order: {ref_tags}. The user's instruction defines WHICH <Picture N> character inherits the "
+            "position, motion, expressions, lip-sync and timing of WHICH character in <Video 1>; obey the mapping in the baseline exactly, "
+            "never swap identities. Characters may be humans, humanoids or anthropomorphic animals; use neutral words "
+            "(character, performer, appearance, face, hair or fur, outfit or markings). "
+            "Content rules: open with one sentence on the visual style, lighting, colour and camera style; then '[Shot 1]' with no timestamp "
+            "(add '[Shot N] At MM:SS.mmm' only for real cuts, strictly increasing and within the clip duration); write 2-4 present-tense "
+            "sentences per shot: framing and camera move, where each <Subject N> stands, what actions and expressions it performs with the "
+            "exact motion and timing of <Video 1>, and which <Picture N> provides its appearance. For talking or singing write "
+            "'(S1) sings [unclear]' and never guess words; quote burned-in on-screen text verbatim; never write 'dim' or 'dimly lit'."
+        )
+    else:
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Ref2VA reference-to-video character-swap prompt (sfumato-ai/tela). "
+            f"Reference images are numbered in order: {ref_tags}. "
+            "Content rules: start with '[Shot 1]' and describe each replaced character by their exact position in <Video 1> "
+            "(left/right/foreground) with the <Picture N> identity, preserving camera, background, lighting, actions and audio. 2-4 sentences."
+        )
+    sys_prompt = rules + "\n" + tail_rule
+    text_prompt = (
+        f"The user's instruction: \"{user_text}\"\n" + base_block
+        + "Write the detailed_description body only, wrapped in <rewrite></rewrite>."
+    )
+    content: list[dict[str, Any]] = [{"type": "text", "text": text_prompt}]
     for i, uri in enumerate(uris, 1):
         content.append({"type": "text", "text": f"<Picture {i}>:"})
         content.append({"type": "image_url", "image_url": {"url": uri}})
@@ -13670,7 +13650,7 @@ def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
                     "model": cand,
                     "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": content}],
                     "temperature": 0.2,
-                    "max_tokens": 3000,
+                    "max_tokens": 4096,
                 },
                 timeout=timeout_s,
             )
@@ -13682,15 +13662,27 @@ def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}") from exc
         if r.ok:
-            out = _clean_model_output(_extract_llm_content(r.json()))
-            if not out:
-                raise HTTPException(status_code=502, detail="模型返回了空内容，请重试。")
-            return {"ok": True, "prompt": out, "model": cand}
+            data = r.json()
+            choices = data.get("choices") or [{}]
+            finish = str((choices[0] or {}).get("finish_reason") or "")
+            section = _extract_rewrite_section(_extract_llm_content(data))
+            if finish == "length":
+                last_err = HTTPException(
+                    status_code=502,
+                    detail=f"模型输出达到上限被截断（「{cand}」），本次改写结果不完整，已放弃。",
+                )
+                continue
+            if not _rewrite_section_valid(section):
+                last_err = HTTPException(
+                    status_code=502,
+                    detail=f"模型返回的不是合法的 detailed_description 段（「{cand}」输出了思考过程或多余内容），已放弃本次改写。",
+                )
+                continue
+            return {"ok": True, "prompt": section, "section": section, "model": cand}
         last_err = _vision_error(r, cand, cfg.get("llm_provider") or "")
         if not is_local and r.status_code not in (400, 402, 403, 404, 429):
             raise last_err
     raise last_err or HTTPException(status_code=502, detail="AI 改写失败：没有可用的视觉模型。")
-
 
 def _clean_model_output(text: str) -> str:
     t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I).strip()
@@ -16382,6 +16374,12 @@ def main() -> None:
     global _UVICORN_SERVER
     import uvicorn
 
+    # 启动即校验运行环境：配置里的 python_path 必须指向真实存在的 Python，
+    # 失效（换过目录/换过机器/换过部署方式）就改写为当前解释器，避免后续 pip 等调用打错目录。
+    try:
+        sync_python_path_config()
+    except Exception:
+        pass
     try:
         saved_exe = str(load_config().get("tela_exe_path") or "")
         if saved_exe:

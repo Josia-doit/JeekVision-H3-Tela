@@ -176,6 +176,8 @@
   html[data-theme="dark"] .st-tl { background: repeating-linear-gradient(90deg, var(--surface) 0, var(--surface) calc(100% / 24), var(--soft) calc(100% / 24), var(--soft) calc(100% / 24 + 1px)); }
   html[data-theme="dark"] .st-tl-total { background: var(--soft); }
   html[data-theme="dark"] .st-slot .st-slot-n { background: rgba(30,24,51,.85); color: var(--ink); }
+  /* 已添加素材底部分辨率条：暗黑主题下改深底浅字，避免白底配浅字看不清 */
+  html[data-theme="dark"] .st-slot .st-slot-res { background: rgba(30,24,51,.85); color: var(--ink); }
   html[data-theme="dark"] .st-ref-tag.bad { background: var(--red-s); color: var(--red); }
   html[data-theme="dark"] .st-ref-tag.bad .at-bad { background: var(--red-l); color: var(--red); }
   html[data-theme="dark"] .st-at-item:hover { background: var(--soft); }
@@ -2344,6 +2346,15 @@
   .st-hist-txt { min-width:0; flex:1; }
   .st-hist-name { font-size:11px; font-weight:400; color:var(--ink-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .st-hist-sub { font-size:10px; font-weight:400; color:var(--ink-3); }
+  /* 历史记录第三行：视频=类型图标+时长；图像=图像图标+img+怀表+生成耗时（怀表/耗时样式对齐新手模式窄历史栏） */
+  .st-hist-meta { display:flex; align-items:center; gap:2px; font-size:9px; line-height:1.55; color:var(--ink-3); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; }
+  .st-hist-meta .st-kind-ico { flex:0 0 11px; width:11px; height:11px; margin-right:0; vertical-align:0; }
+  .st-hist-meta .st-kind-ico svg { width:11px; height:11px; }
+  .st-hist-meta .st-hist-dur { flex:0 0 auto; font-weight:700; color:var(--ink-2); }
+  .st-hist-meta .st-hist-imgtxt { flex:0 0 auto; }
+  .st-hist-meta .st-hist-hg { flex:0 0 10px; width:10px; height:10px; display:inline-flex; margin-left:2px; margin-right:1px; }
+  .st-hist-meta .st-hist-hg svg { width:10px; height:10px; display:block; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .st-hist-meta .st-hist-el { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   /* 真瀑布流：等宽列 + 每列独立纵向堆叠，卡片按当前最短列贪心落入（见 stRenderAssets）。 */
   .st-asset-masonry { display:flex; align-items:flex-start; gap:10px; }
   .st-asset-col { flex:1 1 0; min-width:0; display:flex; flex-direction:column; gap:10px; }
@@ -2544,6 +2555,9 @@ html[data-theme="dark"] .jv-ex-media-float {
 .jv-ex-asset-cell .jv-ex-asset-x { position:absolute; top:2px; right:2px; width:16px; height:16px; border:none; border-radius:50%; background:rgba(17,17,27,.68); color:#fff; font-size:11px; line-height:16px; text-align:center; padding:0; cursor:pointer; }
 .jv-ex-asset-empty { grid-column:1/-1; height:76px; border:1px dashed var(--line-hover); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:11px; color:var(--ink-3); }
 #jvExSrcBox { background:var(--surface); border:1px solid var(--line); box-shadow:var(--sh-sm); }
+/* Latent 续写锚点信息层：盖住整个预览框，展示上传接口识别到的文件信息 */
+#jvExSrcLatent { position:absolute; inset:0; z-index:2; overflow-y:auto; padding:16px 18px;
+  display:flex; flex-direction:column; gap:6px; font-size:12px; background:var(--surface); }
 #jvExSrcBox .jv-sw-player-empty svg { stroke:var(--ink-2); }
 #jvExOutBox { background:var(--surface); border:1px solid var(--line); box-shadow:0 1px 3px rgba(var(--sw-shadow-rgb),.05); }
 #jvExOutBox .jv-sw-player-empty svg { stroke:var(--line-hover); }
@@ -2721,8 +2735,7 @@ html[data-theme="dark"] .jv-nb-cta.running { background:var(--red-s); color:var(
 .jv-nb-stage-acts { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
 .jv-nb-act-btn { height:29px; padding:0 10px; border-radius:7px; border:1px solid var(--line); background:var(--surface); color:var(--ink-2); font-size:11.5px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:5px; text-decoration:none; font-family:inherit; }
 .jv-nb-act-btn:hover { border-color:var(--purple); color:var(--purple); background:var(--blue-s); }
-.jv-nb-act-btn svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
-.jv-nb-stage-body { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:6px; padding:10px 12px 6px; background:var(--bg); }
+.jv-nb-act-btn svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }.jv-nb-stage-body { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:6px; padding:10px 12px 6px; background:var(--bg); }
 .jv-nb-canvas-wrap { flex:1 1 auto; min-height:0; position:relative; border-radius:12px; background:radial-gradient(ellipse at 50% 40%,#1D263B 0%,#0B0F19 78%); border:1px solid rgba(15,23,42,.35); overflow:hidden; display:flex; align-items:center; justify-content:center; color:#E2E8F0; }
 .jv-nb-idle { position:relative; z-index:2; max-width:480px; padding:24px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:12px; }
 .jv-nb-idle-orb { width:74px; height:74px; border-radius:24px; background:linear-gradient(135deg,rgba(124,58,237,.32),rgba(56,189,248,.18)); border:1px solid rgba(167,139,250,.38); box-shadow:0 0 44px rgba(124,58,237,.32); display:flex; align-items:center; justify-content:center; color:#C4B5FD; }
@@ -2742,10 +2755,6 @@ html[data-theme="dark"] .jv-nb-cta.running { background:var(--red-s); color:var(
 .jv-nb-spinner { width:28px; height:28px; border-radius:50%; border:3px solid rgba(167,139,250,.25); border-top-color:#A78BFA; animation:jvNbSpin .9s linear infinite; }
 @keyframes jvNbSpin { to { transform:rotate(360deg); } }
 .jv-nb-video { width:100%; height:100%; object-fit:contain; background:#05070D; display:block; position:absolute; inset:0; z-index:3; }
-/* 成品视频上方的关闭按钮：点击恢复默认空态（仅新手模式舞台） */
-.jv-nb-pv-close { position:absolute; top:10px; right:10px; z-index:6; display:inline-flex; align-items:center; gap:5px; height:26px; padding:0 11px; border-radius:999px; border:1px solid rgba(148,163,184,.4); background:rgba(11,15,25,.72); color:#E2E8F0; font-size:11.5px; font-weight:600; cursor:pointer; backdrop-filter:blur(6px); box-shadow:0 2px 10px rgba(0,0,0,.28); }
-.jv-nb-pv-close svg { width:12px; height:12px; display:block; }
-.jv-nb-pv-close:hover { background:rgba(124,58,237,.4); border-color:rgba(167,139,250,.6); }
 /* 各玩法空态使用说明条（含音频/<d> 台词写法） */
 .jv-nb-mode-guide { margin-top:4px; display:flex; flex-direction:column; gap:6px; width:100%; max-width:420px; }
 .jv-nb-mg-item { font-size:11.5px; line-height:1.65; color:#94A3B8; background:rgba(124,58,237,.08); border:1px solid rgba(167,139,250,.22); border-radius:8px; padding:7px 11px; text-align:left; }
@@ -3094,6 +3103,16 @@ html[lang="en"] #stDwdMutexHint { font-size:9.5px; }
 .jv-sw-float-hd button { border:none; background:transparent; color:var(--ink-3); font-size:16px; cursor:pointer; }
 .jv-sw-float-bd { flex:1; overflow:auto; padding:10px 13px; font-family:var(--ff-mono,Consolas,monospace); font-size:11.5px; line-height:1.55; white-space:pre-wrap; word-break:break-word; color:var(--ink-2); }
 .jv-sw-float-ft { padding:8px 13px; border-top:1px solid var(--line); display:flex; justify-content:flex-end; gap:8px; }
+/* 预览提示词窗口：AI 改写进行中的动态等待占位 */
+.jv-rewrite-waiting { display:flex; align-items:center; gap:8px; padding:18px 4px; color:var(--ink-2); font-size:13px; }
+.jv-rewrite-spinner { width:14px; height:14px; flex:0 0 auto; border-radius:50%; border:2px solid var(--line); border-top-color:var(--purple,#7C3AED); animation:jvRewriteSpin .9s linear infinite; }
+@keyframes jvRewriteSpin { to { transform:rotate(360deg); } }
+.jv-rewrite-dots i { font-style:normal; animation:jvRewriteDot 1.2s infinite; }
+.jv-rewrite-dots i:nth-child(2) { animation-delay:.2s; }
+.jv-rewrite-dots i:nth-child(3) { animation-delay:.4s; }
+@keyframes jvRewriteDot { 0%,60%,100% { opacity:.25; } 30% { opacity:1; } }
+/* AI 改写成功后的正文高亮：紫色文字 + 半透明底纹，与本地生成文本区分 */
+.jv-ai-rewritten { color:var(--purple,#a78bfa); background:rgba(124,58,237,.14); border-radius:4px; box-decoration-break:clone; -webkit-box-decoration-break:clone; padding:1px 2px; }
 .jv-sw-float-ft button { height:28px; padding:0 12px; border:1px solid var(--line); border-radius:7px; background:var(--soft); color:var(--ink-2); font-size:11.5px; cursor:pointer; }
 .jv-sw-float-ft button.primary { background:var(--purple); border-color:var(--purple); color:#fff; }
 /* AI 改写 / 外观识别动态状态条：busy 带旋转动画，ok/warn 明确提示改写结果 */
@@ -4115,7 +4134,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               <div class="jv-sw-pic-card c3" id="jvSwPicTop"><svg viewBox="0 0 36 36"><rect x="3" y="3" width="30" height="30" rx="5"/><circle cx="12" cy="13" r="3"/><path d="M5 28l9-10 6 6 5-5 6 9"/></svg><span class="jv-sw-pic-lbl">&lt;Picture 1&gt;</span></div>
             </div>
             <div class="jv-sw-prompt-right">
-              <div class="jv-sw-prompt-rich" id="jvSwPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述你想怎么替换角色… 输入 @ 引用素材，多人可写「图1换左边的角色，图2换蓝衣服的角色」" oninput="jvSwPromptRichInput()" onkeydown="jvSwPromptRichKeyDown(event)" onpaste="jvSwPromptRichPaste(event)" onclick="jvSwPromptRichClick(event)">把 &lt;Video 1&gt; 里的角色换成 &lt;Picture 1&gt; 里的角色，保留原视频的镜头、背景、动作、光影不变。</div>
+              <div class="jv-sw-prompt-rich" id="jvSwPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述你想怎么替换角色… 输入 @ 引用素材，多人可写「图1换左边的角色，图2换蓝衣服的角色」" oninput="jvSwPromptRichInput()" onkeydown="jvSwPromptRichKeyDown(event)" onpaste="jvSwPromptRichPaste(event)" onclick="jvSwPromptRichClick(event)" oncopy="jvSwOnPromptCopy(event)" oncut="jvSwOnPromptCopy(event)">把 &lt;Video 1&gt; 里的角色换成 &lt;Picture 1&gt; 里的角色，保留原视频的镜头、背景、动作、光影不变。</div>
               <textarea id="jvSwPrompt" class="jv-sw-hidden" aria-hidden="true">把 &lt;Video 1&gt; 里的角色换成 &lt;Picture 1&gt; 里的角色，保留原视频的镜头、背景、动作、光影不变。</textarea>
               <div class="jv-sw-at-pop jv-sw-hidden" id="jvSwAtPop"></div>
               <div class="jv-sw-tools">
@@ -4238,7 +4257,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <div class="jv-sw-float-hd"><span>🤖 最终生成提示词 · 人物替换</span><button type="button" onclick="jvSwClosePromptPreview()">✕</button></div>
             <div class="jv-sw-prompt-status" id="jvSwPromptStatus"><span class="jv-sw-spin"></span><span id="jvSwPromptStatusText">准备就绪</span></div>
             <div class="jv-sw-float-bd" id="jvSwPromptPreview"></div>
-            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtn" onclick="jvSwRetryRewrite()">🔄 AI 兜底改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwResetPromptDefault()">↩️ 恢复默认</button><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtn" onclick="jvSwRetryRewrite()">🔄 重新改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
           </div>
           <div class="jv-sw-float jv-sw-log-panel jv-sw-hidden" id="jvSwLogPanelRemake">
             <div class="jv-sw-float-hd"><span>📄 运行日志 · 动作迁移</span><button type="button" onclick="jvSwToggleLog(false)">✕</button></div>
@@ -4250,7 +4269,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <div class="jv-sw-float-hd"><span>🤖 最终生成提示词 · 动作迁移</span><button type="button" onclick="jvSwClosePromptPreview()">✕</button></div>
             <div class="jv-sw-prompt-status" id="jvSwPromptStatusRemake"><span class="jv-sw-spin"></span><span id="jvSwPromptStatusTextRemake">准备就绪</span></div>
             <div class="jv-sw-float-bd" id="jvSwPromptPreviewRemake"></div>
-            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtnRemake" onclick="jvSwRetryRewrite()">🔄 AI 兜底改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwResetPromptDefault()">↩️ 恢复默认</button><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtnRemake" onclick="jvSwRetryRewrite()">🔄 重新改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
           </div>
           <div class="jv-sw-float jv-sw-log-panel jv-sw-hidden" id="jvSwLogPanelAvatar">
             <div class="jv-sw-float-hd"><span>📄 运行日志 · 数字人</span><button type="button" onclick="jvSwToggleLog(false)">✕</button></div>
@@ -4262,7 +4281,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <div class="jv-sw-float-hd"><span>🤖 最终生成提示词 · 数字人</span><button type="button" onclick="jvSwClosePromptPreview()">✕</button></div>
             <div class="jv-sw-prompt-status" id="jvSwPromptStatusAvatar"><span class="jv-sw-spin"></span><span id="jvSwPromptStatusTextAvatar">准备就绪</span></div>
             <div class="jv-sw-float-bd" id="jvSwPromptPreviewAvatar"></div>
-            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtnAvatar" onclick="jvSwRetryRewrite()">🔄 AI 兜底改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwResetPromptDefault()">↩️ 恢复默认</button><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtnAvatar" onclick="jvSwRetryRewrite()">🔄 重新改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
           </div>
         </div>
       </div>
@@ -4303,7 +4322,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <input type="number" id="jvExSeconds" min="1" max="120" step="1" value="5" oninput="jvExOnSeconds()" aria-label="续写秒数" />
             <span data-i18n-key="ex.sec">秒</span>
             <span class="jv-ex-dur-eq">⇄</span>
-            <input type="number" id="jvExDurFrames" min="22" max="2885" step="1" value="124" oninput="jvExOnDurFrames()" aria-label="续写帧数" />
+            <input type="number" id="jvExDurFrames" min="22" max="2885" step="1" value="124" oninput="jvExOnDurFramesInput()" onblur="jvExOnDurFramesBlur()" aria-label="续写帧数" />
             <span data-i18n-key="ex.frame">帧</span>
           </span>
           <span class="jv-ex-seg" id="jvExSegModeSeg">
@@ -4315,8 +4334,8 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <button type="button" class="jv-sw-tool jv-ex-tool-btn jv-ex-seg-count is-readonly" id="jvExSegCountBtn" onclick="jvExOnSegCountClick()" data-i18n-skip data-tip="*分段数量：自动分段时按续写时长与显存自动判断（不分段显示整段直出，分段显示分几段）；手动分段时点击可打开分段参数面板，面板改动后这里实时显示分了几段；整段直出模式固定不分段。">整段直出</button>
             <div class="jv-sw-pop" id="jvExPopManualSeg">
               <h4 data-i18n-key="ex.segDetailTitle">手动分段参数</h4>
-              <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segFramesLbl">每段帧数</span><b id="jvExSegFramesVal">175</b></label><input type="range" id="jvExSegFrames" min="30" max="400" step="1" value="175" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segFramesHint">每个生成窗口的长度（帧），越短越省显存</small></div>
-              <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segOverlapLbl">段间重叠帧数</span><b id="jvExSegOverlapVal">39</b></label><input type="range" id="jvExSegOverlap" min="0" max="141" step="1" value="39" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segOverlapHint">相邻分段之间衔接的冻结帧数</small></div>
+              <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segFramesLbl">每段帧数</span><b id="jvExSegFramesVal">175</b><button type="button" class="st-win-reset" onclick="jvExResetSegVal('frames')" data-tip="恢复默认 175" aria-label="恢复默认每段帧数">🔄</button></label><input type="range" id="jvExSegFrames" min="73" max="389" step="17" value="175" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segFramesHint">每个生成窗口的长度（帧），越短越省显存</small></div>
+              <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segOverlapLbl">段间重叠帧数</span><b id="jvExSegOverlapVal">39</b><button type="button" class="st-win-reset" onclick="jvExResetSegVal('overlap')" data-tip="恢复默认 39" aria-label="恢复默认段间重叠帧数">🔄</button></label><input type="range" id="jvExSegOverlap" min="22" max="56" step="17" value="39" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segOverlapHint">相邻分段之间衔接的冻结帧数</small></div>
             </div>
           </span>
           <span class="jv-sw-tool-wrap">
@@ -4370,13 +4389,14 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
 
         <!-- 3. 三栏：原片 / 过渡帧示意 / 续写 -->
         <div class="jv-ex-players" id="jvExPlayers">
-          <div class="jv-sw-player jv-dropzone" id="jvExSrcBox" style="order:1;" data-drop="jvExVid" data-drop-accept="video/*" data-drop-hint="松手导入续写原片">
+          <div class="jv-sw-player jv-dropzone" id="jvExSrcBox" style="order:1;" data-drop="jvExVid" data-drop-accept="video/*,.safetensors" data-drop-hint="松手导入续写原片视频 / Latent 文件">
             <div class="jv-sw-player-empty" id="jvExSrcEmpty" onclick="jvExPickVideo()">
               <svg viewBox="0 0 68 54" aria-hidden="true"><rect x="3" y="3" width="62" height="48" rx="7"/><path d="M28 19l14 8-14 8V19Z" fill="currentColor" stroke="none"/></svg>
               <span data-i18n-key="ex.srcLabel">视频原片</span>
               <small data-i18n-key="ex.srcHint">上传要续写的视频；上传后自动变为播放器预览</small>
             </div>
             <video id="jvExSrcVideo" class="jv-sw-video jv-sw-hidden" muted playsinline controls preload="metadata"></video>
+            <div class="jv-sw-hidden" id="jvExSrcLatent"></div>
             <span class="jv-sw-res-badge jv-sw-hidden" id="jvExSrcRes"></span>
             <div class="jv-sw-player-acts jv-sw-hidden" id="jvExSrcActs">
               <button type="button" onclick="jvExPickVideo()" data-i18n-key="ex.replace">🔄 更换</button>
@@ -4487,7 +4507,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
         <div class="jv-sw-promptbox" id="jvExPromptBox">
           <div class="jv-sw-prompt-main">
             <div class="jv-sw-prompt-right">
-              <div class="jv-sw-prompt-rich" id="jvExPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述续写的新画面… 输入 @ 或 TRY 引用已添加的图像 / 视频 / 音频素材（留空也可直接生成）" oninput="jvExPromptRichInput()" onkeydown="jvExPromptRichKeyDown(event)" onpaste="jvExPromptRichPaste(event)" onclick="jvExPromptRichClick(event)">从 &lt;Video 1&gt; 结尾自然延续：黑色长发、红色皮夹克的同一位年轻女性在同一条走廊与相同光线下继续向前走，身份、服装、场景与镜头方向保持一致，不新增人物，动作与 &lt;Video 1&gt; 不重复。</div>
+              <div class="jv-sw-prompt-rich" id="jvExPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述续写的新画面… 输入 @ 或 TRY 引用已添加的图像 / 视频 / 音频素材（留空也可直接生成）" oninput="jvExPromptRichInput()" onkeydown="jvExPromptRichKeyDown(event)" onpaste="jvExPromptRichPaste(event)" onclick="jvExPromptRichClick(event)" oncopy="jvExOnPromptCopy(event)" oncut="jvExOnPromptCopy(event)">从 &lt;Video 1&gt; 结尾自然延续：黑色长发、红色皮夹克的同一位年轻女性在同一条走廊与相同光线下继续向前走，身份、服装、场景与镜头方向保持一致，不新增人物，动作与 &lt;Video 1&gt; 不重复。</div>
               <textarea id="jvExPrompt" class="jv-sw-hidden" aria-hidden="true">从 &lt;Video 1&gt; 结尾自然延续：黑色长发、红色皮夹克的同一位年轻女性在同一条走廊与相同光线下继续向前走，身份、服装、场景与镜头方向保持一致，不新增人物，动作与 &lt;Video 1&gt; 不重复。</textarea>
               <div class="jv-sw-at-pop jv-sw-hidden" id="jvExAtPop"></div>
               <div class="jv-sw-tools">
@@ -4762,10 +4782,9 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 </div>
               </div>
               <div class="jv-nb-field">
-                <div class="jv-nb-lbl" data-i18n-key="nb.aspect" data-tip="设置成片宽高比；自动会根据参考素材或提示词推断，也可手动指定 16:9 / 9:16 / 1:1 / 4:3 / 3:4。">画面比例</div>
+                <div class="jv-nb-lbl" data-tip="设置成片宽高比，默认 16:9，可选 16:9 / 9:16 / 1:1 / 4:3 / 3:4。" data-i18n-key="nb.aspect">画面比例</div>
                 <div class="jv-nb-seg" id="jvNbRatioSeg">
-                  <button type="button" data-val="auto" class="active" onclick="jvNbSetAspect('auto')"><span data-i18n-key="nb.aspectAuto">自动</span></button>
-                  <button type="button" data-val="16:9" onclick="jvNbSetAspect('16:9')">16:9</button>
+                  <button type="button" data-val="16:9" class="active" onclick="jvNbSetAspect('16:9')">16:9</button>
                   <button type="button" data-val="9:16" onclick="jvNbSetAspect('9:16')">9:16</button>
                   <button type="button" data-val="1:1" onclick="jvNbSetAspect('1:1')">1:1</button>
                   <button type="button" data-val="4:3" onclick="jvNbSetAspect('4:3')">4:3</button>
@@ -4849,7 +4868,6 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               </div>
               <!-- Finished video -->
               <video class="jv-nb-video hidden" id="jvNbOutVideo" controls playsinline preload="metadata"></video>
-              <button type="button" class="jv-nb-pv-close jv-nb-hide" id="jvNbCloseOutBtn" onclick="jvNbCloseStageVideo()" data-tip="关闭成品视频，恢复默认预览状态"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-i18n-key="nb.closePreview">关闭</span></button>
               <!-- Error card -->
               <div class="jv-nb-error-box jv-nb-hide" id="jvNbErrorBox" data-i18n-skip>
                 <h4 id="jvNbErrorTitle"></h4>
@@ -4881,6 +4899,9 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 </button>
                 <button type="button" class="jv-nb-act-btn" onclick="stSwitchPage('assets')">
                   <svg viewBox="0 0 24 24"><path d="M4 6h5l2 2h9v11H4z"/><path d="M4 10h16"/></svg><span data-i18n-key="nb.toAssets">资产库查看</span>
+                </button>
+                <button type="button" class="jv-nb-act-btn" onclick="jvNbCloseStageVideo()" data-tip="关闭成品视频，恢复初始的没有预览的状态" aria-label="关闭成品视频">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-i18n-key="nb.closePreview">关闭</span>
                 </button>
               </div>
             </div>
@@ -4921,7 +4942,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               </div>
 
               <div class="jv-sw-prompt-right">
-                <div class="jv-sw-prompt-rich" id="jvNbPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述你想要的画面… 输入 @ 或 TRY 打开可引用素材列表" oninput="jvNbPromptRichInput()" onkeydown="jvNbPromptRichKeyDown(event)" onclick="jvNbPromptRichClick(event)"></div>
+                <div class="jv-sw-prompt-rich" id="jvNbPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述你想要的画面… 输入 @ 或 TRY 打开可引用素材列表" oninput="jvNbPromptRichInput()" onkeydown="jvNbPromptRichKeyDown(event)" onpaste="jvNbPromptRichPaste(event)" oncopy="jvNbOnPromptCopy(event)" oncut="jvNbOnPromptCopy(event)" onclick="jvNbPromptRichClick(event)"></div>
                 <textarea id="jvNbPrompt" class="jv-sw-hidden" aria-hidden="true"></textarea>
                 <div class="jv-sw-at-pop st-at-menu jv-sw-hidden" id="jvNbAtPop"></div>
                 <div class="jv-sw-tools jv-nb-tools">
@@ -5531,7 +5552,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           <div class="lbl" style="margin:0;"><span data-i18n-key="set.assetVolumeTitle">资产库视频默认音量</span></div>
           <div style="display:flex;gap:10px;align-items:center;">
             <input type="range" id="cfgAssetVolume" min="0" max="100" step="1" style="width:220px;" oninput="jvSetAssetVolume(this.value)" />
-            <span class="mono" id="cfgAssetVolumeVal" style="font-size:12px;width:40px;" data-i18n-skip>80%</span>
+            <span class="mono" id="cfgAssetVolumeVal" style="font-size:12px;width:40px;" data-i18n-skip>100%</span>
           </div>
         </div>
         <div>
@@ -5685,21 +5706,6 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:2px;">
               <button type="button" class="btn btn-sm hidden" id="btnGotoEngineDl" style="background:var(--purple);color:#fff;border:none;" onclick="gotoEngineDownload()">⬇ 前往环境管理下载适配引擎</button>
               <a class="btn btn-sm" id="updTelaLink" href="https://github.com/sfumato-ai/tela/releases" target="_blank" rel="noopener">前往 Tela 官方 Releases ↗</a>
-            </div>
-          </div>
-
-          <div class="upd-card" id="updSm75Card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <strong style="font-size:13.5px;">sm75 兼容引擎</strong>
-                <span class="upd-kind-badge">20 系显卡</span>
-                <span class="badge" id="sm75ProfileBadge">—</span>
-              </div>
-            </div>
-            <div style="font-size:12.5px;line-height:1.55;color:var(--ink-2);" id="sm75Summary">官方预编译包未编入 sm_75 内核，20 系装官方包跑不了；RTX 20 系用闲兔社区编译引擎 xiantuhenlan/Xiantu-Tela-RTX20（基于官方 v0.5.25 / CUDA 13.4，需驱动 R580+）。</div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:2px;">
-              <button type="button" class="btn btn-sm btn-blue" onclick="openSm75Download()">下载兼容引擎</button>
-              <a class="btn btn-sm" href="https://github.com/xiantuhenlan/Xiantu-Tela-RTX20" target="_blank" rel="noopener">前往 GitHub 仓库 ↗</a>
             </div>
           </div>
           </div>
@@ -6128,12 +6134,12 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
           </div>
           <div id="envEngineDownloads" class="hidden" style="display:flex;flex-direction:column;gap:9px;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);">
             <div style="font-size:12px;color:var(--ink-2);line-height:1.7;">
-              引擎包按显卡与驱动选择：<b>20 系显卡</b>用下方 sm75 兼容引擎（官方预编译包未编入 sm_75 内核，20 系装官方包跑不了，需用闲兔基于官方 0.5.25 编译的兼容包）；<b>30~50 系显卡</b>按驱动版本选 CUDA 13.4 或 CUDA 12.8（两版功能相同，仅运行库不同）。一键下载会自动测速多个下载源、选最快的下载并自动解压到 <code>engines/</code>；也可点下方按钮复制链接，用浏览器/下载器手动下载后把压缩包内容<b>直接解压到 <code>engines/</code></b>（该目录已是引擎根目录，不要再套一层文件夹）。<br /><b style="color:var(--purple);">为什么下载固定版本而不是最新版：</b>下载的是<b id="envPinVerNote">v0.6.0</b>（本程序开发时适配并实测过的引擎版本），不是 GitHub 最新版。引擎新版可能改动命令行参数、输出格式或预览协议，与本程序的能力探测和日志解析失配，导致功能异常。锁版本保证「下载即所测」；要升级引擎请先升级本程序。<b style="color:#d97706;">⚠️ 引擎目录必须纯英文、不含中文/空格，中文目录可能导致 tela 启动失败或读不到模型。</b>
+              引擎包按显卡与驱动选择：<b>20 系显卡</b>用下方 20 系显卡引擎（官方预编译包未编入 sm_75 内核，20 系装官方包跑不了，改用网盘分发的专用引擎包）；<b>30~50 系显卡</b>按驱动版本选 CUDA 13.4 或 CUDA 12.8（两版功能相同，仅运行库不同）。30~50 系的一键下载会自动测速多个下载源、选最快的下载并自动解压到 <code>engines/</code>；20 系显卡引擎通过夸克网盘分享，需在网盘页面手动下载后把压缩包内容<b>直接解压到 <code>engines/</code></b>（该目录已是引擎根目录，不要再套一层文件夹）。<br /><b style="color:var(--purple);">为什么下载固定版本而不是最新版：</b>下载的是<b id="envPinVerNote">v0.6.0</b>（本程序开发时适配并实测过的引擎版本），不是最新版。引擎新版可能改动命令行参数、输出格式或预览协议，与本程序的能力探测和日志解析失配，导致功能异常。锁版本保证「下载即所测」；要升级引擎请先升级本程序。<b style="color:#d97706;">⚠️ 引擎目录必须纯英文、不含中文/空格，中文目录可能导致 tela 启动失败或读不到模型。</b>
             </div>
             <div class="seg" id="envEngineCudaSeg">
               <button class="seg-item active" data-cuda="cu134" onclick="envSwitchCudaTab('cu134')" data-tip="CUDA 13.4 官方引擎，适合 RTX 30~50 系、驱动 R580 及以上">CUDA 13.4（30~50 系 · 驱动 R580+）</button>
               <button class="seg-item" data-cuda="cu12" onclick="envSwitchCudaTab('cu12')" data-tip="CUDA 12.8 官方引擎，适合 RTX 30~50 系、驱动 R570 及以上">CUDA 12.8（30~50 系 · 驱动 R570+）</button>
-              <button class="seg-item" data-cuda="sm75" onclick="envSwitchCudaTab('sm75')" data-tip="sm75 兼容引擎，专为 RTX 20 系显卡准备">sm75 兼容引擎（20 系显卡）</button>
+              <button class="seg-item" data-cuda="sm75" onclick="envSwitchCudaTab('sm75')" data-tip="20 系显卡引擎（sm75），专为 RTX 20 系显卡准备">20 系显卡引擎（sm75）</button>
             </div>
             <!-- CUDA 13.4 面板 -->
             <div class="env-cuda-pane" data-cuda-pane="cu134" style="display:flex;flex-direction:column;gap:8px;">
@@ -6155,13 +6161,12 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
                 <button class="btn btn-sm env-engine-aux-btn" onclick="envOpenInstallDir('cu12')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
               </div>
             </div>
-            <!-- sm75 兼容引擎面板：20 系显卡专用 -->
+            <!-- 20 系显卡引擎（sm75）面板：夸克网盘分享，手动下载 -->
             <div class="env-cuda-pane hidden" data-cuda-pane="sm75" style="display:flex;flex-direction:column;gap:8px;">
-              <div class="sub" style="line-height:1.6;">社区 sm75 兼容引擎（基于官方 tela v0.5.25 / CUDA 13.4）· 用于 <b>RTX 20 系（sm_75）</b>显卡 · 约 426 MB · 仓库 <a href="https://github.com/xiantuhenlan/Xiantu-Tela-RTX20" target="_blank" rel="noopener" style="color:var(--purple);">xiantuhenlan/Xiantu-Tela-RTX20 ↗</a><br /><b style="color:#d97706;">说明：</b>官方预编译包（cu134/cu128）只编了 sm_86/89/120、未含 sm_75 内核，20 系装官方包跑不了；此包由闲兔基于官方 0.5.25 源码编译，需驱动 R580+，是目前 20 系可用的预编译引擎。内含 CUDA 13.4 运行库，无需另装系统 CUDA。</div>
+              <div class="sub" style="line-height:1.6;">20 系显卡引擎（基于官方 tela v0.5.25 / CUDA 13.4 编译）· 用于 <b>RTX 20 系（sm_75）</b>显卡 · 约 426 MB · 夸克网盘分享 <a href="https://pan.quark.cn/s/4705a6f3c029" target="_blank" rel="noopener" style="color:var(--purple);">pan.quark.cn/s/4705a6f3c029 ↗</a><br /><b style="color:#d97706;">说明：</b>官方预编译包（cu134/cu128）只编了 sm_86/89/120、未含 sm_75 内核，20 系装官方包跑不了；此包基于官方 0.5.25 源码编译，需驱动 R580+，是目前 20 系可用的预编译引擎。内含 CUDA 13.4 运行库，无需另装系统 CUDA。网盘为分享页，需手动下载压缩包，下载后<b>直接解压到 <code>engines/</code></b>（不要再套一层文件夹）。</div>
               <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
-                <button class="btn btn-sm env-dl-btn" onclick="envEngineDownload('sm75')" data-tip="自动测速多个下载源，选最快的下载并解压到引擎目录">🚀 一键下载引擎</button>
-                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('sm75','github')" data-tip="复制官方 GitHub 下载地址到剪贴板">🔗 复制 GitHub 链接</button>
-                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('sm75','proxy')" data-tip="复制经 gh-proxy 加速的下载地址到剪贴板">🔗 复制 gh-proxy 加速链接</button>
+                <button class="btn btn-sm env-dl-btn" onclick="envOpenEngineLink('sm75')" data-tip="在新标签页打开夸克网盘分享页，手动下载引擎压缩包">🌐 打开网盘页面</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('sm75','pan')" data-tip="复制夸克网盘分享链接到剪贴板">🔗 复制网盘链接</button>
                 <button class="btn btn-sm env-engine-aux-btn" onclick="envOpenInstallDir('sm75')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
               </div>
             </div>
@@ -6338,6 +6343,24 @@ function toast(m) {
   // 错误/任务冲突提示停留更久，并允许点击立即关闭，避免一闪而过看不清。
   window._tt = setTimeout(() => el.classList.remove('show'), isErr ? 7000 : 2600);
   el.onclick = () => { clearTimeout(window._tt); el.classList.remove('show'); };
+}
+/* 屏幕正中半透明黑色提醒卡片：AI 改写等全局状态统一提示，自动淡出，点击可提前关闭。 */
+function jvCenterNote(text, ms) {
+  const old = document.getElementById('jvCenterNote');
+  if (old) old.remove();
+  const el = document.createElement('div');
+  el.id = 'jvCenterNote';
+  el.textContent = String(text || '');
+  el.style.cssText = 'position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);z-index:9999;'
+    + 'max-width:min(520px,72vw);padding:14px 26px;border-radius:12px;text-align:center;'
+    + 'background:rgba(10,8,20,.78);color:#F5F3FF;font-size:14px;font-weight:600;letter-spacing:.02em;'
+    + 'box-shadow:0 8px 32px rgba(0,0,0,.35);backdrop-filter:blur(4px);pointer-events:auto;cursor:default;'
+    + 'opacity:0;transition:opacity .18s ease;';
+  document.body.appendChild(el);
+  requestAnimationFrame(() => { el.style.opacity = '1'; });
+  const hide = () => { el.style.opacity = '0'; setTimeout(() => el.remove(), 200); };
+  const t = setTimeout(hide, Math.max(800, Number(ms) || 2600));
+  el.onclick = () => { clearTimeout(t); hide(); };
 }
 // 主窗口内核过旧时给一次统一风格提示（参数由后端启动时注入）；不阻塞使用。
 function stMaybeWarnOldBrowser() {
@@ -8844,6 +8867,8 @@ function setTask(t) {
   stSavePageScroll(_stCurPage);
   _stCurPage = isUp ? 'upscale' : t;
   stRestorePageScroll(_stCurPage, 1);
+  // 右侧栏随任务切换刷新（图像生成页只保留图像作品，其余页展示全部）。
+  if (typeof stRenderSide === 'function') stRenderSide();
 }
 
 function setSwapEngine(eng, opts = {}) {
@@ -10787,7 +10812,7 @@ function clearSwapMask() {
 // 全站拖入上传：与点击「选择 / + / 更换」复用同一上传与落位函数，不另起一套逻辑。
 const JV_DROP_ACCEPT = {
   jvSwVid: 'video/*', jvSwReplace: 'image/*', jvSwRefs: 'image/*',
-  jvExVid: 'video/*', jvExMedia: 'image/*,video/*,audio/*',
+  jvExVid: 'video/*,.safetensors', jvExMedia: 'image/*,video/*,audio/*',
   stMedia: 'image/*,video/*,audio/*', stImgMedia: 'image/*', stImgRefSlots: 'image/*',
   controlImage: 'image/*,video/*', extendFile: 'video/*,.safetensors',
   imageCanvas: 'image/*', imageMask: 'image/*',
@@ -10832,6 +10857,7 @@ function jvDropHintFor(target) {
   if (t === 'jvSwPin') return en ? 'Drop first-frame pin image' : '松手上传首帧画面';
 if (t === 'jvSwAudio') return en ? 'Drop audio here' : '松手导入音频';
 if (t === 'jvSwVid' || ['swapVid','rmVid','veVid','exVid','duVid'].includes(t)) return en ? 'Drop video here' : '松手导入视频';
+if (t === 'jvExVid') return en ? 'Drop source video / latent file' : '松手导入续写原片视频 / Latent 文件';
   if (t === 'jvSwReplace') return en ? 'Drop to replace main image' : '松手替换主图';
   if (t === 'jvSwRefs' || t === 'jvSwRefsAdd') return en ? 'Drop to add reference images' : '松手添加参考图';
   if (t === 'stMedia') return en ? 'Drop images / videos / audio' : '松手导入图片 / 视频 / 音频';
@@ -14041,8 +14067,9 @@ function jvPlaybackPref() {
   return p || JV_PLAYBACK_PREFS['loop-sound'];
 }
 function jvAssetVolumePref() {
-  const n = Number(localStorage.getItem('jvAssetVolume'));
-  return (Number.isFinite(n) && n >= 0 && n <= 1) ? n : 0.8;
+  const raw = localStorage.getItem('jvAssetVolume');
+  const n = Number(raw);
+  return (raw !== null && raw !== '' && Number.isFinite(n) && n >= 0 && n <= 1) ? n : 1;
 }
 function jvSetPlaybackPref(v) { if (JV_PLAYBACK_PREFS[v]) { localStorage.setItem('jvPlaybackPref', v); } }
 function jvSetAssetVolume(v) {
@@ -15939,29 +15966,6 @@ function fillSettingsModal() {
   }
   const autoUpdEl = document.getElementById('cfgAutoCheckUpdate');
   if (autoUpdEl) autoUpdEl.checked = c.auto_check_update !== false;
-  // sm75 兼容引擎卡片：显示当前显卡对应的引擎画像。
-  const sm75Badge = document.getElementById('sm75ProfileBadge');
-  const sm75Sum = document.getElementById('sm75Summary');
-  if (sm75Badge) {
-    // 架构以 doctor 探测为准（与采样/精度门禁同源），gpus[].gpu_cc 为兜底。
-    const gpu = (appStatus?.env?.gpus || [])[0] || {};
-    const cc = Number(appStatus?.env?.doctor?.gpu_cc || gpu.gpu_cc || gpu.cc || 0);
-    const isSm75 = cc === 75;
-    sm75Badge.textContent = isSm75 ? '当前适用' : (cc > 0 ? `sm_${cc}` : '未检测');
-    sm75Badge.className = 'badge' + (isSm75 ? ' b-green' : '');
-    if (sm75Sum) sm75Sum.textContent = isSm75
-      ? '当前显卡为 RTX 20 系（sm_75）。官方预编译包未编入 sm_75 内核，需用闲兔社区编译引擎 xiantuhenlan/Xiantu-Tela-RTX20（基于官方 v0.5.25 / CUDA 13.4，需驱动 R580+）。'
-      : '官方预编译包未编入 sm_75 内核；20 系显卡需用闲兔社区编译引擎 xiantuhenlan/Xiantu-Tela-RTX20（基于官方 v0.5.25），30~50 系用官方 Tela。';
-  }
-}
-
-// 设置页 → sm75 引擎下载：关设置、开环境管理、展开下载面板并切到 sm75 标签。
-async function openSm75Download() {
-  closeModal('settingsModal');
-  openEnvWizard(true);
-  const dl = document.getElementById('envEngineDownloads');
-  if (dl) dl.classList.remove('hidden');
-  envSwitchCudaTab('sm75');
 }
 
 // 更新弹窗 → 下载「本程序适配版本」的引擎：关设置、进环境管理、展开面板、切到当前显卡该用的标签。
@@ -17382,7 +17386,7 @@ async function envRefreshHwInfo() {
     // tela 引擎自带 CUDA 运行库，系统无需另装 CUDA。这里只表达「显卡支持哪个 tela 引擎 CUDA 版本」。
     const ccNum = parseInt(String(cc), 10) || 0;
     const cudaSupport = ccNum === 75
-      ? EV('sm75 兼容引擎（20 系）', 'sm75-compatible engine (RTX 20)')
+      ? EV('20 系显卡引擎（sm75）', 'RTX 20-series engine (sm75)')
       : ccNum >= 80
         ? EV('CUDA 13.4 / 12.8', 'CUDA 13.4 / 12.8')
         : EV('按驱动选择引擎版本', 'Pick engine build by driver');
@@ -17421,12 +17425,12 @@ async function envRefreshEngineCard() {
         : `<span style="color:var(--green);font-weight:700;">✓ ${escHtml(info.exe)}</span>`;
       const sm75Now = !!(info.engine_profile && info.engine_profile.sm75);
       const cudaTip = sm75Now
-        ? EV('当前为 sm75 兼容引擎（闲兔基于官方 tela v0.5.25 / CUDA 13.4 编译），适用于 RTX 20 系显卡；官方预编译包未编入 sm_75 内核，需驱动 R580+。', 'Currently a sm75-compatible engine (Xiantu build from official tela v0.5.25 / CUDA 13.4) for RTX 20-series GPUs; official prebuilt packages omit the sm_75 kernel, driver R580+ required.')
+        ? EV('当前为 20 系显卡引擎（sm75，基于官方 tela v0.5.25 / CUDA 13.4 编译），适用于 RTX 20 系显卡；官方预编译包未编入 sm_75 内核，需驱动 R580+。', 'Currently the RTX 20-series engine (sm75, built from official tela v0.5.25 / CUDA 13.4) for RTX 20-series GPUs; official prebuilt packages omit the sm_75 kernel, driver R580+ required.')
         : info.cuda_variant === 'cu128'
           ? EV('当前为 CUDA 12.8 构建，驱动 R570+ 可用，适用于 RTX 30/40/50 系（不含 20 系：官方包未编 sm_75 内核）。', 'CUDA 12.8 build, driver R570+, for RTX 30/40/50-series (not 20-series: official builds omit sm_75).')
           : info.cuda_variant === 'cu134'
             ? EV('当前为 CUDA 13.4 构建，需驱动 R580+，适用于 RTX 30/40/50 系（不含 20 系：官方包未编 sm_75 内核）。', 'CUDA 13.4 build, requires driver R580+, for RTX 30/40/50-series (not 20-series: official builds omit sm_75).')
-            : EV('引擎版本信息未知。20 系显卡需用 sm75 兼容引擎（官方包未编 sm_75 内核）；30~50 系按驱动选 CUDA 13.4（R580+）或 CUDA 12.8（R570+）。', 'Engine version unknown. 20-series needs the sm75-compatible engine; 30-50-series pick CUDA 13.4 (R580+) or CUDA 12.8 (R570+) by driver.');
+            : EV('引擎版本信息未知。20 系显卡需用 20 系显卡引擎（sm75，官方包未编 sm_75 内核）；30~50 系按驱动选 CUDA 13.4（R580+）或 CUDA 12.8（R570+）。', 'Engine version unknown. RTX 20-series needs the sm75 engine (official builds omit the sm_75 kernel); 30-50-series pick CUDA 13.4 (R580+) or CUDA 12.8 (R570+) by driver.');
       const gpuTip = cudaTip;
       box.innerHTML = `<div>${EV('引擎版本', 'Engine version')}：<b>${v}</b>${info.custom ? ` <span class="sub">${EV('（手动指定）', '(manually set)')}</span>` : ''}</div>` +
         `<div>${EV('路径', 'Path')}：${disk}</div><div class="sub" style="line-height:1.6;">${gpuTip}</div>`;
@@ -17524,7 +17528,19 @@ async function envCopyEngineLink(variant, source) {
       ta.value = url; document.body.appendChild(ta); ta.select();
       try { document.execCommand('copy'); } finally { ta.remove(); }
     }
-    toast(source === 'proxy' ? EV('gh-proxy 加速链接已复制', 'gh-proxy accelerated link copied') : EV('GitHub 下载链接已复制', 'GitHub download link copied'));
+    toast(source === 'proxy' ? EV('gh-proxy 加速链接已复制', 'gh-proxy accelerated link copied')
+      : source === 'pan' ? EV('网盘分享链接已复制', 'Pan share link copied')
+      : EV('GitHub 下载链接已复制', 'GitHub download link copied'));
+  } catch (e) { toast(e.message); }
+}
+
+// 在新标签页打开引擎下载页（sm75 网盘分享等）：地址统一从后端取。
+async function envOpenEngineLink(variant) {
+  try {
+    const r = await apiJson(`/api/env/engine/download-url?variant=${encodeURIComponent(variant)}&source=pan`);
+    const url = r.url || '';
+    if (!url) throw new Error(EV('未获取到下载地址', 'No download URL available'));
+    window.open(url, '_blank', 'noopener');
   } catch (e) { toast(e.message); }
 }
 
@@ -17534,7 +17550,7 @@ async function envEngineDownload(variant, useProxy = false) {
     envEngCursor = 0;
     // 两处「切换源 + 停止」按钮同时显示（引擎卡片区 + 日志框头部）。
     ['envEngineDlSwitch', 'envEngineDlStop', 'envLogSwitchDl', 'envLogStopDl'].forEach(id => document.getElementById(id)?.classList.remove('hidden'));
-    const dlName = variant === 'sm75' ? EV('sm75 兼容引擎', 'sm75-compatible engine') : (variant === 'cu12' ? 'CUDA 12.8' : 'CUDA 13.4');
+    const dlName = variant === 'sm75' ? EV('20 系显卡引擎', 'RTX 20-series engine') : (variant === 'cu12' ? 'CUDA 12.8' : 'CUDA 13.4');
     envLogLine({ t: new Date().toTimeString().slice(0, 8), msg: `开始下载 ${dlName} 引擎包，将并行测速 5 个源并选最快…`, msg_en: `Downloading ${dlName} engine package; testing 5 sources in parallel and picking the fastest...` });
     if (envEngTimer) clearInterval(envEngTimer);
     envEngTimer = setInterval(envPollEngineDl, 600);
@@ -17995,6 +18011,8 @@ function stSwitchPage(page) {
     task = 'video';
     if (typeof schedulePreview === 'function') schedulePreview(true);
   }
+  // 右侧栏随当前页刷新（图像生成页只保留图像作品，其余页展示全部）。
+  if (typeof stRenderSide === 'function') stRenderSide();
   // 悬浮滚动按钮：按页恢复各自位置（每页独立记忆、互不影响）。
   if (typeof window.jvDockApplyPage === 'function') window.jvDockApplyPage(page);
   // 页面激活 + 上述渲染完成后再还原本页滚动位置。
@@ -21044,7 +21062,7 @@ function stCloseMediaViewer() {
 
 /* ========== 富文本提示词：@ 引用 + 官方标签自动着色 ========== */
 const ST_TAG_RE = /<(Picture|Video|Audio)\s*(\d+)>/gi;
-const ST_SLOT_KEYS = { image: ['1','2','3','4','5','6','7','8','9'], video: ['q','w','e'], audio: ['a','s','d'] };
+const ST_SLOT_KEYS = { image: ['1','2','3','4','5','6','7','8','9','0','-','='], video: ['q','w','e'], audio: ['a','s','d'] };
 let _stAtCaret = null;   // 输入 @ 时光标位置，菜单点击后据此替换 @ 而不是插到开头
 
 function stCaretRange(rich) {
@@ -21067,7 +21085,8 @@ function stAtTokenFrom(range) {
 }
 function stAtTokenAt(range) {
   const token = stAtTokenFrom(range);
-  return token && /^[a-z0-9]{1,2}$/i.test(token.query) ? token : null;
+  // 图片 10-12 的快捷键是 0 / - / =，token 校验放行这三个符号
+  return token && /^[a-z0-9=\-]{1,2}$/i.test(token.query) ? token : null;
 }
 // @ 菜单数据源与快捷键统一走「含公共素材的全局视图排号」：
 // 公共素材占每种类型的头部，@1 即公共第 1 个素材，独立素材顺延；公共编辑视图只列公共素材。
@@ -22890,45 +22909,68 @@ function jvWorkTime(it) {
   }
   return it?.time_str || '—';
 }
+/* 视频时长文案（秒→如 5s / 11.5s）；来源与新手模式历史栏一致：seconds 优先，换人类视频用 duration。 */
+function stDurTxt(it) {
+  const dur = Number(it?.meta?.seconds ?? it?.meta?.duration ?? 0);
+  return dur > 0 ? (Math.round(dur * 10) / 10).toFixed(1).replace(/\.0$/, '') + 's' : '';
+}
+/* 生成耗时文案（分钟:秒，分钟可超过 60，不折成小时），与新手模式历史栏一致。 */
+function stElapsedTxt(it) {
+  const raw = Number(it?.meta?.elapsed_sec ?? it?.elapsed_sec ?? 0);
+  if (!isFinite(raw) || raw < 1) return '';
+  const total = Math.floor(raw);
+  return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+}
+/* 怀表图标（图像条目第三行用，样式对齐新手模式历史栏）。 */
+const ST_WATCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5V4M9.5 4h5"/><circle cx="12" cy="14" r="7.3"/><path d="M12 14V10M12 14l2.8 1.7"/></svg>';
 function stRenderSide() {
-  const items = galleryItems || [];
-  const newest = items[0];
-  const out = document.getElementById('stOutBlock');
-  if (out) {
-    out.innerHTML = newest
-      ? `<span class="st-thumb-wrap"><img class="st-last-thumb" src="${esc(newest.thumb || newest.url)}" data-name="${esc(newest.name)}" onclick="stOpenDetail(this.dataset.name)" title="点击查看大图" alt="${esc(newest.name)}" />${stIsVideoKind(newest) ? stPlayBadgeHtml() : ''}</span>`
-      : '<div class="st-out-empty">尚无成品<br/>生成后可在此预览</div>';
-  }
-  const info = document.getElementById('stGenInfo');
-  if (info) {
-    if (!newest) info.innerHTML = '';
-    else {
-      const prompt = String(newest.meta?.prompt || '').replace(/\s+/g, ' ').trim();
-      info.innerHTML = `
-        <div class="st-side-kv"><span>生成时间</span><b>${esc(jvWorkTime(newest))}</b></div>
-        <div class="st-side-kv"><span>生成用时</span><b>${esc(jvFmtDur(newest.meta?.elapsed_sec ?? newest.elapsed_sec))}</b></div>
-        <div class="st-side-kv"><span>文件名</span><b title="${esc(newest.name)}">${esc(newest.name)}</b></div>
-        <div class="st-side-kv"><span>提示词</span><b title="${esc(prompt)}">${esc(prompt.slice(0, 28) || '—')}</b></div>`;
-    }
-  }
-  const hist = document.getElementById('stHistory');
-  const historyHtml = items.length ? items.slice(0, 20).map(it => `
+  const all = galleryItems || [];
+  // 图像生成页右侧栏只展示图像作品（按扩展名过滤掉视频）；其余页面展示全部。
+  const onImagePage = task === 'image';
+  const items = onImagePage ? all.filter(x => !stIsVideoKind(x)) : all;
+  const ev = (zh, en) => (window.I18n?.language === 'en') ? en : zh;
+  const outHtmlOf = (n) => n
+    ? `<span class="st-thumb-wrap"><img class="st-last-thumb" src="${esc(n.thumb || n.url)}" data-name="${esc(n.name)}" onclick="stOpenDetail(this.dataset.name)" title="点击查看大图" alt="${esc(n.name)}" />${stIsVideoKind(n) ? stPlayBadgeHtml() : ''}</span>`
+    : '<div class="st-out-empty">尚无成品<br/>生成后可在此预览</div>';
+  const infoHtmlOf = (n) => {
+    if (!n) return '';
+    return `
+        <div class="st-side-kv"><span>${esc(ev('生成时间', 'Created'))}</span><b>${esc(jvWorkTime(n))}</b></div>
+        <div class="st-side-kv"><span>${esc(ev('生成用时', 'Elapsed'))}</span><b>${esc(jvFmtDur(n.meta?.elapsed_sec ?? n.elapsed_sec))}</b></div>
+        <div class="st-side-kv"><span>${esc(ev('视频时长', 'Video length'))}</span><b>${esc(stDurTxt(n) || '—')}</b></div>
+        <div class="st-side-kv"><span>${esc(ev('文件名', 'File name'))}</span><b title="${esc(n.name)}">${esc(n.name)}</b></div>`;
+  };
+  /* 历史记录每条：第一行文件名（无图标），第二行生成日期，第三行按类型区分：
+     视频=类型图标+时长；图像=图像图标+img+怀表+生成耗时。 */
+  const histHtmlOf = (list) => (list.length ? list.slice(0, 20).map(it => {
+    const third = stIsVideoKind(it)
+      ? `${stKindIconHtml(it)}${stDurTxt(it) ? `<span class="st-hist-dur">${esc(stDurTxt(it))}</span>` : ''}`
+      : `${stKindIconHtml(it)}<span class="st-hist-imgtxt">img</span><span class="st-hist-hg">${ST_WATCH_SVG}</span><span class="st-hist-el">${esc(stElapsedTxt(it) || '—')}</span>`;
+    return `
       <div class="st-hist-row" data-name="${esc(it.name)}" onclick="stOpenDetail(this.dataset.name)">
         <img class="st-hist-thumb" src="${esc(it.thumb || it.url)}" loading="lazy" alt="" />
         <div class="st-hist-txt">
-          <div class="st-hist-name" title="${esc(it.name)}">${stKindIconHtml(it)}${esc(it.name)}</div>
-          <div class="st-hist-sub">${esc(jvWorkTime(it))} · ${esc(jvFmtDur(it.meta?.elapsed_sec ?? it.elapsed_sec))}</div>
+          <div class="st-hist-name" title="${esc(it.name)}">${esc(it.name)}</div>
+          <div class="st-hist-sub">${esc(jvWorkTime(it))}</div>
+          <div class="st-hist-meta">${third}</div>
         </div>
         ${stAddBtnHtml(it.kind || 'video', it.name)}
-      </div>`).join('') : '暂无记录';
-  if (hist) hist.innerHTML = historyHtml;
-  // 超分页右侧历史栏复用同一份内容（主侧栏此时只是被 hidden，渲染照常）。
+      </div>`;
+  }).join('') : '暂无记录');
+  const newest = items[0];
+  const out = document.getElementById('stOutBlock');
+  if (out) out.innerHTML = outHtmlOf(newest);
+  const info = document.getElementById('stGenInfo');
+  if (info) info.innerHTML = infoHtmlOf(newest);
+  const hist = document.getElementById('stHistory');
+  if (hist) hist.innerHTML = histHtmlOf(items);
+  // 超分页右侧栏（upSide）独立渲染，不受图像页过滤影响，始终展示全部作品。
   const upHist = document.getElementById('upHistory');
-  if (upHist) upHist.innerHTML = historyHtml;
+  if (upHist) upHist.innerHTML = histHtmlOf(all);
   const upOut = document.getElementById('upOutBlock');
-  if (upOut) upOut.innerHTML = out ? out.innerHTML : '<div class="st-out-empty">尚无成品<br/>生成后可在此预览</div>';
+  if (upOut) upOut.innerHTML = outHtmlOf(all[0]);
   const upInfo = document.getElementById('upGenInfo');
-  if (upInfo) upInfo.innerHTML = info ? info.innerHTML : '';
+  if (upInfo) upInfo.innerHTML = infoHtmlOf(all[0]);
 }
 
 function stSelectGallery(name) {
@@ -24461,7 +24503,19 @@ function stInstallTooltipEngine() {
   let tip = document.getElementById('stTooltip');
   if (!tip) { tip = document.createElement('div'); tip.id = 'stTooltip'; document.body.appendChild(tip); }
   let timer = null;
+  // 拖动滑块（input[type=range]）时不弹 tooltip：气泡正好盖住滑块上方的实时数值。
+  let dragRange = null;
+  document.addEventListener('pointerdown', (e) => {
+    if (e.target.closest?.('input[type="range"]')) {
+      dragRange = e.target;
+      clearTimeout(timer);
+      tip.classList.remove('show');
+    }
+  }, true);
+  document.addEventListener('pointerup', () => { dragRange = null; }, true);
+  document.addEventListener('pointercancel', () => { dragRange = null; }, true);
   const show = (el) => {
+    if (dragRange) return;
     let text = el.getAttribute('data-tip') || el.getAttribute('title');
     if (!text) return;
     if (el.hasAttribute('data-tip-options') && el.tagName === 'SELECT') {
@@ -24485,6 +24539,8 @@ function stInstallTooltipEngine() {
   document.addEventListener('mouseover', (e) => {
     // 系统信息监控条（主界面 / 生成窗口 banner）不弹 tooltip：数值一直在变，悬浮提示只会挡视线。
     if (e.target.closest?.('.dev-strip')) { clearTimeout(timer); tip.classList.remove('show'); return; }
+    // 拖动滑块期间一律不弹（气泡遮挡滑块上方数值）
+    if (dragRange) { clearTimeout(timer); tip.classList.remove('show'); return; }
     const el = e.target.closest?.('[data-tip], [title]');
     if (!el) return;
     clearTimeout(timer);
@@ -25771,7 +25827,8 @@ function jvSwApiToggle() {
     jvSw.apiEnabled = true;
     try { localStorage.setItem(JV_SW_API_ENABLE_KEY, '1'); } catch (e) {}
     jvSwApiPaintEnabled();
-    if (jvSw.autoPrompt) { jvSwAnalyzeRole(true); jvSwAnalyzeTarget(true); }
+    // 开启 AI 改写后立即执行一次完整改写（识别 + 整体改写），结果用屏幕中央卡片告知成败
+    jvSwRunRewritePipeline({ force: true });
   } else {
     jvSw.apiEnabled = false;
     try { localStorage.setItem(JV_SW_API_ENABLE_KEY, '0'); } catch (e) {}
@@ -25785,6 +25842,38 @@ function jvSwApiTestStatus(msg, cls) {
   if (!el) return;
   el.textContent = msg;
   el.className = 'jv-sw-api-status' + (cls ? ' ' + cls : '');
+}
+/* AI 改写统一流水线（人物替换 / 动作迁移 / 数字人共用一套逻辑，改写系统提示词由后端按玩法各自区分）：
+   识别参考图外观 + 原片人物 + 整体改写提示词；进行中由 jvSw._rewritePipeline 记录，
+   「开始生成」据此判断：改写中→卡片提示等待；已改写且提示词未变→缓存命中立即开始。 */
+async function jvSwRunRewritePipeline(opts) {
+  opts = opts || {};
+  if (!jvSw.apiEnabled || !jvSw.autoPrompt) return;
+  if (jvSw._rewritePipeline) return jvSw._rewritePipeline;
+  const run = (async () => {
+    jvCenterNote(jvSwEV('正在 AI 改写提示词…', 'AI rewriting the prompt…'), 2600);
+    try {
+      jvSw._retrying = true; jvSwSyncToolLabels();
+      try {
+        await jvSwAnalyzeRole(!!opts.force);
+        await jvSwAnalyzeTarget(!!opts.force);
+        await jvSwRewritePrompt(true);
+      } finally {
+        jvSw._retrying = false; jvSwSyncToolLabels();
+      }
+      const ok = !!(jvSw.useAiRewrite && jvSwAiRewrite && jvSwAiRewriteKey === jvSwAiRewriteCacheKey());
+      jvCenterNote(ok
+        ? jvSwEV('✨ AI 改写成功 · 现在可以直接开始生成', '✨ AI rewrite done · ready to generate')
+        : jvSwEV('⚠️ AI 改写未成功 · 将沿用本地六段式提示词', '⚠️ AI rewrite failed · the local six-section prompt will be used'), 3200);
+    } finally {
+      jvSw._rewritePipeline = null;
+      // 预览提示词窗口若开着，改写结束后自动把等待占位刷新为真实内容
+      const modal = jvSwPaneEl('jvSwPromptModal');
+      if (modal && !modal.classList.contains('jv-sw-hidden')) jvSwPreviewPrompt();
+    }
+  })();
+  jvSw._rewritePipeline = run;
+  return run;
 }
 async function jvSwApiTest() {
   const f = jvSwApiForm();
@@ -25906,7 +25995,9 @@ async function jvSwAnalyzeRole(force) {
           jvSw.bgDesc = bg;
           if (desc && jvSw.curPane === pane && jvSwPaneEl('jvSwPromptModal') && !jvSwPaneEl('jvSwPromptModal').classList.contains('jv-sw-hidden')) jvSwPreviewPrompt();
           jvSwSetPromptStatus(desc ? 'ok' : 'warn', jvSwEV(desc ? '已识别角色外观（AI 视觉模型）' : '未能识别出角色外观特征，请检查参考图', desc ? 'Character appearance detected' : 'Could not detect appearance; check the reference image'));
-          if (force && typeof toast === 'function') toast(jvSwEV(desc ? '已识别新角色外观' : '未能识别出角色外观特征，请检查参考图', desc ? 'Character appearance detected' : 'Could not detect appearance; check the reference image'));
+          if (force && typeof jvCenterNote === 'function') jvCenterNote(desc
+            ? jvSwEV('✨ 已识别新的角色外观', '✨ New character appearance detected')
+            : jvSwEV('⚠️ 未能识别出角色外观特征，请检查参考图', '⚠️ Could not detect appearance; check the reference image'), 2600);
         } else if (desc && jvSw.curPane === pane && jvSwPaneEl('jvSwPromptModal') && !jvSwPaneEl('jvSwPromptModal').classList.contains('jv-sw-hidden')) {
           jvSwPreviewPrompt();
         }
@@ -25915,7 +26006,7 @@ async function jvSwAnalyzeRole(force) {
           if (jvSw.refs[0]?.path === r.path) { jvSw.roleDesc = ''; jvSw.bgDesc = ''; jvSw.descForPath = ''; }
           const errMsg = err?.message || String(err || '');
           jvSwSetPromptStatus('warn', jvSwEV('外观识别失败（会影响换人效果）：', 'Appearance detection failed: ') + errMsg);
-          if (force && typeof toast === 'function') toast(jvSwEV('新角色外观识别失败（会影响换人效果）：', 'Appearance detection failed (affects replacement quality): ') + errMsg);
+          if (force && typeof jvCenterNote === 'function') jvCenterNote(jvSwEV('⚠️ 新角色外观识别失败（会影响换人效果）：', '⚠️ Appearance detection failed (affects replacement quality): ') + errMsg, 4000);
           break; // 首张失败通常是未配 API 或视觉模型不可用，后续不再逐个重试
         }
         // 其余参考图静默失败，未配 API 时不重复弹错
@@ -25941,7 +26032,7 @@ async function jvSwAnalyzeTarget(force) {
       if (jvSw.curPane === pane && jvSwPaneEl('jvSwPromptModal') && !jvSwPaneEl('jvSwPromptModal').classList.contains('jv-sw-hidden')) jvSwPreviewPrompt();
     } catch (err) {
       if (jvSw.vid?.path === vid.path) { jvSw.targetDesc = ''; jvSw.vidDescForPath = ''; }
-      if (force && typeof toast === 'function') toast(jvSwEV('原片人物识别失败：', 'Source person detection failed: ') + (err?.message || err));
+      if (force && typeof jvCenterNote === 'function') jvCenterNote(jvSwEV('⚠️ 原片人物识别失败：', '⚠️ Source person detection failed: ') + (err?.message || err), 4000);
     } finally {
       jvSw._targetPromise = null;
     }
@@ -26122,7 +26213,83 @@ function jvSwPickAt(i) {
 function jvSwPromptRichInput() {
   jvSwHighlightTags();
   jvSwSyncPromptMirror();
+  if (jvSwTryAutoAt()) return;
   jvSwPromptRichCheckAt();
+}
+/* @快捷键直引（与新手模式提示词框同一套按键表）：@1~9 图片、@q 视频原片，输入即插入素材卡片 */
+function jvSwAtTokenAt() {
+  const rich = jvSwPromptRich();
+  const sel = window.getSelection();
+  if (!rich || !sel || !sel.rangeCount || !sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  if (!rich.contains(r.startContainer)) return null;
+  let node = r.startContainer, off = r.startOffset;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    const prev = node.childNodes[off - 1];
+    if (!prev || prev.nodeType !== Node.TEXT_NODE) return null;
+    node = prev; off = prev.nodeValue.length;
+  }
+  const m = /@([^@\s]*)$/.exec(node.nodeValue.slice(0, off));
+  return m && /^[0-9a-z=\-]{1,2}$/i.test(m[1]) ? { node, start: off - m[0].length, end: off, query: m[1] } : null;
+}
+function jvSwMatchAtKey(query) {
+  const q = String(query).toLowerCase();
+  const refs = (jvSw.refs || []).slice(0, 7);
+  for (let i = 0; i < refs.length; i++) {
+    if ((ST_SLOT_KEYS.image[i] || '').toLowerCase() === q) return { kind: 'image', n: i + 1 };
+  }
+  if (jvSw.vid && (ST_SLOT_KEYS.video[0] || '').toLowerCase() === q) return { kind: 'video', n: 1 };
+  return null;
+}
+function jvSwTryAutoAt() {
+  const rich = jvSwPromptRich();
+  if (!rich) return false;
+  const token = jvSwAtTokenAt();
+  if (!token) return false;
+  const hit = jvSwMatchAtKey(token.query);
+  if (!hit) return false;
+  const sel = window.getSelection();
+  const r = document.createRange();
+  r.setStart(token.node, token.start);
+  r.setEnd(token.node, token.end);
+  r.deleteContents();
+  const tn = document.createTextNode(`<${{ image: 'Picture', video: 'Video' }[hit.kind]} ${hit.n}> `);
+  r.insertNode(tn);
+  r.setStartAfter(tn); r.collapse(true);
+  try { sel.removeAllRanges(); sel.addRange(r); } catch (_) {}
+  jvSwCloseAtPop();
+  jvSwPromptRichInput();
+  return true;
+}
+/* 复制/剪切：把选区序列化成纯文本，素材卡片还原为 <Picture N>（与新手模式提示词框同一行为）。 */
+function jvSwOnPromptCopy(e) {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const rich = jvSwPromptRich();
+  if (!rich) return;
+  const range = sel.getRangeAt(0);
+  if (!rich.contains(range.commonAncestorContainer)) return;
+  const frag = range.cloneContents();
+  const walk = node => {
+    let out = '';
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) out += child.nodeValue;
+      else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.classList?.contains('st-ref-tag')) out += child.dataset.tag || '';
+        else if (child.tagName === 'BR') out += '\n';
+        else if (child.tagName === 'DIV' || child.tagName === 'P') out += '\n' + walk(child);
+        else out += walk(child);
+      }
+    }
+    return out;
+  };
+  const text = walk(frag).replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', text);
+  if (e.type === 'cut') {
+    range.deleteContents();
+    jvSwPromptRichInput();
+  }
 }
 function jvSwPromptRichKeyDown(e) {
   if (!jvSwAtOpen) return;
@@ -26187,6 +26354,23 @@ function jvSwAiRewriteCacheKey() {
     (jvSw.refs || []).map(x => x.path).join('|'),
   ]);
 }
+const JV_SW_REASONING_LEAK_RE = /^(?:i need|i will|i'll|i should|let me|let's|okay|ok[,.]|alright|the user(?:'s)? (?:wants|instruction|request|asks)|looking at|reading the|so this is|first[, ]|step \d|we need to|to do this)/i;
+/* AI 只负责六段式里的 detailed_description 段：校验模型输出必须是干净的一段正文，
+   推理过程、六段标题、列表式分析、截断（结尾不是完整标点）一律拒收，回退本地默认六段式。 */
+function jvSwSanitizeAiSection(raw) {
+  let t = String(raw || '').trim();
+  if (!t) return '';
+  t = t.replace(/^<rewrite>/i, '').replace(/<\/rewrite>$/i, '').trim();
+  t = t.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```$/, '').trim();
+  t = t.replace(/^detailed_description\s*:\s*/i, '').trim();
+  if (t.length < 20 || t.length > 2600) return '';
+  if (JV_SW_H3_SECTIONS.some(h => t.toLowerCase().includes(h))) return '';
+  if (JV_SW_REASONING_LEAK_RE.test(t)) return '';
+  if (/^\s*(?:\d+[.)]\s+|[-*]\s+)/m.test(t)) return '';
+  if (t.split('\n').filter(s => s.trim()).length > 8) return '';
+  if (!/[.!?。"'”’)\]]$/.test(t)) return '';
+  return t;
+}
 async function jvSwRewritePrompt(force) {
   if (!jvSw.autoPrompt || !jvSw.apiEnabled) return '';
   const key = jvSwAiRewriteCacheKey();
@@ -26199,24 +26383,26 @@ async function jvSwRewritePrompt(force) {
     swap_engine: jvSw.curPane === 'avatar' ? 'avatar' : (jvSw.curPane === 'remake' ? 'motion_transfer' : 'viggle_swap'),
     asset_type: jvSw.assetType,
     // 引擎实测要求英文六段式契约，AI 改写固定输出英文；中文界面在预览窗提供中文逻辑对照
-    lang: 'en'
+    lang: 'en',
+    // 本地六段式基础稿：AI 只改写 detailed_description 段，其余五段保持默认规范格式
+    base_prompt: jvSwLocalSixSection()
   };
-  jvSwSetPromptStatus('busy', jvSwEV('正在 AI 改写提示词…', 'AI rewriting prompt…'));
+  jvSwSetPromptStatus('busy', jvSwEV('正在 AI 改写 detailed_description 段…', 'AI rewriting the detailed_description section…'));
   try {
     const res = await apiJson('/api/rewrite-swap-prompt', { method: 'POST', body: JSON.stringify(body) });
-    const txt = String(res?.prompt || '').trim();
-    if (txt) {
-      jvSwAiRewrite = txt; jvSwAiRewriteKey = jvSwAiRewriteCacheKey();
+    const section = jvSwSanitizeAiSection(res?.section || res?.prompt || '');
+    if (section) {
+      jvSwAiRewrite = section; jvSwAiRewriteKey = jvSwAiRewriteCacheKey();
       jvSw.useAiRewrite = true;
       if (jvSw.paneState?.[jvSw.curPane]) jvSw.paneState[jvSw.curPane].useAiRewrite = true;
-      jvSwSetPromptStatus('ok', jvSwEV('✨ AI 已改写（英文六段式）', '✨ AI rewritten (English six-section)'));
-      return txt;
+      jvSwSetPromptStatus('ok', jvSwEV('✨ AI 已改写 detailed_description 段（其余五段保持默认规范）', '✨ AI rewrote the detailed_description section (other five sections stay default)'));
+      return section;
     }
-    jvSwSetPromptStatus('warn', jvSwEV('AI 改写未返回内容，沿用本地六段式', 'AI rewrite returned nothing; using local six-section'));
+    jvSwSetPromptStatus('warn', jvSwEV('AI 返回的段落格式不合法（可能是思考过程或未写完），已沿用本地六段式', 'AI returned an invalid section (reasoning leak or truncated); using local six-section'));
   } catch (e) {
     const errMsg = e?.message || String(e || '');
     jvSwSetPromptStatus('warn', jvSwEV('AI 改写失败，沿用本地六段式：', 'AI rewrite failed; using local six-section: ') + errMsg);
-    if (force && typeof toast === 'function') toast(jvSwEV('AI 改写失败：', 'AI rewrite failed: ') + errMsg);
+    if (force && typeof jvCenterNote === 'function') jvCenterNote(jvSwEV('⚠️ AI 改写失败：', '⚠️ AI rewrite failed: ') + errMsg, 4000);
   }
   return '';
 }
@@ -26359,13 +26545,22 @@ function jvSwAvatarSixSectionPrompt(raw, isDefault) {
     musicLine
   ].filter(Boolean).join('\n');
 }
-function jvSwFinalPrompt() {
+function jvSwAiSectionActive() {
+  return !!(jvSw.useAiRewrite && jvSwAiRewrite && jvSwAiRewriteKey === jvSwAiRewriteCacheKey());
+}
+/* 把 AI 改写段拼进本地六段式：只替换 detailed_description 段正文，其余五段与段落结构永远是默认规范格式。 */
+function jvSwSpliceAiSection(base, section) {
+  const body = String(section || '').trim();
+  if (!body) return '';
+  const re = /(detailed_description:\n)([\s\S]*?)(\n\s*overall_soundscape:)/;
+  if (!re.test(base)) return '';
+  return base.replace(re, (m, a, _old, c) => a + body + c);
+}
+function jvSwLocalSixSection() {
   const pane = jvSw.curPane === 'avatar' ? 'avatar' : (jvSw.curPane === 'remake' ? 'remake' : 'swap');
   const defaultOneLine = jvSwDefaultPromptFor(pane);
   const raw = jvSwSyncPromptMirror().trim() || defaultOneLine;
   if (!jvSw.autoPrompt) return pane === 'swap' ? raw : jvSwNormalizeRemakePrompt(raw);
-  // AI 整体改写默认不参与：仅当用户主动点「AI 兜底改写」时才替换本地完整六段式。
-  if (jvSw.useAiRewrite && jvSwAiRewrite && jvSwAiRewriteKey === jvSwAiRewriteCacheKey()) return jvSwAiRewrite;
   const norm = s => String(s || '').replace(/[\s，。,.：:；;！!？?、()（）"'\-]/g, '').toLowerCase();
   const isDefault = norm(raw) === norm(defaultOneLine);
   if (pane === 'avatar') return jvSwAvatarSixSectionPrompt(raw, isDefault);
@@ -26373,6 +26568,11 @@ function jvSwFinalPrompt() {
   // 用户自己写的完整六段式提示词直接尊重，不再二次拆分补全
   if (!isDefault && JV_SW_H3_SECTIONS.every(h => raw.toLowerCase().includes(h))) return raw;
   return jvSwSwapSixSectionPrompt(raw, isDefault);
+}
+function jvSwFinalPrompt() {
+  const local = jvSwLocalSixSection();
+  if (!jvSwAiSectionActive()) return local;
+  return jvSwSpliceAiSection(local, jvSwAiRewrite) || local;
 }
 /* 人物替换（Viggle Remake --remake on）实测约束：引擎要求英文六段式契约 + 具体可辨识外貌描述，
    中文提示词会导致角色绑定失效并退回原视频人物。中文界面在预览窗提供中文逻辑对照，实际下发英文。 */
@@ -26560,12 +26760,16 @@ function jvSwRenderPromptPreview() {
           : '分工：<Picture 1> 锁定角色身份、面容、发型、服饰与配饰（fully_preserved）；<Video 1> 提供镜头、背景、光影、动作、表情、口型与时序（fully_preserved / motion_preserved）；<Subject 1> 以 <Picture 1> 的外貌出现在 <Video 1> 主表演者位置，原声 1:1 复用。\n\n')
       + '[实际下发提示词]\n' + sep + '\n'
     : sep + '\n';
-  const aiUsed = !!(jvSw.useAiRewrite && jvSwAiRewrite && jvSwAiRewriteKey === jvSwAiRewriteCacheKey());
+  const aiUsed = jvSwAiSectionActive();
   const srcLine = jvSwLang() === 'zh'
-    ? (aiUsed ? '✨ 提示词来源：AI 改写结果（英文六段式）\n' : '🤖 提示词来源：本地自动完善（英文六段式，AI 改写未启用）\n')
-    : (aiUsed ? '✨ Prompt source: AI rewrite (English six-section)\n' : '🤖 Prompt source: Local six-section (AI rewrite off)\n');
-  box.textContent = srcLine + zhNote + jvSwFinalPrompt()
-    + (neg ? '\n\n[负向提示词]\n' + neg : '')
+    ? (aiUsed
+      ? '✨ 提示词来源：默认六段式规范格式 + AI 改写 detailed_description 段（仅紫色底纹一段为 AI 内容）\n'
+      : '🤖 提示词来源：本地自动完善（英文六段式规范格式）\n')
+    : (aiUsed
+      ? '✨ Prompt source: default six-section format + AI-rewritten detailed_description (only the highlighted paragraph is AI content)\n'
+      : '🤖 Prompt source: Local six-section (default format)\n');
+  const promptText = jvSwFinalPrompt();
+  const tail = (neg ? '\n\n[负向提示词]\n' + neg : '')
     + '\n\n' + sep + '\n'
     + `[${jvSwT('本次参数', 'Parameters')}] `
     + `${jvSwT('链路', 'Pipeline')}=${p.swap_engine}${isMotion ? jvSwT('（动作迁移）', ' (motion transfer)') : (isAvatar ? jvSwT('（数字人）', ' (avatar)') : '')}`
@@ -26575,15 +26779,33 @@ function jvSwRenderPromptPreview() {
     + ` · ${jvSwT('尺寸', 'Size')}=${p.size || (p.aspect + '/' + p.mp)}`
     + ` · ${jvSwT('时长', 'Duration')}=${p.duration_mode === 'full' ? (isAvatar ? jvSwT('完整音频', 'Full audio') : jvSwT('完整视频', 'Full')) : jvSwT('5秒试片', '5s test')}`
     + ` · ${jvSwT('预览', 'Preview')}=${p.preview_mode}`;
+  // 只高亮 AI 改写的 detailed_description 段正文，其余五段保持默认样式
+  let promptHtml = esc(promptText);
+  if (aiUsed && promptText) {
+    const m = promptText.match(/(detailed_description:\n)([\s\S]*?)(\n\s*overall_soundscape:)/);
+    if (m) {
+      promptHtml = esc(promptText.slice(0, m.index + m[1].length))
+        + `<span class="jv-ai-rewritten">${esc(m[2])}</span>`
+        + esc(promptText.slice(m.index + m[1].length + m[2].length));
+    }
+  }
+  box.innerHTML = esc(srcLine + zhNote) + promptHtml + esc(tail);
   jvSwSyncToolLabels();
 }
 async function jvSwPreviewPrompt() {
-  if (jvSw._retrying) return;
   const pane = jvSw.curPane;
   const box = jvSwPaneEl('jvSwPromptPreview');
   if (!box) return;
   jvSwPaneEl('jvSwPromptModal')?.classList.remove('jv-sw-hidden');
   if (jvSw.paneState[pane]) { jvSw.paneState[pane].promptOpen = true; jvSw.paneState[pane].promptPreviewText = box.textContent || ''; }
+  if (jvSw._rewritePipeline || jvSw._retrying) {
+    // 改写进行中也允许打开预览：显示动态等待占位，改写结束后由流水线自动刷新为真实内容。
+    box.innerHTML = '<div class="jv-rewrite-waiting"><span class="jv-rewrite-spinner"></span>'
+      + esc(jvSwEV('正在 AI 改写提示词，请稍后…', 'AI rewriting the prompt, please wait…'))
+      + '<span class="jv-rewrite-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></div>';
+    jvSwSyncToolLabels();
+    return;
+  }
   jvSwRenderPromptPreview();
   if (jvSw.paneState[pane]) jvSw.paneState[pane].promptPreviewText = jvSwPaneEl('jvSwPromptPreview')?.textContent || '';
 }
@@ -26596,8 +26818,8 @@ async function jvSwRetryRewrite() {
   jvSwSyncToolLabels();
   const pane = jvSw.curPane;
   const box = jvSwPaneEl('jvSwPromptPreview');
-  jvSwSetPromptStatus('busy', jvSwEV('正在重试 AI 外观识别与整体改写…', 'Retrying AI detection and rewrite…'));
-  if (box) box.textContent = jvSwEV('正在重试 AI 外观识别与整体改写…', 'Retrying AI detection and rewrite…');
+  jvSwSetPromptStatus('busy', jvSwEV('正在重新识别并改写 detailed_description 段…', 'Re-detecting and rewriting the detailed_description section…'));
+  if (box) box.textContent = jvSwEV('正在重新识别并改写 detailed_description 段…', 'Re-detecting and rewriting the detailed_description section…');
   try {
     jvSwAiRewrite = ''; jvSwAiRewriteKey = '';
     await jvSwAnalyzeRole(true);
@@ -26608,6 +26830,16 @@ async function jvSwRetryRewrite() {
     jvSw._retrying = false;
     jvSwSyncToolLabels();
   }
+}
+/* 恢复默认：撤销 AI 改写，回到本地默认六段式提示词（其余五段与段落结构永远是默认格式） */
+function jvSwResetPromptDefault() {
+  jvSw.useAiRewrite = false;
+  if (jvSw.paneState?.[jvSw.curPane]) jvSw.paneState[jvSw.curPane].useAiRewrite = false;
+  jvSwAiRewrite = ''; jvSwAiRewriteKey = '';
+  jvSwSetPromptStatus('ok', jvSwEV('已恢复默认六段式提示词', 'Default six-section prompt restored'));
+  jvSwRenderPromptPreview();
+  if (jvSw.paneState?.[jvSw.curPane]) jvSw.paneState[jvSw.curPane].promptPreviewText = jvSwPaneEl('jvSwPromptPreview')?.textContent || '';
+  toast(jvSwEV('已恢复默认六段式提示词', 'Restored the default six-section prompt'));
 }
 function jvSwClosePromptPreview() {
   jvSwPaneEl('jvSwPromptModal')?.classList.add('jv-sw-hidden');
@@ -27067,6 +27299,7 @@ function jvSwClipDuration() {
 }
 async function jvSwStart() {
   if (jvSw.running) return jvSwCancel();
+  if (jvSw.submitting) return;
   const isAvatar = jvSw.curPane === 'avatar';
   if (isAvatar && !jvSw.audio) return toast(jvSwEV('请先上传数字人音频', 'Upload the avatar audio first'));
   if (!isAvatar && !jvSw.vid) return toast(jvSw.curPane === 'remake'
@@ -27078,17 +27311,25 @@ async function jvSwStart() {
   const overPics = jvSwParseSwapMap(jvSwSyncPromptMirror(), 9).filter(x => x.pic > Math.min(jvSw.refs.length, 7));
   if (overPics.length) toast(jvSwEV('提示词里提到 ' + overPics.map(x => '图' + x.pic).join('、') + '，但只上传了 ' + jvSw.refs.length + ' 张参考图，对应项已忽略',
     `Prompt mentions ${overPics.map(x => 'Image ' + x.pic).join(', ')}, but only ${jvSw.refs.length} reference image(s) were uploaded; ignored`));
-  // 生成前确保所有参考图的外观描述到位（多人替换时每张图都要锁定各自身份）
-  if (jvSw.refs.some(r => !jvSw.roleDescs[r.path])) {
-    jvSwSetProgress(1, jvSwEV('正在识别参考图角色外观', 'Detecting character appearance'));
-    await jvSwAnalyzeRole(false);
+  // AI 改写统一逻辑：改写只发生在「开启 AI 改写开关」与「预览提示词窗口点重新改写」两个时机。
+  // 开始生成绝不触发改写、绝不排队等待：改写进行中→仅卡片提示，本次点击不记录，
+  // 改写完成后由用户手动点击开始；改写未成功也不阻塞生成（沿用本地六段式提示词）。
+  if (jvSw.apiEnabled && jvSw.autoPrompt && jvSw._rewritePipeline) {
+    return jvCenterNote(jvSwEV('正在 AI 改写提示词，请稍候… 改写完成后请再点击「开始生成」',
+      'AI rewrite in progress… please click Generate again after it finishes'), 3400);
   }
-  if (!isAvatar && jvSw.vid && (!jvSw.targetDesc || jvSw.vidDescForPath !== jvSw.vid.path)) {
-    jvSwSetProgress(2, jvSwEV('正在识别原片人物', 'Detecting source person'));
-    await jvSwAnalyzeTarget(false);
+  if (jvSw.apiEnabled && !jvSw.autoPrompt) {
+    if (jvSw.refs.some(r => !jvSw.roleDescs[r.path])) {
+      jvSwSetProgress(1, jvSwEV('正在识别参考图角色外观', 'Detecting character appearance'));
+      await jvSwAnalyzeRole(false);
+    }
+    if (!isAvatar && jvSw.vid && (!jvSw.targetDesc || jvSw.vidDescForPath !== jvSw.vid.path)) {
+      jvSwSetProgress(2, jvSwEV('正在识别原片人物', 'Detecting source person'));
+      await jvSwAnalyzeTarget(false);
+    }
   }
   jvSwSyncPinUI();
-  // 默认用本地完整六段式生成；AI 整体改写仅在用户主动点「AI 兜底改写」时启用。
+  // 默认用本地完整六段式生成；AI 只改写 detailed_description 段，其余五段保持本地默认格式。
   const payload = jvSwBuildPayload(true);
   const isMotion = payload.pane === 'remake';
   if (jvSw.cfgMode === 'auto' && !(isAvatar ? jvSw.installed.anyRef2va : jvSw.installed.anyViggleSwap)) {
@@ -27710,12 +27951,30 @@ function jvExSetSegMode(mode) {
   jvExRefreshSegCount();
 }
 function jvExOnManualSeg() {
-  jvEx.segFrames = Number(jvExEl('jvExSegFrames')?.value) || 175;
-  jvEx.segOverlap = Number(jvExEl('jvExSegOverlap')?.value) || 0;
+  // 滑块 step=17 只落在 17k+5 合法帧网格上（对齐 H3 生成网格，避免任意值导致生成失败）；
+  // 这里再统一吸附一次，防止程序赋值越网。
+  const wf = jvExSnapWf(Number(jvExEl('jvExSegFrames')?.value) || 175);
+  const wo = jvExSnapWo(Number(jvExEl('jvExSegOverlap')?.value) || 39, wf);
+  jvEx.segFrames = wf;
+  jvEx.segOverlap = wo;
+  const s = jvExEl('jvExSegFrames'), o = jvExEl('jvExSegOverlap');
+  if (s && Number(s.value) !== wf) s.value = String(wf);
+  if (o && Number(o.value) !== wo) o.value = String(wo);
   const a = jvExEl('jvExSegFramesVal'), b = jvExEl('jvExSegOverlapVal');
   if (a) a.textContent = jvEx.segFrames;
   if (b) b.textContent = jvEx.segOverlap;
   jvExRefreshSegCount();
+}
+/* 重置按钮：每段帧数 / 段间重叠帧数各自恢复默认值（对齐专业模式分段面板的交互）。 */
+function jvExResetSegVal(kind) {
+  if (kind === 'frames') {
+    jvEx.segFrames = 175;
+    const s = jvExEl('jvExSegFrames'); if (s) s.value = '175';
+  } else {
+    jvEx.segOverlap = 39;
+    const o = jvExEl('jvExSegOverlap'); if (o) o.value = '39';
+  }
+  jvExOnManualSeg();
 }
 /* 分段数量 UI：自动分段走 /api/preview-cmd 的权威预测（同 predict_auto_beats 判据）；
    手动分段用与后端一致的 17k+5 对齐与窗口计数公式，本地实时算出分了几段。 */
@@ -27801,14 +28060,32 @@ function jvExOnSeconds() {
   const f = jvExEl('jvExDurFrames'); if (f) f.value = String(jvEx.durFrames);
   jvExSyncTransitionUI();
 }
-function jvExOnDurFrames() {
-  const raw = Math.max(22, Math.min(2885, Number(jvExEl('jvExDurFrames')?.value) || 124));
-  const fr = 17 * Math.max(1, Math.round((raw - 5) / 17)) + 5;
+/* 续写时长帧数：编辑过程中完全自由（输入与上下箭头都不回写、不吸附），失焦时按就近原则吸附到 17k+5 帧网格。 */
+function jvExOnDurFramesInput() {
+  const raw = Number(jvExEl('jvExDurFrames')?.value);
+  if (!Number.isFinite(raw) || raw <= 0) return; // 编辑中间态（空/半个数字）不动状态，等失焦处理
+  const clamped = Math.max(22, Math.min(2885, Math.round(raw)));
+  jvEx.durFrames = clamped;
+  jvEx.seconds = jvExFramesToSeconds(clamped);
+  jvExSyncTransitionUI();
+}
+function jvExOnDurFramesBlur() {
+  const el = jvExEl('jvExDurFrames');
+  const raw = Number(el?.value);
+  if (!Number.isFinite(raw) || raw <= 0) { // 空值或非法输入：恢复当前有效帧数
+    if (el) el.value = String(jvEx.durFrames);
+    jvExSyncTransitionUI();
+    return;
+  }
+  // 就近吸附：更接近向上取整就向上，更接近向下取整就向下（17k+5 帧网格）
+  const kDown = Math.max(1, Math.floor((raw - 5) / 17));
+  const down = 17 * kDown + 5, up = 17 * (kDown + 1) + 5;
+  const snap = (raw - down) <= (up - raw) ? down : up;
+  const fr = Math.max(22, Math.min(2885, snap));
   jvEx.durFrames = fr;
   jvEx.seconds = jvExFramesToSeconds(fr);
-  const s = jvExEl('jvExSeconds'), f = jvExEl('jvExDurFrames');
-  if (s) s.value = String(jvEx.seconds);
-  if (f) f.value = String(fr);
+  if (el) el.value = String(fr);
+  const s = jvExEl('jvExSeconds'); if (s) s.value = String(jvEx.seconds);
   jvExSyncTransitionUI();
 }
 function jvExSyncPlayers() {
@@ -27838,9 +28115,26 @@ function jvExSyncTransitionUI() {
 }
 function jvExPickVideo() {
   const inp = document.createElement('input');
-  inp.type = 'file'; inp.accept = 'video/*';
+  inp.type = 'file'; inp.accept = 'video/*,.safetensors';
   inp.onchange = () => { if (inp.files?.[0]) jvExSetVideoFromUpload(inp.files[0]); };
   inp.click();
+}
+/* Latent 预览信息卡：展示上传接口能识别到的文件信息（大小 / 格式 / 张量形状与精度）。 */
+function jvExLatentInfoHtml(meta, name) {
+  const tensors = Array.isArray(meta?.tensors) ? meta.tensors : [];
+  const rows = [
+    [jvExEV('文件', 'File'), String(name || '')],
+    [jvExEV('类型', 'Type'), jvExEV('Latent 潜变量文件（无损续写锚点）', 'Latent file (lossless extend anchor)')],
+  ];
+  if (meta?.size_mb) rows.push([jvExEV('大小', 'Size'), `${meta.size_mb} MB`]);
+  if (meta?.format) rows.push([jvExEV('格式', 'Format'), String(meta.format)]);
+  rows.push([jvExEV('张量数量', 'Tensors'), String(meta?.tensor_count ?? tensors.length ?? 0)]);
+  const rowHtml = rows.map(([k, v]) =>
+    `<div style="display:flex;gap:8px;line-height:1.5;"><span style="flex:0 0 auto;color:var(--ink-3);">${esc(k)}</span><span style="color:var(--ink);word-break:break-all;">${esc(v)}</span></div>`).join('');
+  const tensorHtml = tensors.length ? `<div style="margin-top:4px;border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:2px;">`
+    + tensors.map(t => `<div style="font-family:ui-monospace,Consolas,monospace;font-size:10.5px;color:var(--ink-3);word-break:break-all;">· ${esc(t.name || '')} <span style="color:var(--purple);">${esc(t.dtype || '')}</span> [${esc((t.shape || []).join(', '))}]</div>`).join('')
+    + `</div>` : '';
+  return rowHtml + tensorHtml;
 }
 async function jvExSetVideoFromUpload(file) {
   if (!file) return;
@@ -27849,16 +28143,25 @@ async function jvExSetVideoFromUpload(file) {
     const resp = await fetch('/api/upload', { method: 'POST', body: fd });
     const d = await resp.json();
     if (!resp.ok) throw new Error(d.detail || '上传失败');
-    jvEx.video = { path: d.path || d.file_path || '', url: d.url || '', name: d.orig_name || file.name, meta: d.meta || {} };
-    const v = jvExEl('jvExSrcVideo'), empty = jvExEl('jvExSrcEmpty'), acts = jvExEl('jvExSrcActs'), badge = jvExEl('jvExSrcRes');
-    if (v) { v.src = jvEx.video.url; v.load(); v.classList.remove('jv-sw-hidden'); }
+    const isLatent = d.media_type === 'latent' || /\.safetensors$/i.test(file.name || '');
+    jvEx.video = { path: d.path || d.file_path || '', url: d.url || '', name: d.orig_name || file.name, meta: d.meta || {}, latent: isLatent };
+    const v = jvExEl('jvExSrcVideo'), empty = jvExEl('jvExSrcEmpty'), acts = jvExEl('jvExSrcActs'), badge = jvExEl('jvExSrcRes'), lat = jvExEl('jvExSrcLatent');
+    if (isLatent) {
+      // Latent 文件没有可播放画面：隐藏播放器，预览框改为展示可识别的 Latent 信息
+      if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.classList.add('jv-sw-hidden'); }
+      badge?.classList.add('jv-sw-hidden');
+      if (lat) { lat.innerHTML = jvExLatentInfoHtml(d.meta || {}, jvEx.video.name); lat.classList.remove('jv-sw-hidden'); }
+    } else {
+      lat?.classList.add('jv-sw-hidden');
+      if (v) { v.src = jvEx.video.url; v.load(); v.classList.remove('jv-sw-hidden'); }
+      if (badge) {
+        const w = Number(jvEx.video.meta?.width || 0), h = Number(jvEx.video.meta?.height || 0);
+        badge.textContent = w && h ? `${w}×${h}` : jvEx.video.name;
+        badge.classList.remove('jv-sw-hidden');
+      }
+    }
     empty?.classList.add('jv-sw-hidden');
     acts?.classList.remove('jv-sw-hidden');
-    if (badge) {
-      const w = Number(jvEx.video.meta?.width || 0), h = Number(jvEx.video.meta?.height || 0);
-      badge.textContent = w && h ? `${w}×${h}` : jvEx.video.name;
-      badge.classList.remove('jv-sw-hidden');
-    }
     jvExSyncStatus();
     jvExRefreshPromptTags();
   } catch (err) {
@@ -27869,6 +28172,7 @@ function jvExClearVideo() {
   jvEx.video = null;
   const v = jvExEl('jvExSrcVideo');
   if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.classList.add('jv-sw-hidden'); }
+  jvExEl('jvExSrcLatent')?.classList.add('jv-sw-hidden');
   jvExEl('jvExSrcEmpty')?.classList.remove('jv-sw-hidden');
   jvExEl('jvExSrcActs')?.classList.add('jv-sw-hidden');
   jvExEl('jvExSrcRes')?.classList.add('jv-sw-hidden');
@@ -28275,7 +28579,84 @@ function jvExRefreshPromptTags() {
 function jvExPromptRichInput() {
   jvExHighlightTags();
   jvExSyncPromptMirror();
+  if (jvExTryAutoAt()) return;
   jvExMaybeAtPop();
+}
+/* @快捷键直引（与新手模式提示词框同一套按键表）：@1~9/0/-/= 图片、@q/w/e 视频、@a/s/d 音频，输入即插入素材卡片 */
+function jvExAtTokenAt() {
+  const rich = jvExEl('jvExPromptRich');
+  const sel = window.getSelection();
+  if (!rich || !sel || !sel.rangeCount || !sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  if (!rich.contains(r.startContainer)) return null;
+  let node = r.startContainer, off = r.startOffset;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    const prev = node.childNodes[off - 1];
+    if (!prev || prev.nodeType !== Node.TEXT_NODE) return null;
+    node = prev; off = prev.nodeValue.length;
+  }
+  const m = /@([^@\s]*)$/.exec(node.nodeValue.slice(0, off));
+  return m && /^[0-9a-z=\-]{1,2}$/i.test(m[1]) ? { node, start: off - m[0].length, end: off, query: m[1] } : null;
+}
+function jvExMatchAtKey(query) {
+  const q = String(query).toLowerCase();
+  for (const kind of ['image', 'video', 'audio']) {
+    const same = jvEx.assets.filter(x => jvExAssetKind(x) === kind);
+    const i = same.findIndex((_, idx) => (ST_SLOT_KEYS[kind][idx] || '').toLowerCase() === q);
+    if (i >= 0) return same[i];
+  }
+  return null;
+}
+function jvExTryAutoAt() {
+  const rich = jvExEl('jvExPromptRich');
+  if (!rich) return false;
+  const token = jvExAtTokenAt();
+  if (!token) return false;
+  const hit = jvExMatchAtKey(token.query);
+  if (!hit) return false;
+  const sel = window.getSelection();
+  const r = document.createRange();
+  r.setStart(token.node, token.start);
+  r.setEnd(token.node, token.end);
+  r.deleteContents();
+  const tn = document.createTextNode(jvExSlotTag(hit) + ' ');
+  r.insertNode(tn);
+  r.setStartAfter(tn); r.collapse(true);
+  try { sel.removeAllRanges(); sel.addRange(r); } catch (_) {}
+  jvExCloseAtPop();
+  jvExPromptRichInput();
+  jvExRenderAssets();
+  return true;
+}
+/* 复制/剪切：把选区序列化成纯文本，素材卡片还原为 <Picture N> 等标签文本（与新手模式提示词框同一行为）。 */
+function jvExOnPromptCopy(e) {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const rich = jvExEl('jvExPromptRich');
+  if (!rich) return;
+  const range = sel.getRangeAt(0);
+  if (!rich.contains(range.commonAncestorContainer)) return;
+  const frag = range.cloneContents();
+  const walk = node => {
+    let out = '';
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) out += child.nodeValue;
+      else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.classList?.contains('st-ref-tag')) out += child.dataset.tag || '';
+        else if (child.tagName === 'BR') out += '\n';
+        else if (child.tagName === 'DIV' || child.tagName === 'P') out += '\n' + walk(child);
+        else out += walk(child);
+      }
+    }
+    return out;
+  };
+  const text = walk(frag).replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', text);
+  if (e.type === 'cut') {
+    range.deleteContents();
+    jvExPromptRichInput();
+  }
 }
 /* 输入 @ 或 TRY 向上展开「可引用素材」，带缩略图与显示卡片 */
 function jvExAtTriggerBefore() {
@@ -29174,7 +29555,7 @@ window.jvNb = {
   priorityAuto: true,
   custom: { checkpoint: 'auto', text_encoder: '', vae: '', lora: 'auto' },
   seconds: 5,
-  aspect: 'auto',
+  aspect: '16:9',
   quality: '1.0',
   cfgMode: 'auto',
   cfgManual: 1.0,
@@ -29603,12 +29984,27 @@ function jvNbHighlightTags() {
     node.parentNode.replaceChild(frag, node);
   }
 }
+function jvNbPromptRichToText(root) {
+  const el = root || jvNbEl('jvNbPromptRich');
+  if (!el) return '';
+  // 与专业模式 stPromptRichToText 同一套 DOM 遍历：卡片只取 data-tag 规范文本，绝不读 innerText
+  // （卡片是 inline-flex，innerText 会在其前后补换行，导致切玩法回写后换行越积越多）。
+  const walk = node => {
+    if (node.nodeType === 3) return node.nodeValue || '';
+    if (node.nodeType !== 1) return '';
+    if (node.classList?.contains('st-ref-tag')) return node.dataset.tag || '';
+    if (node.tagName === 'BR') return '\n';
+    const s = [...node.childNodes].map(walk).join('');
+    return (node.tagName === 'DIV' || node.tagName === 'P') && s && !s.endsWith('\n') ? s + '\n' : s;
+  };
+  return walk(el).replace(/\n{3,}/g, '\n\n').trim();
+}
 function jvNbRefreshPromptTags() {
   const el = jvNbEl('jvNbPromptRich');
   if (!el) return;
   [...el.querySelectorAll('.st-ref-tag')].forEach(s => s.parentNode.replaceChild(document.createTextNode(s.dataset.tag || ''), s));
   jvNbHighlightTags();
-  jvNb.prompt = String(el.innerText || '').replace(/\u00a0/g, ' ');
+  jvNb.prompt = jvNbPromptRichToText(el).replace(/\u00a0/g, ' ');
   const ta = jvNbEl('jvNbPrompt');
   if (ta) ta.value = jvNb.prompt;
 }
@@ -29616,7 +30012,7 @@ function jvNbSyncPromptUI() {
   const pm = JV_NB_PROMPT_META[jvNb.mode];
   const rich = jvNbEl('jvNbPromptRich'), ta = jvNbEl('jvNbPrompt');
   if (rich) {
-    if (rich.innerText !== jvNb.prompt) rich.textContent = jvNb.prompt || '';
+    if (jvNbPromptRichToText(rich).replace(/\u00a0/g, ' ') !== jvNb.prompt) rich.textContent = jvNb.prompt || '';
     rich.setAttribute('data-placeholder', pm.ph[jvNbEV(0, 1) ? 'en' : 'zh']);
     jvNbHighlightTags();
   }
@@ -29627,11 +30023,12 @@ function jvNbSyncPromptUI() {
 function jvNbPromptRichInput() {
   const rich = jvNbEl('jvNbPromptRich');
   jvNbHighlightTags();
-  jvNb.prompt = rich ? String(rich.innerText || '').replace(/\u00a0/g, ' ') : '';
+  jvNb.prompt = rich ? jvNbPromptRichToText(rich).replace(/\u00a0/g, ' ') : '';
   const ta = jvNbEl('jvNbPrompt');
   if (ta) ta.value = jvNb.prompt;
   jvNbRenderAssetSlots();
   jvNbSchedulePlan();
+  if (jvNbTryAutoAt()) return;
   jvNbMaybeAtPop();
 }
 /* 输入 @ 或 TRY 打开「可引用素材」列表；列表向上展开避免超出画面 */
@@ -29718,7 +30115,92 @@ function jvNbPromptRichKeyDown(ev) {
     jvNbCloseAtPop();
   }
 }
-function jvNbPromptRichClick() { jvNbMaybeAtPop(); }
+function jvNbPromptRichClick(e) {
+  // 引用卡片像专业模式一样：点击即整块选中（变蓝），选中后走原生 copy/cut（还原为 <Picture N> 文本）
+  const tag = e?.target?.closest?.('.st-ref-tag');
+  if (tag) {
+    jvNbCloseAtPop();
+    const sel = window.getSelection();
+    if (sel) { const r = document.createRange(); r.selectNode(tag); sel.removeAllRanges(); sel.addRange(r); }
+    return;
+  }
+  jvNbMaybeAtPop();
+}
+/* @ 快捷键直引（与专业模式同一套按键表）：@1~9 引用图片 1-9、@0/-/= 引用图片 10-12，
+   @q/w/e 引用视频、@a/s/d 引用音频。输入 @ 后紧跟合法键位即吃掉 @key 插入素材标签。 */
+function jvNbAtTokenAt() {
+  const rich = jvNbEl('jvNbPromptRich');
+  const sel = window.getSelection();
+  if (!rich || !sel || !sel.rangeCount || !sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  if (!rich.contains(r.startContainer)) return null;
+  let node = r.startContainer, off = r.startOffset;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    const prev = node.childNodes[off - 1];
+    if (!prev || prev.nodeType !== Node.TEXT_NODE) return null;
+    node = prev; off = prev.nodeValue.length;
+  }
+  const m = /@([^@\s]*)$/.exec(node.nodeValue.slice(0, off));
+  return m && /^[0-9a-z=\-]{1,2}$/i.test(m[1]) ? { node, start: off - m[0].length, end: off, query: m[1] } : null;
+}
+function jvNbMatchAtKey(query) {
+  for (const k of ['image', 'video', 'audio']) {
+    const same = jvNb.assets.filter(x => jvNbKind(x) === k);
+    const i = same.findIndex((_, idx) => (ST_SLOT_KEYS[k][idx] || '').toLowerCase() === String(query).toLowerCase());
+    if (i >= 0) return same[i];
+  }
+  return null;
+}
+function jvNbTryAutoAt() {
+  const rich = jvNbEl('jvNbPromptRich');
+  if (!rich) return false;
+  const token = jvNbAtTokenAt();
+  if (!token) return false;
+  const hit = jvNbMatchAtKey(token.query);
+  if (!hit) return false;
+  const sel = window.getSelection();
+  const r = document.createRange();
+  r.setStart(token.node, token.start);
+  r.setEnd(token.node, token.end);
+  r.deleteContents();
+  const tn = document.createTextNode(`<${jvNbAssetTag(hit)}> `);
+  r.insertNode(tn);
+  r.setStartAfter(tn); r.collapse(true);
+  try { sel.removeAllRanges(); sel.addRange(r); } catch (_) {}
+  jvNbCloseAtPop();
+  jvNbPromptRichInput();
+  return true;
+}
+/* 复制/剪切：把选区序列化成纯文本，素材卡片还原为 <Picture N>（与专业模式提示词框同一行为）。 */
+function jvNbOnPromptCopy(e) {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const rich = jvNbEl('jvNbPromptRich');
+  if (!rich) return;
+  const range = sel.getRangeAt(0);
+  if (!rich.contains(range.commonAncestorContainer)) return;
+  const frag = range.cloneContents();
+  const walk = node => {
+    let out = '';
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) out += child.nodeValue;
+      else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.classList?.contains('st-ref-tag')) out += child.dataset.tag || '';
+        else if (child.tagName === 'BR') out += '\n';
+        else if (child.tagName === 'DIV' || child.tagName === 'P') out += '\n' + walk(child);
+        else out += walk(child);
+      }
+    }
+    return out;
+  };
+  const text = walk(frag).replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', text);
+  if (e.type === 'cut') {
+    range.deleteContents();
+    jvNbPromptRichInput();
+  }
+}
 function jvNbInsertTagText(tag, replaceTrigger = false) {
   const rich = jvNbEl('jvNbPromptRich');
   if (!rich) return;
@@ -30539,7 +31021,6 @@ function jvNbRenderStage() {
   jvNbEl('jvNbProgOverlay')?.classList.toggle('jv-nb-hide', st !== 'running');
   jvNbEl('jvNbErrorBox')?.classList.toggle('jv-nb-hide', st !== 'error');
   jvNbEl('jvNbStageActs')?.classList.toggle('jv-nb-hide', !(showVideo && !jvNb.running));
-  jvNbEl('jvNbCloseOutBtn')?.classList.toggle('jv-nb-hide', !showVideo);
   const v = jvNbEl('jvNbOutVideo');
   const finUrl = fin?.url || '';
   if (v) {

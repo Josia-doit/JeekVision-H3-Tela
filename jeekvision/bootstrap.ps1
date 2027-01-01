@@ -83,7 +83,11 @@ function Test-WorkingPython([string]$ExePath) {
 }
 
 function Find-SystemPython {
-    # 0. 用户在首次启动向导中选择的 Python（最高优先级）
+    # 0. 随包自带绿色版 python_embeded 永远优先（整合包自带；源码部署首次启动自动下载的也放这里）
+    $localEmbed = Join-Path $RootDir "python_embeded\python.exe"
+    if (Test-WorkingPython $localEmbed) { return $localEmbed }
+
+    # 1. 源码部署：首次启动向导选中并写进配置的系统 Python（仍需校验确实可用）
     $cfgFile = Join-Path $RootDir "jeekvision_config.json"
     if (Test-Path -LiteralPath $cfgFile -PathType Leaf) {
         try {
@@ -91,10 +95,6 @@ function Find-SystemPython {
             if ($cfg.python_path -and (Test-WorkingPython $cfg.python_path)) { return $cfg.python_path }
         } catch {}
     }
-
-    # 1. 优先检查自带绿色版 python_embeded
-    $localEmbed = Join-Path $RootDir "python_embeded\python.exe"
-    if (Test-WorkingPython $localEmbed) { return $localEmbed }
 
     # 2. 检查 Windows 官方 Python 启动器 py.exe (即使安装时未勾选 Add to PATH 也能精准找到!)
     $pyLauncher = Get-Command "py.exe" -ErrorAction SilentlyContinue
