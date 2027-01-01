@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""吉客视界 v0.1.8 —— 可视化创作工作台与出片后端。"""
+"""吉客视界 v0.2.0 —— 可视化创作工作台与出片后端。"""
 
 from __future__ import annotations
 
@@ -85,13 +85,13 @@ from jeekvision.updater import (
     validate_update_archive,
 )
 
-APP_VERSION = "0.1.8"
+APP_VERSION = "0.2.0"
 # 前端每次 API 请求通过 X-JeekVision-Frontend-Version 上报实际加载的页面版本，
 # 写进运行日志；与 APP_VERSION 不一致时可直接暴露「浏览器缓存了旧页面」类问题。
 _LAST_FRONTEND_VERSION = ""
 # 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随引擎升级同步上调。
 RECOMMENDED_TELA_VERSION = "0.5.19"
-BEST_TELA_VERSION = "0.6.1"
+BEST_TELA_VERSION = "0.6.3"
 # 引擎约 600MB，默认引导手动下载；gh-proxy 为国内加速镜像。
 TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
 # 官方每个版本同时发布 cu134 / cu128 两个构建，两版功能同版本、只差 CUDA 运行库：
@@ -104,14 +104,9 @@ TELA_VERSION_TAG = f"v{BEST_TELA_VERSION}"
 TELA_LATEST_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu134.zip"
 TELA_CU12_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu128.zip"
 TELA_PROXY_ZIP = "https://gh-proxy.com/" + TELA_LATEST_ZIP
-# 20 系 (sm_75) 走社区编译引擎 xiantuhenlan/Xiantu-Tela-RTX20（基于官方 tela v0.5.25，cu134）。
-# 官方预编译包未编入 sm_75 内核，20 系只能用该社区构建；锁定到标签版本，避免 latest 漂移。
-TELA_SM75_ZIP = (
-    "https://github.com/xiantuhenlan/Xiantu-Tela-RTX20/releases/download/v0.5.25/"
-    "tela-v0.5.25-rtx20xx-sm75-win64-cu134.zip"
-)
-TELA_SM75_PROXY_ZIP = "https://gh-proxy.com/" + TELA_SM75_ZIP
-TELA_SM75_REPO = "https://github.com/xiantuhenlan/Xiantu-Tela-RTX20"
+# 20 系 (sm_75) 引擎为专用编译构建（基于官方 tela v0.6.3，cu134），通过夸克网盘分享分发。
+# 官方预编译包未编入 sm_75 内核，20 系只能用该构建；网盘为分享页链接，需在浏览器中手动下载后解压。
+TELA_SM75_URL = "https://pan.quark.cn/s/4705a6f3c029"
 # 国内 GitHub 加速镜像前缀（2026 实测可用）。下载前并行测速选最快，慢源自动切换。
 GH_PROXY_PREFIXES = (
     "https://ghfast.top/",
@@ -529,6 +524,42 @@ def save_config(cfg: dict[str, Any]) -> None:
     tmp = CONFIG_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(CONFIG_FILE)
+
+
+def resolve_python_exe(cfg: dict[str, Any] | None = None) -> str:
+    """当前生效的 Python 解释器路径（一定指向磁盘上真实存在的文件）。
+
+    整合包用随包 python_embeded，源码部署用启动本程序的系统 Python（或首次启动
+    自动下载的绿色版），两者都体现在“正在运行本程序的解释器”上，因此以它为基准；
+    只有配置里的 python_path 确实存在且就是它时才算数，其它一律不采用。
+    """
+    cur = str(Path(sys.executable))
+    if Path(cur).is_file():
+        return cur
+    if cfg is None:
+        cfg = load_config()
+    raw = str(cfg.get("python_path") or "").strip().strip('"')
+    return raw if raw and Path(raw).is_file() else cur
+
+
+def sync_python_path_config() -> str:
+    """启动时校正配置里的 python_path，保证它不会指向失效或错误的目录。
+
+    合法值 = 正在运行本程序的解释器路径；不一致或文件已不存在时改写配置并写回。
+    返回校正后的路径（供启动日志说明）。
+    """
+    cfg = load_config()
+    cur = resolve_python_exe(cfg)
+    raw = str(cfg.get("python_path") or "").strip()
+    if raw == cur:
+        return cur
+    cfg["python_path"] = cur
+    try:
+        save_config(cfg)
+        print(f">> Python 目录已校正：{raw or '(空)'} -> {cur}")
+    except Exception:
+        pass
+    return cur
 
 
 def load_user_recipes() -> list[dict[str, Any]]:
@@ -1531,6 +1562,8 @@ _STATIC_CAPABILITIES: dict[str, Any] = {
         "save_request": True,      # --save-request <path.safetensors> 导出可复现请求
         "decode_subcommand": True, # tela decode <seg1.safetensors> ... -o <out> 独立纯 VAE 解码
         "decode_off": True,        # --decode off（或 -o *.safetensors）只采样不解码，落盘 latent
+        # 0.6.3 新增能力（--lora 的 :sigma= / :blocks= 门控）
+        "lora_gating": True,
     },
 }
 
@@ -1563,7 +1596,7 @@ _CAP_FLAG_TOKENS: dict[str, str] = {
     "offline": "--offline",
     "refiner_residency": "--refiner-residency",
     "preview_neural": "|linear|vae|path",
-    "preview_fps": "[:fps=<N>]",  # 0.5.26 新增 --preview <mode>[:fps=N]
+    "preview_fps": "[:fps=<N>]",  # 0.5.26 新增 --preview <mode>[:fps=N]；0.6.3 实测 linear 不接受该后缀，仅 vae 可用
     "quant_w4a16": "w4a16",
     "spectral": "--spectral [off|on",
     "video_codec": "--video-codec libx264|h264_nvenc|auto",
@@ -1578,6 +1611,8 @@ _CAP_FLAG_TOKENS: dict[str, str] = {
     "save_request": "--save-request",
     "decode_subcommand": "tela decode <seg1.safetensors>",
     "stop_after_step": "--stop-after-step",
+    # 0.6.3 新增
+    "lora_gating": "[:sigma=<lo>..<hi>]",
 }
 
 
@@ -1695,7 +1730,7 @@ def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dic
         data["samplers"] = list(_STATIC_CAPABILITIES["samplers"])
         data["source"] = "static_fallback"
         data["probe_error"] = probe_error
-    # 20 系 (sm_75) 现在用闲兔社区构建（基于官方 tela v0.5.25，能力全集）。
+    # 20 系 (sm_75) 用专用编译构建（基于官方 tela v0.6.3，能力全集）。
     # 探测成功时 features 就是引擎真实能力，无需干预；仅在探测失败走静态兜底
     # 且仍是 20 系时保守关闭 0.5.x 能力，避免给可能残留的老 fork（0.4.27）注入未知 flag。
     if engine_profile()["sm75"] and data.get("source") == "static_fallback":
@@ -1708,7 +1743,8 @@ def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dic
                     "spectral", "video_codec", "latent_upscaler",
                     "extend_latent", "prefix_noise_aug", "gpu_limit", "qkv_chunk",
                     "preload_codecs", "strict_fastpath", "save_request",
-                    "decode_subcommand", "decode_off", "stop_after_step"):
+                    "decode_subcommand", "decode_off", "stop_after_step",
+                    "lora_gating"):
             feats[cap] = False
         data["features"] = feats
     data["preview_endpoint"] = detect_preview_endpoint(target)
@@ -1726,8 +1762,8 @@ def engine_supports(cap: str) -> bool:
 def engine_profile(gpu_cc: int | None = None) -> dict[str, Any]:
     """Single source of truth for which engine family is active.
 
-    20-series (sm_75, cc 75) runs the community build xiantuhenlan/Xiantu-Tela-RTX20,
-    based on official tela 0.5.25, because official prebuilt packages omit sm_75 kernels.
+    20-series (sm_75, cc 75) runs a dedicated build based on official tela 0.6.3,
+    distributed via a pan-share link, because official prebuilt packages omit sm_75 kernels.
     Everything else uses official tela. cc<=0 (undetected) is treated as official so
     nothing is silently gated.
     """
@@ -1742,7 +1778,7 @@ def engine_profile(gpu_cc: int | None = None) -> dict[str, Any]:
         "kind": "sm75_fork" if sm75 else "official",
         "sm75": sm75,
         "gpu_cc": cc,
-        "repo": TELA_SM75_REPO if sm75 else TELA_RELEASES_URL,
+        "repo": TELA_SM75_URL if sm75 else TELA_RELEASES_URL,
     }
 
 
@@ -2079,12 +2115,67 @@ def _collect_system_profile(doc: dict[str, Any] | None = None) -> dict[str, Any]
     return prof
 
 
+_SOURCE_PAGE_LABELS = {
+    "newbie/t2v": "新手模式 · 文生视频",
+    "newbie/fl2v": "新手模式 · 首尾帧生成视频",
+    "newbie/ref2v": "新手模式 · 参考生视频",
+    "special/swap": "其他玩法 · 人物替换",
+    "special/remake": "其他玩法 · 动作迁移",
+    "special/avatar": "其他玩法 · 数字人",
+    "special/extend": "其他玩法 · 视频续写",
+    "pro/video": "专业模式 · 视频生成",
+    "pro/image": "专业模式 · 图像生成",
+    "pro/swap": "专业模式 · 人物替换",
+    "image": "图像生成",
+    "upscale": "超分放大",
+    "upscale/batch": "超分放大 · 批量",
+    "latent_decode": "Latent 解码",
+}
+
+
+def _resolve_source_page(req: Any, task_type: str = "") -> tuple[str, str]:
+    """返回 (来源页面标识, 人眼可读页面标签)；老请求或直连 API 按参数兜底推断。"""
+    data: dict[str, Any] = {}
+    if isinstance(req, dict):
+        data = req
+    elif req is not None:
+        try:
+            data = req.model_dump() if hasattr(req, "model_dump") else dict(vars(req))
+        except Exception:
+            data = {}
+    tag = str(data.get("source_page") or "").strip()
+    if not tag:
+        pane = str(data.get("pane") or "").strip().lower()
+        if pane == "extend" or str(data.get("extend") or "").strip():
+            tag = "special/extend"
+        elif pane in ("swap", "remake", "avatar"):
+            tag = "special/" + pane
+        elif task_type == "latent_decode":
+            tag = "latent_decode"
+        elif "inputs" in data:
+            tag = "upscale/batch"
+        elif "input_path" in data or "upscaler" in data:
+            tag = "upscale"
+        elif "role_image" in data and "guide_video" in data:
+            tag = "pro/swap"
+        elif "video_submode" in data or "seconds" in data or "shots" in data:
+            tag = "pro/video"
+        elif "megapixels" in data:
+            tag = "image"
+        else:
+            tag = task_type or "unknown"
+    return tag, _SOURCE_PAGE_LABELS.get(tag, tag)
+
+
 def _write_param_snapshot(log_path: Path, task_type: str, title: str, args: tuple[Any, ...]) -> None:
     """Write a full parameter snapshot header into a per-run log file."""
+    sp_tag, sp_label = _resolve_source_page(args[0] if args else None, task_type)
     header: dict[str, Any] = {
         "event": "task_start",
         "task_type": task_type,
         "title": title,
+        "source_page": sp_tag,
+        "source_label": sp_label,
         "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "app_version": APP_VERSION,
         "frontend_version": _LAST_FRONTEND_VERSION,
@@ -2130,6 +2221,8 @@ _RUN_PARAM_KEYS = (
     "duration", "fps", "seed", "cfg", "sampler", "shift", "lora", "lora_strength",
     "audio", "crf", "pix_fmt", "spark", "window_mode", "window_frames", "window_overlap",
     "ref_size", "preview_enabled", "ram_budget", "scale", "upscale_model",
+    "pane", "video_submode", "swap_engine", "duration_mode", "extend_direction",
+    "latent_upscaler", "audio_mode",
 )
 _MODEL_BANNER_KEYS = (
     "checkpoint", "ckpt", "text_encoder", "plato_key", "lora", "lora2",
@@ -2150,7 +2243,9 @@ def _format_run_banner(task_type: str, title: str, args: tuple[Any, ...]) -> lis
         sysp = {}
     fv = _LAST_FRONTEND_VERSION
     tela_v = str(d.get("tela_version") or sysp.get("tela_version") or "")
+    sp_tag, sp_label = _resolve_source_page(args[0] if args else None, task_type)
     lines = [
+        f"[页面] {sp_label} ({sp_tag})",
         f"[版本] 后端 v{APP_VERSION} | 前端 {('v' + fv) if fv else '未知'}"
         f" | Python {platform.python_version()}"
         + (f" | tela {tela_v}" if tela_v else ""),
@@ -2189,7 +2284,7 @@ def _format_run_banner(task_type: str, title: str, args: tuple[Any, ...]) -> lis
         if len(s) > 60:
             s = "…" + s[-48:]
         kv.append(f"{key}={s}")
-        if len(kv) >= 14:
+        if len(kv) >= 18:
             break
     if kv:
         lines.append("[参数] " + " · ".join(kv))
@@ -2512,6 +2607,8 @@ class TaskManager:
         self.run_seq = 0
         self.task_type = ""
         self.title = ""
+        self.source_page = ""
+        self.source_label = ""
         self.progress_text = ""
         # 由 tela HUD 里程碑解析出的真实进度百分比（0~100）；-1 表示引擎尚未回报。
         self.progress_pct: float = -1.0
@@ -2767,6 +2864,7 @@ class TaskManager:
             self.run_seq += 1
             self.task_type = task_type
             self.title = title
+            self.source_page, self.source_label = _resolve_source_page(args[0] if args else None, task_type)
             self.progress_text = "正在启动..."
             self.progress_pct = -1.0
             self.engine_stage = ""
@@ -2799,7 +2897,8 @@ class TaskManager:
             _ensure_run_log_dir()
             stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
             safe_type = re.sub(r"[^A-Za-z0-9_-]", "_", task_type) or "task"
-            self.current_run_log = RUN_LOG_DIR / f"{stamp}_{safe_type}.log"
+            safe_source = re.sub(r"[^A-Za-z0-9_-]", "_", self.source_page) or "unknown"
+            self.current_run_log = RUN_LOG_DIR / f"{stamp}_{safe_type}_{safe_source}.log"
             try:
                 self.current_run_log.write_text("", encoding="utf-8")
             except OSError:
@@ -2808,7 +2907,7 @@ class TaskManager:
                 _write_param_snapshot(self.current_run_log, task_type, title, args)
 
         def wrapper() -> None:
-            self.log(f"▶ 开始任务：{title} (类型={task_type})")
+            self.log(f"▶ 开始任务：{title} (类型={task_type} | 页面={self.source_label} [{self.source_page}])")
             if self.current_run_log is not None:
                 self.log(f"📄 完整运行日志：{self.current_run_log}")
             for _banner_line in _format_run_banner(task_type, title, args):
@@ -2886,6 +2985,8 @@ class TaskManager:
             "event": "task_end",
             "title": self.title,
             "task_type": self.task_type,
+            "source_page": self.source_page,
+            "source_label": self.source_label,
             "ended_at": datetime.datetime.now().isoformat(timespec="seconds"),
             "elapsed_sec": self.elapsed_sec,
             "ok": not bool(self.last_error),
@@ -3547,6 +3648,14 @@ async def _app_lifespan(app):
             loop.default_exception_handler(context)
 
     loop.set_exception_handler(_handle)
+    # 启动即创建主模型目录（models_dir / model_dirs[0]），避免模型管理页把主目录显示成「不存在」。
+    try:
+        _cfg = load_config()
+        _dirs = [str(p) for p in (_cfg.get("model_dirs") or [_cfg.get("models_dir") or DEFAULT_MODEL_DIR]) if str(p).strip()]
+        _primary = Path(_dirs[0] if _dirs else str(DEFAULT_MODEL_DIR))
+        _primary.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
     yield
     # 应用关闭：停掉常驻 serve，避免子进程残留占用显存/内存。
     try:
@@ -3979,6 +4088,58 @@ def parse_extra_cli_args(raw: str) -> list[str]:
     return out
 
 
+def _accel_lora_speed_rank(name: str) -> int:
+    """0=4步最快，1=Pika 6步，2=8步/LightX2V，3=其它加速 LoRA。"""
+    low = (name or "").lower()
+    if "4step" in low or "4_step" in low:
+        return 0
+    fam = infer_lora_family(low)
+    if fam == "pika":
+        return 1
+    if "8step" in low or "8_step" in low or fam in ("lightx2v", "pika_8step"):
+        return 2
+    return 3
+
+
+def pick_fastest_accel_lora(loras: list[dict[str, Any]], ckpt_name: str = "", prefer_role: str = "", prefer_steps: int = 0) -> str:
+    """按已安装加速 LoRA 从最快到最慢逐级降级：4步 → 6步 → 8步，一个都没装则返回空串。
+
+    prefer_steps 指定步数偏好（4/6/8，新手模式画质/速度优先用）时：
+    先保证底座角色匹配，其次匹配偏好步数，最后按速度排序。
+    """
+    cands = []
+    for l in (loras or []):
+        fn = str(l.get("filename") or "").strip()
+        if not fn or not is_distill_accel_lora(fn):
+            continue
+        if infer_lora_role(fn) in ("codecopsd", "dwd_adapter"):
+            continue  # 码流适配器与 DWD 适配器不是步数加速 LoRA
+        cands.append(fn)
+    if not cands:
+        return ""
+    want = infer_ckpt_role(ckpt_name) or prefer_role or ""
+    step_pref = int(prefer_steps or 0)
+
+    def _step_hit(fn: str) -> bool:
+        r = _accel_lora_speed_rank(fn)
+        return (step_pref == 4 and r == 0) or (step_pref == 6 and r == 1) or (step_pref == 8 and r == 2)
+
+    if step_pref in (4, 6, 8):
+        return sorted(
+            cands,
+            key=lambda fn: (
+                0 if (want and infer_lora_role(fn) == want) else 1,
+                0 if _step_hit(fn) else 1,
+                _accel_lora_speed_rank(fn),
+                fn.lower(),
+            ),
+        )[0]
+    return sorted(
+        cands,
+        key=lambda fn: (_accel_lora_speed_rank(fn), 0 if (want and infer_lora_role(fn) == want) else 1, fn.lower()),
+    )[0]
+
+
 def resolve_auto_checkpoint_and_lora(
     models_dir: str,
     requested_ckpt: str,
@@ -3988,6 +4149,9 @@ def resolve_auto_checkpoint_and_lora(
     *,
     prefer_precision: str = "",
     allow_missing_for_preview: bool = False,
+    auto_accel_ladder: bool = False,
+    force_accel: bool = False,
+    prefer_lora_steps: int = 0,
 ) -> tuple[str, str]:
     """Resolves 'auto' checkpoint/LoRA while 100% respecting any explicit user selection."""
     scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
@@ -4040,12 +4204,6 @@ def resolve_auto_checkpoint_and_lora(
         else:
             raise RuntimeError("未检测到可用的 MiniMax-H3 主模型，请先在顶部『模型管理』下载或关联 ComfyUI 目录。")
 
-    req_lora_early = (requested_lora or "").strip()
-    if (prefer_role in ("remake_swap", "remake_edit")
-            or infer_ckpt_role(final_ckpt) in ("remake_swap", "remake_edit")) \
-            and (not req_lora_early or req_lora_early == "auto"):
-        return final_ckpt, "none"
-
     # 用户明确指定了底座时不再自动叠加加速 LoRA；只有底座仍是 auto（自动匹配最佳底座）才做自动匹配。
     ckpt_explicit = bool((requested_ckpt or "").strip()) and requested_ckpt != "auto"
     lora_auto = (not (requested_lora or "").strip()) or (requested_lora or "").strip() == "auto"
@@ -4071,6 +4229,13 @@ def resolve_auto_checkpoint_and_lora(
         ckpt_low = final_ckpt.lower()
         if "image" in ckpt_low:
             final_lora = "none"
+        elif prefer_lora_steps in (4, 6, 8) and "image" not in ckpt_low:
+            # 新手模式画质/速度优先：按指定步数挑加速 LoRA（角色匹配优先，其次步数）。
+            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role, prefer_steps=int(prefer_lora_steps)) or "none"
+        elif auto_accel_ladder:
+            # 仅数字人自动选模启用速度阶梯：按已安装加速 LoRA 从 4 步 → 6 步 → 8 步逐级降级，
+            # 同档优先匹配底座角色；一个都没装时返回 none，由前端/日志给出提示。
+            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role) or "none"
         elif "fl2va" in ckpt_low:
             matched = next((l["filename"] for l in loras if "fl2v_turbo_8step" in l["filename"].lower()), "")
             if not matched:
@@ -4082,6 +4247,10 @@ def resolve_auto_checkpoint_and_lora(
             else:
                 matched = next((l["filename"] for l in loras if l["role"] == "ref2va" and is_accel_lora(l["filename"])), "")
                 final_lora = matched or "none"
+        # 新手模式兜底：跨角色自动选底座（如 16G+ 的 int8 Ref2VA 被 FL2VA 复用）时，
+        # 原逻辑会返回 none 导致 25 步整段直出；强制从已安装加速 LoRA 中按角色优先级挑选。
+        if force_accel and final_lora == "none" and "image" not in ckpt_low:
+            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role) or "none"
     else:
         final_lora = req_lora
 
@@ -4099,19 +4268,51 @@ def resolve_dwd_adapter(models_dir: str, requested_dwd: str, gpu_cc: int = 0) ->
     return raw
 
 
-def _format_lora_spec(lora_file: str, strength: float, lora_mode: str, is_lowbit_ckpt: bool) -> str:
+def _normalize_lora_gate(sigma_range: str = "", blocks_spec: str = "") -> tuple[str, str]:
+    """0.6.3 LoRA 门控归一化：:sigma=<lo>..<hi>（闭区间 [0,1]）与 :blocks=<spec>（如 0..41 / 0,5..12）。
+    非法或空字符串返回空串，保证老请求零影响。"""
+    s = (sigma_range or "").strip().lower().replace("：", ":")
+    if s.startswith(":sigma="):
+        s = s[7:]
+    elif s.startswith("sigma="):
+        s = s[6:]
+    sigma = ""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*\.\.\s*(\d+(?:\.\d+)?)", s)
+    if m:
+        lo, hi = float(m.group(1)), float(m.group(2))
+        if 0.0 <= lo <= hi <= 1.0:
+            sigma = f":sigma={lo:g}..{hi:g}"
+    b = (blocks_spec or "").strip().lower().replace("：", ":")
+    if b.startswith(":blocks="):
+        b = b[8:]
+    elif b.startswith("blocks="):
+        b = b[7:]
+    b = b.replace(" ", "")
+    blocks = ""
+    if re.fullmatch(r"\d+(?:\.\.\d+)?(?:,\d+(?:\.\.\d+)?)*", b):
+        blocks = f":blocks={b}"
+    return sigma, blocks
+
+
+def _format_lora_spec(
+    lora_file: str, strength: float, lora_mode: str, is_lowbit_ckpt: bool,
+    sigma_range: str = "", blocks_spec: str = "",
+) -> str:
     s = max(0.0, min(2.0, float(strength if strength is not None else 1.0)))
     mode = (lora_mode or "auto").strip().lower()
     # Hard engine rule (tela.dll): pre-quantized NVFP4/INT4 checkpoints NEVER support :fold
     if is_lowbit_ckpt:
-        return f"{lora_file}:{s:g}:branch"
-    if mode == "branch":
-        return f"{lora_file}:{s:g}:branch"
-    if mode == "fold":
-        return f"{lora_file}:{s:g}:fold"
-    if mode == "ref":
-        return f"{lora_file}:{s:g}:ref"
-    return f"{lora_file}:{s:g}"
+        mode = "branch"
+    sigma, blocks = _normalize_lora_gate(sigma_range, blocks_spec) if engine_supports("lora_gating") else ("", "")
+    # 官方 0.6.3 约束：:sigma= 仅 :branch；:blocks= 仅 :fold/:branch（:ref 不支持）。
+    if sigma and mode == "ref":
+        sigma = ""
+    if sigma:
+        mode = "branch"
+    if blocks and mode == "ref":
+        blocks = ""
+    base = f"{lora_file}:{s:g}:{mode}" if mode in ("branch", "fold", "ref") else f"{lora_file}:{s:g}"
+    return f"{base}{sigma}{blocks}"
 
 
 def _append_extra_loras(
@@ -4138,6 +4339,8 @@ def _append_extra_loras(
         fname = str(item.get("file") or item.get("filename") or "").strip()
         low = fname.lower()
         if not fname or low in ("none", "auto", "") or low in (primary, secondary):
+            continue
+        if infer_lora_family(fname) in ("codecopsd", "dwd"):
             continue
         resolved = abs_model_path(fname, cfg, "loras")
         spec = _format_lora_spec(resolved, float(item.get("strength", 1.0) or 1.0), mode, is_lowbit_ckpt)
@@ -4232,12 +4435,14 @@ def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = N
 
     # 0.5.26：--preview <mode>[:fps=<N>] 控制预览解码频率，降低开销。
     # 仅当引擎支持且值合法（1..24）时追加，老引擎/缺省值不下发。
+    # 0.6.3 实测：linear 预览不接受 :fps 后缀（报 ":fps is not valid with preview=linear"），
+    # fps 限频只随神经预览（vae）下发。
     fps_suffix = ""
     try:
         _fps = int(getattr(req, "preview_fps", 0) or 0)
     except (TypeError, ValueError):
         _fps = 0
-    if 1 <= _fps <= 24 and engine_supports("preview_fps"):
+    if 1 <= _fps <= 24 and mode == "neural" and engine_supports("preview_fps"):
         fps_suffix = f":fps={_fps}"
 
     if mode == "off":
@@ -4249,9 +4454,9 @@ def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = N
             # 缺解码器时引擎会尝试联网下载，国内网络易失败并刷报错；提前降级。
             if getattr(TASKS, "log", None):
                 TASKS.log("神经预览解码器未安装，已自动降级为线性预览。请在模型管理下载 TAEH3 神经预览解码器。")
-            cmd += ["--preview", "linear" + fps_suffix]
+            cmd += ["--preview", "linear"]
     else:
-        cmd += ["--preview", ("linear" if supports else "on") + fps_suffix]
+        cmd += ["--preview", ("linear" if supports else "on")]
     return cmd
 
 
@@ -4337,7 +4542,8 @@ def with_ram_budget(cmd: list[str], flag: str) -> list[str]:
 
 def host_ram_headroom_failed() -> bool:
     """True when tela 0.5.26 aborted on the decoded-frames host RAM precheck."""
-    for line in reversed((TASKS.history or [])[-40:]):
+    # TASKS.history 是 deque（不支持切片），必须先转 list 再取尾部窗口。
+    for line in reversed(list(TASKS.history)[-40:]):
         if "decoded video frames" in line and "headroom" in line:
             return True
     return False
@@ -4605,6 +4811,8 @@ def append_compat_engine_flags(
     # ===== tela 0.6.0 新增参数 =====
     # 1) --extend 续写锚点：<path>[:<frames>][:at=<idx>][:head|:tail][:no-audio][:soft]
     #    路径可为已有视频，或 tela 无损潜变量 .safetensors（跳过 VAE 编码，无损接续）。
+    #    前向续写(before)=取素材开头 N 帧冻结到新视频结尾(:at=-N:head)；
+    #    后向续写(after)=取素材结尾 N 帧冻结到新视频开头(:at=0:tail)。
     ex_raw = str(getattr(req, "extend", "") or "").strip().strip('"')
     if ex_raw and ex_raw.lower() not in ("off", "none") and engine_supports("extend"):
         ex_path = Path(ex_raw)
@@ -4622,23 +4830,51 @@ def append_compat_engine_flags(
         else:
             ex_spec = str(ex_path).replace("\\", "/")
             try:
-                ex_frames = int(getattr(req, "extend_frames", 0) or 0)
+                ex_frames = max(0, int(getattr(req, "extend_frames", 0) or 0))
             except (TypeError, ValueError):
                 ex_frames = 0
-            if ex_frames > 0:
-                ex_spec += f":{ex_frames}"
+            direction = str(getattr(req, "extend_direction", "after") or "after").strip().lower()
+            if direction not in ("before", "after"):
+                direction = "after"
+            ex_at_raw = getattr(req, "extend_at", None)
             try:
-                ex_at = int(getattr(req, "extend_at", -1))
+                ex_at = int(ex_at_raw) if ex_at_raw is not None else -1
             except (TypeError, ValueError):
                 ex_at = -1
+            ex_dir = str(getattr(req, "extend_dir", "") or "").strip().lower()
+            if ex_dir not in ("head", "tail"):
+                ex_dir = ""
+            # 新 UI 只给方向和帧数；显式 at/dir 留给 API 直调兼容，避免前端写死引擎参数。
+            if ex_dir == "" and ex_at == -1:
+                if direction == "before":
+                    ex_dir, ex_at = "head", (-ex_frames if ex_frames > 0 else -39)
+                else:
+                    ex_dir, ex_at = "tail", 0
+            if ex_frames > 0:
+                ex_spec += f":{ex_frames}"
             if ex_at != -1:
                 ex_spec += f":at={ex_at}"
-            ex_dir = str(getattr(req, "extend_dir", "") or "").strip().lower()
-            if ex_dir in ("head", "tail") and engine_supports("extend_latent"):
+            # :head/:tail 属于 --extend 同一套语法，按 extend 能力放行（sm75/探测兜底时
+            # extend_latent 可能为 False，若按它门禁会让方向与帧数下拉静默失效）。
+            if ex_dir in ("head", "tail") and engine_supports("extend"):
                 ex_spec += f":{ex_dir}"
-            if bool(getattr(req, "extend_no_audio", False)):
+            # 音画对齐：引擎要求续写音画锁在 39+51k 帧长、起点被 51 整除；不满足时自动补
+            # :no-audio 做纯画面过渡，避免 22 帧等档位与 --audio forced 撞车。
+            total_frames = 0
+            for i, tok in enumerate(cmd):
+                if tok == "--frames" and i + 1 < len(cmd):
+                    try:
+                        total_frames = int(cmd[i + 1])
+                    except (TypeError, ValueError):
+                        total_frames = 0
+                    break
+            start = ex_at if ex_at >= 0 else (total_frames + ex_at)
+            av_ok = (ex_frames > 0 and total_frames > 0 and start >= 0
+                     and start + ex_frames <= total_frames
+                     and (ex_frames - 39) % 51 == 0 and start % 51 == 0)
+            if bool(getattr(req, "extend_no_audio", False)) or (ex_frames > 0 and not av_ok):
                 ex_spec += ":no-audio"
-            if bool(getattr(req, "extend_soft", False)) and engine_supports("extend_latent"):
+            if bool(getattr(req, "extend_soft", False)) and engine_supports("extend_latent") and not segmented:
                 ex_spec += ":soft"
             cmd += ["--extend", ex_spec]
 
@@ -4958,6 +5194,8 @@ def select_quant_and_lora_flags(
     keyframe_until: float = 0.9,
     lora_strength: float = 1.0,
     lora_mode: str = "auto",
+    lora_sigma: str = "",
+    lora_blocks: str = "",
     lora2_file: str = "",
     lora2_strength: float = 1.0,
     dwd_adapter: str = "",
@@ -5097,9 +5335,16 @@ def select_quant_and_lora_flags(
     lora_low = (lora_file or "none").strip().lower()
     lora_fam = infer_lora_family(lora_file)
     if not has_dwd:
-        if lora_file and lora_low not in ("none", ""):
-            flags += ["--lora", _format_lora_spec(lora_file.strip(), lora_strength, lora_mode, is_lowbit)]
-        if not is_remake and lora2_file and lora2_file.strip().lower() not in ("none", ""):
+        # 引擎硬约束：含 DiT adapter weight overrides 的专用适配器（CodecOPSD / pi-H3 DWD）
+        # 要求 `:fold` + INT8/BF16 底座，不能经主/副 LoRA 槽挂载（应走 --dwd-adapter）。
+        # 即使绕过自检也不下发，避免引擎秒退。
+        if lora_file and lora_low not in ("none", "") and infer_lora_family(lora_file) not in ("codecopsd", "dwd"):
+            flags += ["--lora", _format_lora_spec(
+                lora_file.strip(), lora_strength, lora_mode, is_lowbit,
+                sigma_range=lora_sigma, blocks_spec=lora_blocks,
+            )]
+        if (not is_remake and lora2_file and lora2_file.strip().lower() not in ("none", "")
+                and infer_lora_family(lora2_file) not in ("codecopsd", "dwd")):
             flags += ["--lora", _format_lora_spec(lora2_file.strip(), lora2_strength, lora_mode, is_lowbit)]
 
     if has_dwd:
@@ -5128,6 +5373,8 @@ def select_quant_and_lora_flags(
             samp = "euler"
         elif valid_knots:
             samp = "lcm" if "pika" in lora_low else "euler"
+        elif "4step" in lora_low or "4_step" in lora_low:
+            samp = "euler"
         elif lora_low == "none":
             samp = "" if "image" in ckpt_low else "euler"
         else:
@@ -5139,7 +5386,8 @@ def select_quant_and_lora_flags(
     eff_cfg = float(cfg) if cfg is not None else 1.0
     if eff_cfg > 1.0:
         flags += ["--cfg", f"{eff_cfg:g}"]
-    elif samp == "euler" or lora_low == "none" or lora_fam in ("lightx2v", "pika", "pika_8step") or has_dwd:
+    elif (samp == "euler" or lora_low == "none" or lora_fam in ("lightx2v", "pika", "pika_8step")
+          or "4step" in lora_low or "4_step" in lora_low or has_dwd):
         flags += ["--cfg", "1.0"]
 
     eff_shift = (shift or "").strip()
@@ -5701,7 +5949,6 @@ TRIAL_ALLOWED_CONFLICT_IDS = frozenset({
     "remake_requires_viggle_ckpt",  # Viggle Remake 模式选了普通 H3 底座
     "ref2va_mode_with_remake_ckpt", # 人物替换 Ref2VA 模式选了 Viggle 底座
     "video_lora_on_image_ckpt",     # 生图底座叠加视频加速 LoRA
-    "special_adapter_as_main_lora", # CodecOPSD / DWD 专用适配器放在主 LoRA 槽
     "dwd_requires_fl2va_int8",      # DWD 适配器与底座路线/精度不匹配
 })
 
@@ -5808,7 +6055,7 @@ def _validate_l0_l2_l3_common(
             layer="L0",
             severity="error",
             hard=True,
-            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。切换 xiantuhenlan/Xiantu-Tela-RTX20 兼容引擎可支持 20 系。",
+            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。在环境管理 → 下载引擎中切换「20 系显卡引擎（sm75）」可支持 20 系。",
         )
     dq = (dit_quant or "auto").strip().lower()
     if (ckpt_prec == "nvfp4" or dq in ("nvfp4", "nvfp4a8")) and 0 < gpu_cc < 120:
@@ -6162,16 +6409,23 @@ def _validate_l0_l2_l3_common(
             expert_override=expert_override,
         )
 
-    if task_kind in ("video", "swap") and lora_fam in ("codecopsd", "dwd"):
+    special_lora = ""
+    if task_kind in ("video", "swap", "image"):
+        if lora_fam in ("codecopsd", "dwd"):
+            special_lora = effective_lora
+        elif infer_lora_family(lora2_file) in ("codecopsd", "dwd"):
+            special_lora = lora2_file
+    if special_lora:
+        fix_p = {"lora": "auto"} if lora_fam in ("codecopsd", "dwd") else {"lora2": "none"}
         _add_conflict(
             conflicts,
             cid="special_adapter_as_main_lora",
             layer="L3",
             severity="error",
             hard=True,
-            message=f"`{effective_lora}` 是专用适配器（CodecOPSD / DWD），放在「主 LoRA」槽位可能效果异常；仍可直接尝试，若异常建议主 LoRA 切回自动。",
-            fix_label="主 LoRA 切回自动",
-            fix_patch={"lora": "auto"},
+            message=f"`{special_lora}` 是专用适配器（CodecOPSD / DWD），引擎要求 `:fold` 与 INT8/BF16 底座，挂在 LoRA 槽位会直接报错；请使用「DWD 适配器」开关，或点击一键修复切回自动。",
+            fix_label="LoRA 切回自动",
+            fix_patch=fix_p,
         )
     elif task_kind in ("video", "swap") and lora_role in ("fl2va", "ref2va") and ckpt_role in ("fl2va", "ref2va") and lora_role != ckpt_role:
         # 部分加速 LoRA 允许跨线使用；这里只做提醒，不阻断生成。用户已确认继续即按原样尝试。
@@ -6329,6 +6583,134 @@ def _validate_l0_l2_l3_common(
     return conflicts, valid_knots
 
 
+# ── VAE 模型可用性（视频页「VAE 模型」选择 + 生成前防呆）───────────────────────
+# tela 自动解析 VAE 只认官方固定文件名（从模型根 vae/ 查找）；要指定其它文件需
+# 通过隐藏 CLI 选项显式传绝对路径：render --video-vae-decode/--video-vae/--audio-vae，
+# decode --video-vae-decode/--audio-vae。
+OFFICIAL_VIDEO_VAE_FILES = (
+    "minimax_h3_video_vae_int8_convrot.safetensors",
+)
+OFFICIAL_VIDEO_VAE_FP16_FILE = "minimax_h3_video_vae_fp16.safetensors"
+OFFICIAL_AUDIO_VAE_FILES = (
+    "minimax_h3_audio_vae_fp32.safetensors",
+)
+
+
+def _vae_scan_dirs(cfg: dict[str, Any] | None) -> list[str]:
+    mc = cfg if isinstance(cfg, dict) else {}
+    dirs: list[str] = []
+    primary = str(mc.get("models_dir", "") or "").strip()
+    if primary:
+        dirs.append(primary)
+    for raw in (mc.get("model_dirs") or []):
+        text = str(raw or "").strip().strip('"')
+        if text and text not in dirs:
+            dirs.append(text)
+    return dirs
+
+
+def _installed_vae_files(cfg: dict[str, Any] | None) -> list[Path]:
+    """所有已配置模型目录下 vae/ 内的 safetensors（含子目录）。"""
+    out: list[Path] = []
+    seen: set[str] = set()
+    for base in _vae_scan_dirs(cfg):
+        for p in _vae_files_in(base):
+            key = str(p).lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def _installed_vae_names(cfg: dict[str, Any] | None) -> set[str]:
+    return {p.name.lower() for p in _installed_vae_files(cfg)}
+
+
+def _is_auto_vae_choice(value: str | None) -> bool:
+    v = str(value or "").strip().lower()
+    return (not v) or v in ("auto", "default")
+
+
+def _resolve_selected_vae(value: str | None, cfg: dict[str, Any] | None) -> tuple[str, str]:
+    """解析用户选择的 VAE（文件名或绝对路径）→ (绝对路径, 原始选择)。自动/空 → ("", "")。"""
+    raw = str(value or "").strip()
+    if _is_auto_vae_choice(raw):
+        return "", ""
+    abs_p = abs_model_path(raw, cfg or {}, "vae")
+    return str(abs_p or ""), raw
+
+
+def _check_video_vae_requirements(
+    req: Any,
+    cfg: dict[str, Any] | None,
+    conflicts: list[dict[str, Any]] | None = None,
+) -> tuple[str, str]:
+    """生成前 VAE 防呆：缺少视频/音频 VAE 时登记硬错误（阻断生成）。
+
+    返回 (video_vae_arg, audio_vae_arg) —— 用户显式选择且文件存在时的绝对路径，否则 ""。
+    """
+    names = _installed_vae_names(cfg)
+    video_arg, video_raw = _resolve_selected_vae(getattr(req, "video_vae", ""), cfg)
+    audio_arg, audio_raw = _resolve_selected_vae(getattr(req, "audio_vae", ""), cfg)
+    video_ok = bool(video_arg and Path(video_arg).is_file())
+    audio_ok = bool(audio_arg and Path(audio_arg).is_file())
+    add = conflicts if isinstance(conflicts, list) else None
+
+    if video_raw:
+        if not video_ok:
+            if add is not None:
+                _add_conflict(
+                    add,
+                    cid="selected_video_vae_missing",
+                    layer="L1",
+                    severity="error",
+                    hard=True,
+                    message=f"所选的视频 VAE 文件不存在：{video_raw}。请在「VAE 模型」中重新选择，或改回「自动」。",
+                )
+            video_arg = ""
+    elif not (
+        any(n in names for n in OFFICIAL_VIDEO_VAE_FILES)
+        or (
+            OFFICIAL_VIDEO_VAE_FP16_FILE in names
+            and str(getattr(req, "vae_dec_quant", "") or "auto").strip().lower() == "fp16"
+        )
+    ):
+        if add is not None:
+            _add_conflict(
+                add,
+                cid="missing_video_vae",
+                layer="L1",
+                severity="error",
+                hard=True,
+                message="未检测到视频 VAE 模型（缺少 minimax_h3_video_vae_int8_convrot.safetensors）。请先到「模型管理」下载安装视频 VAE，否则生成会失败。",
+            )
+
+    if audio_raw:
+        if not audio_ok:
+            if add is not None:
+                _add_conflict(
+                    add,
+                    cid="selected_audio_vae_missing",
+                    layer="L1",
+                    severity="error",
+                    hard=True,
+                    message=f"所选的音频 VAE 文件不存在：{audio_raw}。请在「VAE 模型」中重新选择，或改回「自动」。",
+                )
+            audio_arg = ""
+    elif not any(n in names for n in OFFICIAL_AUDIO_VAE_FILES):
+        if add is not None:
+            _add_conflict(
+                add,
+                cid="missing_audio_vae",
+                layer="L1",
+                severity="error",
+                hard=True,
+                message="未检测到音频 VAE 模型（缺少 minimax_h3_audio_vae_fp32.safetensors）。请先到「模型管理」下载安装音频 VAE，否则生成会失败。",
+            )
+    return (video_arg if video_ok else ""), (audio_arg if audio_ok else "")
+
+
 def compile_video_plan(
     req: "VideoGenReq",
     cfg: dict[str, Any],
@@ -6345,6 +6727,14 @@ def compile_video_plan(
     target_size = resolve_video_size(req.aspect, req.mp, req.size)
     tw, th = [int(x) for x in target_size.split("x")]
     frames = seconds_to_h3_frames(req.seconds)
+    # 视频续写页「过渡帧不包含在续写时长内」：引擎 --frames 是成片总帧数（含冻结过渡帧），
+    # 因此在续写帧数之外补上过渡帧数，保证实际新内容仍为所选续写时长对应的帧数。
+    if bool(getattr(req, "extend_frames_outside", False)) and str(getattr(req, "extend", "") or "").strip():
+        try:
+            _ex_extra = max(0, int(getattr(req, "extend_frames", 0) or 0))
+        except (TypeError, ValueError):
+            _ex_extra = 0
+        frames += _ex_extra
     gpu_cc = int(doc.get("gpu_cc") or 0)
     vram_gb = float(doc.get("vram_total_gb") or 0.0)
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
@@ -6374,7 +6764,7 @@ def compile_video_plan(
     # 与 select_quant_and_lora_flags / _validate 里的 sigma_active 口径保持一致。
     _sigma_active_compile = bool(validate_knots_csv(req.knots))
     has_dwd = bool(resolved_dwd) and not _sigma_active_compile
-    prefer_prec = "int8" if has_dwd else ""
+    prefer_prec = "int8" if has_dwd else str(getattr(req, "prefer_tier", "") or "").strip().lower()
 
     effective_ckpt, effective_lora = resolve_auto_checkpoint_and_lora(
         models_dir,
@@ -6384,6 +6774,8 @@ def compile_video_plan(
         gpu_cc=gpu_cc,
         prefer_precision=prefer_prec,
         allow_missing_for_preview=is_preview,
+        force_accel=bool(getattr(req, "force_accel", False)),
+        prefer_lora_steps=int(getattr(req, "prefer_lora_steps", 0) or 0),
     )
 
     tela_ver = str(doc.get("tela_version") or "")
@@ -6411,6 +6803,20 @@ def compile_video_plan(
         expert_override=bool(req.expert_override),
         remake_mode=remake_mode,
     )
+
+    # Tela 引擎源码 shots.cpp:208/230 硬禁 --shots 与 --decode=off 组合：
+    # 多视频片段不能走采样/解码分步执行（先存 Latent 再独立解码），预览与生成前自检给出明确提示。
+    if submode == "shots" and str(getattr(req, "latent_save_mode", "off") or "off").strip().lower() != "off":
+        _add_conflict(
+            conflicts,
+            cid="latent_save_unsupported_in_shots",
+            layer="L3",
+            severity="warn",
+            hard=False,
+            message="Tela 引擎限制：多视频片段（--shots）与采样/解码分步执行（--decode off）互斥，本次按普通出片，不保存 Latent 文件。",
+            fix_label="关闭保存 Latent",
+            fix_patch={"latent_save_mode": "off"},
+        )
 
     if remake_mode and submode == "shots":
         _add_conflict(
@@ -6559,10 +6965,13 @@ def compile_video_plan(
     raw_wf = int(req.window_frames or 141)
     raw_wo = int(req.window_overlap or default_h3_overlap(raw_wf))
     prompt_beats = count_prompt_window_beats(req.prompt)
+    has_extend = bool(str(getattr(req, "extend", "") or "").strip().lower() not in ("", "off", "none") and engine_supports("extend"))
     # 分段决策只由时长/显存/分辨率/模型决定，与提示词内容（含是否填写、写了几个 ||）无关。
     # preview 与生成两条路径共用同一套 predict_auto_beats 判据，保证所见即所得：
     # - preview 阶段屏蔽用户手写的 ||，彻底以预测为准，让时间轴实时显示真实会分几段；
     # - 生成阶段取 max(编排后 || 段数, 预测段数)，空提示词也能按预测切窗，有 || 时不被削弱。
+    # 视频续写与窗口分段可正常共存：引擎把续写过渡帧按全片绝对位置 stamp 一次，
+    # 各窗口只按自身时间范围切片，不会在每段重复插入过渡帧。
     auto_seg_note = ""
     _mp_val = (tw * th) / 1_000_000.0
     _pred_beats, _pred_reason = predict_auto_beats(
@@ -6572,7 +6981,7 @@ def compile_video_plan(
         dit_quant=str(getattr(req, "dit_quant", "") or ""),
     )
     if is_preview:
-        prompt_beats = 1  # 屏蔽用户手写的 ||，不让其参与段数决策
+        prompt_beats = 1  # 屏蔽用户手写的 ||；段数完全以预测为准
     if _pred_beats >= 2:
         prompt_beats = max(prompt_beats, _pred_beats) if not is_preview else _pred_beats
         auto_seg_note = f"自动编排预测：{_pred_reason}（生成时按此分段，原文不变）"
@@ -6782,11 +7191,38 @@ def compile_video_plan(
     # Model files may live in any configured directory. Convert the resolved
     # filenames to absolute paths so tela loads them regardless of which root
     # --models points at (all model dirs are equivalent).
+    # 新手模式 auto_light_pair：底座为 int4 时，文本编码器也优先选已安装的 int4，
+    # 并把视频 VAE 固定到官方小体积 INT8 档（video_vae_int8_convrot，2.81G，而非 fp16 5.21G）。
+    # 仅影响本条请求的副本 req，不写回全局配置，也不影响其他页面。
+    if getattr(req, "auto_light_pair", False) and not str(getattr(req, "text_encoder", "") or "").strip():
+        try:
+            _light_scan = _scan_all_model_dirs(str(cfg.get("models_dir", "") or ""), cfg=cfg)
+        except Exception:
+            _light_scan = {}
+        _tes = [str(t.get("filename", "")) for t in (_light_scan.get("available_text_encoders") or []) if isinstance(t, dict)]
+        _te_pick = ""
+        if prefer_prec == "int4":
+            _te_pick = next((f for f in _tes if "qwen3vl" in f.lower() and "int4" in f.lower()), "")
+            if not _te_pick:
+                _te_pick = next((f for f in _tes if "qwen3vl" in f.lower() and ("nvfp4" in f.lower() or "int8" in f.lower())), "")
+        if _te_pick:
+            req = req.model_copy(update={"text_encoder": _te_pick})
+    if getattr(req, "auto_light_pair", False) and prefer_prec == "int4":
+        _v_upd = {}
+        if str(getattr(req, "vae_enc_quant", "") or "auto").strip().lower() == "auto":
+            _v_upd["vae_enc_quant"] = "int8"
+        if str(getattr(req, "vae_dec_quant", "") or "auto").strip().lower() == "auto":
+            _v_upd["vae_dec_quant"] = "int8"
+        if _v_upd:
+            req = req.model_copy(update=_v_upd)
+
     ckpt_arg = abs_model_path(effective_ckpt, cfg, "diffusion_models", "upscale_models")
     lora_arg = abs_model_path(effective_lora, cfg, "loras")
     lora2_arg = abs_model_path(req.lora2, cfg, "loras")
     dwd_arg = abs_model_path(resolved_dwd, cfg, "loras", "model_patches")
     text_enc_arg = resolve_text_encoder(req.text_encoder, cfg)
+    # 专业模式「VAE 模型」：自动=沿用引擎默认解析；显式选择传绝对路径；缺 VAE 时生成前硬阻断。
+    video_vae_arg, audio_vae_arg = _check_video_vae_requirements(req, cfg, conflicts)
 
     # Build real command
     flags = select_quant_and_lora_flags(
@@ -6807,6 +7243,8 @@ def compile_video_plan(
         keyframe_until=0.9,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
+        lora_sigma=getattr(req, "lora_sigma", ""),
+        lora_blocks=getattr(req, "lora_blocks", ""),
         lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         dwd_adapter=dwd_arg,
@@ -6848,6 +7286,12 @@ def compile_video_plan(
         "--seed",
         str(req.seed),
     ]
+
+    # 用户显式选择了 VAE：按绝对路径传给引擎（视频 VAE 同时用于解码与编码参考）。
+    if video_vae_arg:
+        cmd += ["--video-vae", video_vae_arg, "--video-vae-decode", video_vae_arg]
+    if audio_vae_arg:
+        cmd += ["--audio-vae", audio_vae_arg]
 
     if pins_csv and not remake_mode:
         # keyframe-until=0 让钉帧贯穿全部采样步；>0 会在窗口渲染下被引擎直接拒绝。
@@ -6906,7 +7350,37 @@ def compile_video_plan(
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
     cmd += extra_tokens
-    append_compat_engine_flags(cmd, req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts, segmented=bool(use_window))
+    # 续写 + 窗口分段：引擎硬拒绝 guidance/slg/controlnet/:soft，逐项关闭后下发，
+    # 避免用户同时在续写卡和高级参数里选了这些项导致 tela 直接报错。
+    compat_req = req
+    if has_extend and use_window:
+        _mutex_patch: dict[str, Any] = {}
+        _blockers: list[str] = []
+        for _attr, _label, _val in (
+            ("guidance", "可组合引导 guidance", ""),
+            ("slg", "跳层引导 slg", ""),
+            ("controlnet", "ControlNet", ""),
+        ):
+            _cur = str(getattr(req, _attr, "") or "").strip().lower()
+            if _cur and _cur != "off":
+                _blockers.append(_label)
+                _mutex_patch[_attr] = _val
+        if bool(getattr(req, "extend_soft", False)):
+            _blockers.append("续写软锚点 :soft")
+            _mutex_patch["extend_soft"] = False
+        if _blockers:
+            _add_conflict(
+                conflicts,
+                cid="extend_window_mutex",
+                layer="L1",
+                severity="warn",
+                hard=False,
+                message=f"视频续写与长视频分段同时开启时，引擎不支持 {'、'.join(_blockers)}，已自动关闭；过渡帧仍只在新视频的一端出现一次。",
+                fix_label="关闭上述互斥参数",
+                fix_patch=_mutex_patch,
+            )
+            compat_req = req.model_copy(update=_mutex_patch)
+    append_compat_engine_flags(cmd, compat_req, audio_arg=audio_arg, with_audio_slice=True, cfg=cfg, doc=doc, conflicts=conflicts, segmented=bool(use_window))
     # 0.5.24 Latent 两段放大（SelfLift 二采）：生成时 two-stage，改 --size 为一采并注入 --latent-upscaler。
     latent_info = apply_video_latent_two_stage(
         cmd, req, cfg, doc, conflicts, target_size=target_size, use_window=bool(use_window),
@@ -6931,6 +7405,7 @@ def compile_video_plan(
             "checkpoint": effective_ckpt,
             "ckpt_role": infer_ckpt_role(effective_ckpt),
             "ckpt_precision": infer_ckpt_precision(effective_ckpt),
+            "text_encoder": str(text_enc_arg or "").split("/")[-1].split("\\")[-1],
             "lora": effective_lora,
             "lora_family": infer_lora_family(effective_lora),
             "dwd_adapter": resolved_dwd,
@@ -6951,6 +7426,8 @@ def compile_video_plan(
             "shots_follow_first": bool(req.shots_follow_first),
             "vram_budget": vplan["vram_budget"],
             "audio_arg": audio_arg,
+            "video_vae": (Path(video_vae_arg).name if video_vae_arg else "auto"),
+            "audio_vae": (Path(audio_vae_arg).name if audio_vae_arg else "auto"),
             "ref_cache": req.ref_cache,
             "attn_quant": req.attn_quant,
             "gpu_device": int(doc.get("gpu_device") or 0),
@@ -7045,7 +7522,9 @@ def compile_swap_plan(
         req.lora,
         prefer_role,
         gpu_cc=gpu_cc,
+        prefer_precision=str(getattr(req, "prefer_tier", "") or "").strip().lower(),
         allow_missing_for_preview=is_preview,
+        auto_accel_ladder=is_avatar,
     )
     conflicts, valid_knots = _validate_l0_l2_l3_common(
         task_kind="swap",
@@ -7362,6 +7841,8 @@ def compile_swap_plan(
         keyframe_until=eff_keyframe_until,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
+        lora_sigma=getattr(req, "lora_sigma", ""),
+        lora_blocks=getattr(req, "lora_blocks", ""),
         lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         steps=req.steps,
@@ -7653,6 +8134,8 @@ def compile_image_plan(
         cuda_graph=req.cuda_graph,
         lora_strength=req.lora_strength,
         lora_mode=req.lora_mode,
+        lora_sigma=getattr(req, "lora_sigma", ""),
+        lora_blocks=getattr(req, "lora_blocks", ""),
         lora2_file=lora2_arg,
         lora2_strength=req.lora2_strength,
         steps=req.steps,
@@ -8468,6 +8951,7 @@ class RewriteSwapPromptReq(BaseModel):
     swap_engine: str = "viggle_swap"  # viggle_swap（人物替换）| motion_transfer（动作迁移）| ref2va（旧参考生视频链路）
     asset_type: str = "portrait"  # portrait（角色图）| turnaround（三视图）
     lang: str = "zh"  # zh | en — 跟随软件语言输出中文/英文六段式提示词
+    base_prompt: str = ""  # 前端本地生成的六段式基础稿，AI 只改写 detailed_description 段
 
 
 class AiWritePromptReq(BaseModel):
@@ -8563,6 +9047,9 @@ class Tela520Fields(BaseModel):
     metadata: str = ""           # --metadata：embed | sidecar | none
     offline: bool = False        # --offline：禁止引擎联网下载
     refiner_residency: str = ""  # --refiner-residency：auto | host（host 约占 1.5GiB 内存）
+    # 0.6.3 新增：首选 LoRA 的按步/按块门控（留空不追加后缀，老请求零影响）
+    lora_sigma: str = ""         # :sigma=<lo>..<hi>，闭区间 [0,1]，自动强制 :branch
+    lora_blocks: str = ""        # :blocks=<spec>，如 0..41 / 0,5..12
     # 成品命名模板（应用层生成文件名，非引擎 --name：本项目显式传 -o 完整路径，引擎 --name 不生效）。
     # 支持占位符 {ts} {size} {sec} {seed} {type}；扩展名自动补。留空用默认命名。
     name_template: str = ""
@@ -8632,11 +9119,19 @@ class ImageGenReq(Tela520Fields):
     snapback: str = ""        # --snapback on|off（Ideogram 零掩码编辑，默认跟随引擎）
     extra_args: str = ""
     expert_override: bool = False
+    source_page: str = ""  # 运行日志来源页面标记（如 image），仅用于日志与诊断
 
 
 class VideoGenReq(Tela520Fields):
     checkpoint: str = "auto"
+    prefer_tier: str = ""  # 自动选模精度偏好：nvfp4 | int8 | int4（仅 checkpoint=auto 时生效，缺货自动回落）
+    force_accel: bool = False  # 新手模式一键自动：底座为 auto 时强制搭配加速 LoRA，绝不回落到 25 步整段直出
+    auto_light_pair: bool = False  # 仅新手模式自动配置：int4 底座联动 int4 文本编码器 + 小体积 INT8 视频 VAE
+    prefer_lora_steps: int = 0  # 新手模式自动配置的加速 LoRA 步数偏好：画质优先=6、速度优先=4；0=不干预（仅 lora=auto 时生效）
     lora: str = "auto"
+    vae: str = ""  # 新手模式手动配置：用户指定的视频 VAE 偏好（引擎默认按本地模型目录自动选择）
+    video_vae: str = ""  # 专业模式「VAE 模型」：视频 VAE（文件名 / 绝对路径；空或 auto = 自动）
+    audio_vae: str = ""  # 专业模式「VAE 模型」：音频 VAE（文件名 / 绝对路径；空或 auto = 自动）
     lora_strength: float = 1.0
     lora_mode: str = "auto"
     lora2: str = ""
@@ -8694,6 +9189,7 @@ class VideoGenReq(Tela520Fields):
     window_blend: str = "warmup"  # auto | pin | average | warmup
     window_rope: str = "local"  # local | global
     audio_mode: str = "generate"  # generate | forced | custom_file | none
+    audio_style: str = ""  # "" | ambient — 仅环境音效：裸提示词规范成官方三段式（画内音效 + non_diegetic_music: N/A），不加对白与配乐
     audio_slice: str = ""  # <start>-<end> — 0.5.19 音频片段对白锁，作用于 audio_file
     seed: int = -1
     swiglu_quant: str = "on"  # on | off
@@ -8705,10 +9201,12 @@ class VideoGenReq(Tela520Fields):
     upscaler_input: str = ""
     # ===== tela 0.6.0 =====
     extend: str = ""             # --extend <path> 续写锚点：已有视频或 latent.safetensors
-    extend_frames: int = 0       # :<frames> 锚定帧数；0=引擎默认
-    extend_at: int = -1          # :at=<idx> 锚点在输出视频中的帧位置（0=开头，负数=从末尾倒数）；-1=不指定
-    extend_dir: str = ""         # ""|head|tail 锚点取帧端（head=素材开头 / tail=素材末尾）
-    extend_no_audio: bool = False  # :no-audio 不续接原音频
+    extend_direction: str = "after"  # after=后向续写（取素材尾帧放新视频开头）/ before=前向续写（取素材首帧放新视频结尾）
+    extend_frames: int = 0       # :<frames> 过渡帧数；0=引擎默认（UI 档位 22/39/56，默认 39）
+    extend_frames_outside: bool = False  # True=过渡帧不计入续写时长，--frames 在续写帧数外额外加 extend_frames
+    extend_at: int | None = None  # :at=<idx> 显式锚点位置；None=按 extend_direction 自动推导
+    extend_dir: str = ""         # ""|head|tail 显式取帧端；空=按 extend_direction 自动推导
+    extend_no_audio: bool = False  # :no-audio 不续接原音频（音画不对齐时自动补）
     extend_soft: bool = False    # :soft 允许任意帧数 / 搭配 latent 二采
     prefix_noise_aug: float | None = None  # --prefix-noise-aug <0..0.5> 冻结前缀加噪增强
     gpu_limit: str = ""          # --gpu-limit <10..100[%]|off|auto> 显存占用量上限（区别于 --vram-budget）
@@ -8719,11 +9217,13 @@ class VideoGenReq(Tela520Fields):
     latent_save_mode: str = "off"  # 保存 Latent 三档：off 不保存 / both 同时保存 / only 只保存
     extra_args: str = ""
     expert_override: bool = False
+    source_page: str = ""  # 运行日志来源页面标记（newbie/t2v|fl2v|ref2v、pro/video、special/extend…）
 
 
 class SwapGenReq(Tela520Fields):
     swap_engine: str = "ref2va"  # ref2va | viggle_swap | viggle_edit
     checkpoint: str = "auto"
+    prefer_tier: str = ""  # 自动选模精度偏好：int4 | int8（按显存/内存配置给出）
     lora: str = "auto"
     lora_strength: float = 1.0
     lora_mode: str = "auto"
@@ -8804,6 +9304,7 @@ class SwapGenReq(Tela520Fields):
     extra_args: str = ""
     name_template: str = ""
     expert_override: bool = False
+    source_page: str = ""  # 运行日志来源页面标记（special/swap|remake|avatar、pro/swap）
 
 
 class UpscaleReq(BaseModel):
@@ -8828,6 +9329,7 @@ class UpscaleReq(BaseModel):
     pix_fmt: str = "yuv420p"
     out_name: str = ""
     extra_args: str = ""
+    source_page: str = ""  # 运行日志来源页面标记（upscale / upscale/batch）
 
 
 class UpscaleBatchReq(BaseModel):
@@ -8851,6 +9353,7 @@ class UpscaleBatchReq(BaseModel):
     crf: int = 16
     pix_fmt: str = "yuv420p"
     extra_args: str = ""
+    source_page: str = "upscale/batch"  # 运行日志来源页面标记
 
 
 class PreviewCmdReq(BaseModel):
@@ -8942,6 +9445,45 @@ def api_status() -> dict[str, Any]:
             "last_result": TASKS.last_result,
             "run_meta": TASKS.run_meta,
         },
+    }
+
+
+@app.get("/api/models/vaes")
+def api_models_vaes() -> dict[str, Any]:
+    """视频页「VAE 模型」面板：列出各模型目录 vae/ 下已安装的视频/音频 VAE。"""
+    cfg = load_config()
+    video: list[dict[str, Any]] = []
+    audio: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for p in _installed_vae_files(cfg):
+        low = p.name.lower()
+        if "audio_vae" in low:
+            kind = "audio"
+        elif "video_vae" in low:
+            kind = "video"
+        else:
+            continue
+        key = (kind, low)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            size_gb = round(p.stat().st_size / (1024 ** 3), 2)
+        except OSError:
+            size_gb = 0
+        (audio if kind == "audio" else video).append({
+            "filename": p.name,
+            "path": str(p),
+            "size_gb": size_gb,
+        })
+    video.sort(key=lambda x: str(x.get("filename", "")).lower())
+    audio.sort(key=lambda x: str(x.get("filename", "")).lower())
+    names = {str(it["filename"]).lower() for it in video + audio}
+    return {
+        "video": video,
+        "audio": audio,
+        "has_video": any(n in names for n in OFFICIAL_VIDEO_VAE_FILES),
+        "has_audio": any(n in names for n in OFFICIAL_AUDIO_VAE_FILES),
     }
 
 
@@ -9470,7 +10012,7 @@ def api_env_check() -> dict[str, Any]:
     cuda = check_cuda_runtime_details()
     items = env_fix.check_items(
         tela_exe=str(TELA_EXE), models_dir=models_dir,
-        python_exe=str(cfg.get("python_path") or sys.executable),
+        python_exe=resolve_python_exe(cfg),
         doctor=doc, cuda=cuda,
         ffmpeg_ok=bool(find_tool("ffmpeg")), ffprobe_ok=bool(find_tool("ffprobe")),
         find_tool=find_tool,
@@ -9489,9 +10031,7 @@ def api_env_check() -> dict[str, Any]:
         "proxy_url": TELA_PROXY_ZIP,
         "cu12_url": TELA_CU12_ZIP,
         "cu134_url": TELA_LATEST_ZIP,
-        "sm75_url": TELA_SM75_ZIP,
-        "sm75_proxy_url": TELA_SM75_PROXY_ZIP,
-        "sm75_repo": TELA_SM75_REPO,
+        "sm75_url": TELA_SM75_URL,
     }
     # repair_running 让前端在补齐任务进行中检测时不误弹「环境已准备好」窗口。
     return {"ok": True, "items": items, "engine_install": engine_install,
@@ -9507,7 +10047,7 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
     """一键补齐缺失的运行依赖（CUDA / FFmpeg / 下载组件），不下载模型。"""
     cfg = load_config()
     models_dir = str(cfg.get("models_dir") or DEFAULT_MODEL_DIR)
-    py_exe = str(cfg.get("python_path") or sys.executable)
+    py_exe = resolve_python_exe(cfg)
 
     def _download_ffmpeg() -> bool:
         # 已存在但缺 libx264 的 ffmpeg 必须替换，否则 tela 封装时报 Unknown encoder。
@@ -9650,7 +10190,7 @@ def api_env_open_install_dir(req: dict[str, Any] | None = None) -> dict[str, Any
         zip_name = {
             "cu134": "tela-windows-x86_64-cuda13.4.zip",
             "cu12": "tela-windows-x86_64-cuda12.8.zip",
-            "sm75": "tela-v0.5.25-rtx20xx-sm75-win64-cu134.zip",
+            "sm75": "tela-rtx20xx-sm75-win64-cu134.zip",
         }.get(variant, "tela-windows-x86_64.zip")
         body = (
             "Tela 引擎手动安装说明\n"
@@ -9690,7 +10230,7 @@ def api_env_engine_capabilities(force: bool = False) -> dict[str, Any]:
     prof = engine_profile()
     caps["profile"] = prof
     caps["sm75"] = bool(prof["sm75"])
-    # 新 sm75 构建基于 0.5.25（比 dev 还新），按探测版本判定即可；
+    # sm75 构建基于 0.6.3，与开发适配版本一致，按探测版本判定即可；
     # 仅当走静态兜底无法确认真实时才保守标记为落后。
     if prof["sm75"] and caps.get("source") == "static_fallback":
         caps["behind_dev"] = True
@@ -9698,18 +10238,21 @@ def api_env_engine_capabilities(force: bool = False) -> dict[str, Any]:
 
 
 def _engine_download_urls(variant: str) -> tuple[str, str]:
-    """返回 (github直链, gh-proxy加速链)。variant: cu134 | cu12 | sm75。"""
+    """返回 (直链, 加速链)。variant: cu134 | cu12 | sm75；sm75 为网盘分享页链接（两值相同）。"""
     v = variant if variant in ("cu134", "cu12", "sm75") else "cu134"
     if v == "sm75":
-        return TELA_SM75_ZIP, TELA_SM75_PROXY_ZIP
+        return TELA_SM75_URL, TELA_SM75_URL
     direct = TELA_CU12_ZIP if v == "cu12" else TELA_LATEST_ZIP
     proxy = TELA_PROXY_ZIP if v == "cu134" else "https://gh-proxy.com/" + direct
     return direct, proxy
 
 
 def _engine_download_all_urls(variant: str) -> list[str]:
-    """生成全部下载源（4 个国内加速镜像 + GitHub 直连），供下载前并行测速选最快。"""
+    """生成全部下载源（4 个国内加速镜像 + GitHub 直连），供下载前并行测速选最快。
+    sm75 为网盘分享页链接，加速前缀拼接无意义，只返回网盘链接本身。"""
     direct, _proxy = _engine_download_urls(variant)
+    if variant == "sm75":
+        return [direct]
     urls = [prefix + direct for prefix in GH_PROXY_PREFIXES]
     urls.append(direct)  # 直连兜底
     return [effective_download_url(u) for u in urls]
@@ -9725,6 +10268,13 @@ def api_env_engine_download_start(req: EngineDownloadReq | None = None) -> dict[
     """一键下载并解压指定 CUDA 版本的引擎包到项目 engines 目录。"""
     variant = (req.variant if req and req.variant in ("cu134", "cu12", "sm75") else "cu134")
     use_proxy = bool(req and req.use_proxy)
+    if variant == "sm75":
+        # 20 系引擎走网盘分享页，程序无法直链下载，引导用户手动下载。
+        raise HTTPException(
+            status_code=400,
+            detail="「20 系显卡引擎（sm75）」通过夸克网盘分发，请在网盘页面手动下载压缩包，"
+                   "下载后直接解压到 engines/ 目录（环境管理页可一键打开该目录）",
+        )
     # 传全部源，下载器会先并行测速按速度排序，慢源/失败源自动切换。
     urls = _engine_download_all_urls(variant)
     started = engine_installer.start(
@@ -11793,6 +12343,40 @@ def _save_prep_upload(content: bytes, ext: str, filename: str, src: str) -> dict
     }
 
 
+def _probe_latent_file(path: Path) -> dict[str, Any]:
+    """读取 Latent（.safetensors）可识别信息：大小、格式元数据与张量名/形状/精度，供预览展示。"""
+    meta: dict[str, Any] = {}
+    try:
+        meta["size_mb"] = round(path.stat().st_size / (1024 * 1024), 1)
+    except OSError:
+        pass
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+            if len(head) == 8:
+                n = int.from_bytes(head, "little")
+                if 0 < n < (8 << 20):
+                    hdr = json.loads(fh.read(n).decode("utf-8", errors="replace"))
+                    if isinstance(hdr, dict):
+                        md = hdr.get("__metadata__")
+                        if isinstance(md, dict):
+                            meta["format"] = str(md.get("format") or "")
+                        tensors: list[dict[str, Any]] = []
+                        for name, info in hdr.items():
+                            if name == "__metadata__" or not isinstance(info, dict):
+                                continue
+                            tensors.append({
+                                "name": str(name),
+                                "dtype": str(info.get("dtype") or ""),
+                                "shape": list(info.get("shape") or []) if isinstance(info.get("shape"), list) else [],
+                            })
+                        meta["tensor_count"] = len(tensors)
+                        meta["tensors"] = tensors[:8]
+    except (OSError, ValueError):
+        pass
+    return meta
+
+
 @app.post("/api/upload")
 async def api_upload_file(
     file: UploadFile = File(...),
@@ -11812,8 +12396,11 @@ async def api_upload_file(
     duplicate = _find_duplicate_upload(content, ext)
     if duplicate is not None:
         media_type = _media_type_for_filename(duplicate.name)
+        if not media_type and duplicate.suffix.lower() == ".safetensors":
+            media_type = "latent"
         meta = (probe_media_file(duplicate) if media_type in ("video", "audio")
-                else (_probe_image_size(duplicate) if media_type == "image" else {}))
+                else (_probe_image_size(duplicate) if media_type == "image"
+                      else (_probe_latent_file(duplicate) if media_type == "latent" else {})))
         return {
             "ok": True,
             "path": str(duplicate),
@@ -11836,6 +12423,9 @@ async def api_upload_file(
     elif ext in MEDIA_AUDIO_EXTS:
         media_type = "audio"
         meta = probe_media_file(dst)
+    elif ext == ".safetensors":
+        media_type = "latent"
+        meta = _probe_latent_file(dst)
     else:
         media_type = "image"
         meta = _probe_image_size(dst)
@@ -12288,7 +12878,7 @@ def api_gallery_thumb(name: str, kind: str = "") -> FileResponse:
             break
     if src is None:
         raise HTTPException(status_code=404, detail="作品不存在")
-    if src.suffix.lower() != ".mp4":
+    if src.suffix.lower() not in MEDIA_VIDEO_EXTS:
         return FileResponse(str(src))
     cache_dir = CACHE_DIR / "thumbs"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -12562,20 +13152,54 @@ def _extract_llm_content(data: dict[str, Any]) -> str:
 
 
 def _parse_llm_json(raw: str) -> dict[str, Any]:
-    txt = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S | re.I).strip()
-    m_fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", txt, flags=re.S | re.I)
-    if m_fence:
-        txt = m_fence.group(1).strip()
-    else:
-        s_idx = txt.find("{")
-        e_idx = txt.rfind("}")
-        if s_idx != -1 and e_idx > s_idx:
-            txt = txt[s_idx : e_idx + 1]
-    obj = json.loads(txt)
-    if not isinstance(obj, dict):
-        raise ValueError("JSON root is not an object")
-    return obj
+    """从模型输出中取出 JSON 对象。推理模型把思考过程写进正文时，前面可能夹着花括号或整段分析，
+    这里逐个扫描平衡的 {...} 对象，返回第一个能解析成 dict 的。"""
+    txt = re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>", "", raw or "", flags=re.S | re.I).strip()
 
+    def _try(s: str) -> dict[str, Any] | None:
+        s = (s or "").strip()
+        if not s.startswith("{"):
+            return None
+        try:
+            obj = json.loads(s)
+        except Exception:
+            return None
+        return obj if isinstance(obj, dict) else None
+
+    whole = _try(txt)
+    if whole is not None:
+        return whole
+    for fence in re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", txt, flags=re.S | re.I):
+        obj = _try(fence)
+        if obj is not None:
+            return obj
+    starts = [m.start() for m in re.finditer(r"\{", txt)][:16]
+    for s_idx in starts:
+        depth = 0
+        in_str = False
+        esc = False
+        for i in range(s_idx, len(txt)):
+            ch = txt[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    obj = _try(txt[s_idx : i + 1])
+                    if obj is not None:
+                        return obj
+                    break
+    raise ValueError("no valid JSON object found in model output")
 
 def _ensure_upload_path(raw_path: str) -> Path:
     """Allows uploaded media as well as outputs/images|videos|upscales for seamless cross-panel handoff."""
@@ -12878,7 +13502,7 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
                         {"role": "user", "content": user_content},
                     ],
                     "temperature": 0.2,
-                    "max_tokens": 1200,
+                    "max_tokens": 2048,
                 },
                 timeout=timeout_s,
             )
@@ -12914,8 +13538,29 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
     raw_text = _extract_llm_content(resp.json())
     try:
         parsed = _parse_llm_json(raw_text)
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="模型返回内容不是有效 JSON，请重试或更换视觉模型。") from exc
+    except Exception:
+        # 推理模型可能把思考过程写进正文或输出被截断：同一模型严格重试一次再判定失败
+        try:
+            r2 = requests.post(
+                _llm_chat_url(cfg["llm_api_base"]),
+                headers=_llm_headers(cfg.get("llm_api_key", "")),
+                json={
+                    "model": model_name,
+                    "messages": [
+                        {"role": "system", "content": sys_prompt + "\nIMPORTANT: output the JSON object only, nothing else."},
+                        {"role": "user", "content": user_content},
+                    ],
+                    "temperature": 0,
+                    "max_tokens": 2048,
+                },
+                timeout=timeout_s,
+            )
+            if r2.ok:
+                parsed = _parse_llm_json(_extract_llm_content(r2.json()))
+            else:
+                raise ValueError("retry failed")
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="模型返回内容不是有效 JSON（可能把思考过程写进了正文），请重试或更换视觉模型。") from exc
 
     if has_role:
         char_type = str(parsed.get("char_type") or "").strip().lower()
@@ -12937,9 +13582,56 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
     }
 
 
+_REWRITE_SECTION_HEADERS_RE = re.compile(
+    r"(?im)^\s*(?:subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:"
+)
+_REASONING_LEAK_RE = re.compile(
+    r"(?i)^\s*(?:i need to|i need|i will|i'll|i should|let me|let's|okay|ok[,.]|alright|"
+    r"the user(?:'s)? (?:wants|instruction|request|asks)|looking at the|reading the|so this is|"
+    r"first[, ]|step \d|we need to|to do this|analysis\s*:|thought\s*:|思考)"
+)
+
+
+def _strip_reasoning(text: str) -> str:
+    t = text or ""
+    t = re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>", "", t, flags=re.S | re.I)
+    return t.strip()
+
+
+def _extract_rewrite_section(raw: str) -> str:
+    """从模型输出中取出 <rewrite>…</rewrite> 的正文；缺少标记时退回清洗后的正文，由校验把关。"""
+    t = _strip_reasoning(raw)
+    blocks = re.findall(r"<rewrite>(.*?)</rewrite>", t, flags=re.S | re.I)
+    if blocks:
+        t = blocks[-1]
+    t = t.strip()
+    t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+    t = re.sub(r"\s*```\s*$", "", t)
+    t = re.sub(r"^\s*detailed_description\s*:\s*", "", t, flags=re.I)
+    return t.strip()
+
+
+def _rewrite_section_valid(text: str) -> bool:
+    """只接受一段干净的 detailed_description 正文；推理过程、六段标题、列表式分析、截断输出一律拒收。"""
+    if not text or len(text) < 20 or len(text) > 2600:
+        return False
+    if _REWRITE_SECTION_HEADERS_RE.search(text):
+        return False
+    if _REASONING_LEAK_RE.search(text):
+        return False
+    if len([ln for ln in text.splitlines() if ln.strip()]) > 8:
+        return False
+    if re.search(r"(?m)^\s*(?:\d+[.)]\s+|[-*]\s+)", text):
+        return False
+    if not re.search(r"[.!?\"')\]]$", text):
+        return False
+    return True
+
+
 @app.post("/api/rewrite-swap-prompt")
 def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
-    """按用户要求整体改写角色替换 / 动作迁移提示词：只看全部参考图，输出六段式英文提示词。"""
+    """按用户要求改写六段式提示词里的 detailed_description 段：只输出这一段的画面描述正文。
+    其余五段由前端本地六段式模板固定生成，AI 永不改动整体结构；模型输出须通过格式校验（拒收思考过程/截断）。"""
     cfg = load_config()
     if not _llm_configured(cfg):
         raise HTTPException(status_code=400, detail="尚未配置大模型接口，请到右上角『设置』填写支持看图的模型。")
@@ -12959,274 +13651,72 @@ def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
     ref_tags = ", ".join(f"<Picture {i}>" for i in range(1, len(role_paths) + 1))
     user_text = (req.prompt or "").strip()[:1500]
     engine = (req.swap_engine or "viggle_swap").strip().lower()
-    asset_type = (req.asset_type or "portrait").strip().lower()
-    zh = (req.lang or "zh").strip().lower() != "en"
+    base_prompt = (req.base_prompt or "").strip()[:6000]
+
+    tail_rule = (
+        "Output format (strict): return ONLY the finished detailed_description body, wrapped exactly between "
+        "<rewrite> and </rewrite>, e.g. <rewrite>[Shot 1] ...</rewrite>. "
+        "Do not write any section header (no subject_definitions:, summary:, retention_analysis:, detailed_description:, "
+        "overall_soundscape:, non_diegetic_music:). Do not show your analysis or reasoning, do not explain, "
+        "do not use markdown fences or JSON. Keep every <Subject N>, <Picture N>, <Video N>, <Audio 1> tag exactly as in the baseline. "
+        "Write in English, plain ASCII punctuation, present tense; describe the target video as it plays, never write edit verbs "
+        "(replace, change, make, turn into)."
+    )
+    base_block = (
+        "\nBaseline six-section prompt (fixed skeleton, already generated by the app; only replace the body of detailed_description):\n"
+        f"\"\"\"\n{base_prompt}\n\"\"\"\n"
+        if base_prompt else ""
+    )
     if engine == "avatar":
-        # 数字人 = 静态角色图 + 音频驱动口型（Ref2VA 多模态参考），没有视频引导；
-        # 只使用 <Picture 1> 锁身份与画面、<Audio 1> 驱动表演并 1:1 复用音轨。
-        if zh:
-            sys_prompt = (
-                "你是 MiniMax-H3 数字人（音频驱动静态人像）提示词撰写器（sfumato-ai/tela，Ref2VA）。\n"
-                f"按序编号的参考图为：{ref_tags}，附加音频为 <Audio 1>。\n"
-                "本玩法没有参考视频，禁止出现 <Video 1>，禁止写换人或动作迁移指令。\n"
-                "输出语言：中文，陈述句，现在时，使用中文标点。只描述成片播放时是什么样，以正向陈述写清来源分工。\n"
-                "严格按以下六个段落顺序输出，subject_definitions: 位于第一行：\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "段落标题、<Picture N> / <Subject N> / <Audio 1> 标签以及 fully_preserved / fully_copy 标记保持英文原样。\n"
-                "规则：\n"
-                "1) subject_definitions：<Subject 1> 是 <Picture 1> 中的人物，面容、五官、发型与服饰与 <Picture 1> 完全一致；"
-                "<Picture 1> 是人物身份、构图、景别与场景的唯一权威；<Audio 1> 提供完整人声与配乐，并驱动口型。\n"
-                "2) summary：以 [reference generation + audio reuse] 开头，写 <Subject 1> 在 <Picture 1> 的画面中随 <Audio 1> 对口型并带自然表情，"
-                "构图、景别与场景全程保持 <Picture 1> 不变，不指定说话或唱歌内容；<Audio 1> 原声 1:1 复用。不引入新标签。\n"
-                "3) retention_analysis（逐字执行）：写 '<Picture 1>: fully_preserved - 人物身份、面容、发型、服饰、构图、景别与场景全程保持不变'；"
-                "写 '<Audio 1>: fully_copy - <Audio 1> 作为完整音轨 1:1 复用，口型与音素、节奏严格同步'。\n"
-                "4) detailed_description：以 '[Shot 1]' 开头，不指定或改变景别与镜头，写清晰的口部动作、自然表情、呼吸与 <Audio 1> 的音素、语速和音量起伏同步；"
-                "画面构图、景别、光影与环境完全保持 <Picture 1> 不变；画面文字逐字照录。\n"
-                "5) overall_soundscape 与 non_diegetic_music 各写一行：<Audio 1> 1:1 复用为完整音轨；配乐已包含在 <Audio 1> 中则写 N/A。\n"
-                "6) 只输出提示词正文：无解释、无 Markdown 代码围栏、无 JSON。\n"
-                f"用户要求：\"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "按参考图与音频，用中文整体改写数字人提示词。"}
-            ]
-        else:
-            sys_prompt = (
-                "You write an audio-driven talking-avatar prompt for MiniMax-H3 (sfumato-ai/tela, Ref2VA multi-reference). "
-                f"The attached images are strictly numbered in order: {ref_tags}; the attached audio is <Audio 1>. "
-                "There is NO reference video: never mention <Video 1>, character replacement, or motion transfer. "
-                "Write in English, plain ASCII punctuation, present tense. Describe the TARGET video as it plays; "
-                "NEVER write edit instructions ('replace', 'change', 'make', 'turn into'). "
-                "Use EXACTLY these six sections in this order, with subject_definitions: at character 0:\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "Rules:\n"
-                "1) In subject_definitions, define <Subject 1> as the character from <Picture 1>, keeping their appearance, "
-                "facial features, hairstyle, and outfit exactly as shown in <Picture 1>. State that <Picture 1> is the sole "
-                "authority for character identity, framing, shot scale and scene, and <Audio 1> provides the complete vocal "
-                "and musical performance driving lip-sync.\n"
-                "2) In summary, start with '[reference generation + audio reuse]' and write an audio-driven video of <Subject 1> "
-                "from <Picture 1> lip-syncing to <Audio 1> with natural facial expressions, keeping the framing, shot scale and "
-                "environment of <Picture 1> unchanged, without specifying speech or singing content. "
-                "<Audio 1> is reused 1:1 as the complete soundtrack. Never introduce new reference tags.\n"
-                "3) In retention_analysis, which is obeyed literally: write '<Picture 1>: fully_preserved - character identity, "
-                "facial features, hairstyle, outfit, framing, shot scale and scene from <Picture 1> remain unchanged throughout'; "
-                "write '<Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio, with lip movements "
-                "strictly matching the phonemes and rhythm of <Audio 1>'.\n"
-                "4) In detailed_description, open with '[Shot 1]' and do NOT specify or change shot scale, framing or camera "
-                "movement: describe natural mouth articulation, subtle facial expressions and breathing following the phonemes, "
-                "cadence and dynamic volume of <Audio 1>, while the framing, shot scale, composition, lighting and environment "
-                "of <Picture 1> are held throughout. Quote burned-in on-screen text verbatim.\n"
-                "5) In overall_soundscape and non_diegetic_music, write one line each: <Audio 1> reused 1:1 as the complete "
-                "soundtrack, and 'N/A' when the music is already contained in <Audio 1>.\n"
-                "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON, no non-ASCII punctuation.\n"
-                f"The user's instruction: \"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "Rewrite the talking-avatar prompt strictly from the reference image and audio."}
-            ]
-    elif engine == "motion_transfer":
-        # 动作迁移 = Viggle Remake 视频画布精确动作 + <Picture 1> 人物与背景双替换。
-        # 实测：Ref2VA 的 :prompt 语义引用与完整 VAE 视频参考均无法逐帧复刻动作；
-        # 只有 --remake on 的画布能锁定 <Video 1> 的动作，提示词再把人物与场景归属改到 <Picture 1>。
-        if zh:
-            sys_prompt = (
-                "你是 MiniMax-H3 Viggle Remake 动作迁移提示词撰写器（sfumato-ai/tela，--remake on）。\n"
-                f"按序编号的参考图为：{ref_tags}。<Picture 1> 同时给出成片表演者的外貌与成片场景的背景、光影；"
-                "<Video 1> 是编辑源视频，提供镜头、切点、运镜以及全部表演精确的动作、表情、口型与时序。\n"
-                "用户指令（中文或英文）可补充动作、运镜以及附加参考图的用途；严格按用户指令分配每张参考图的角色与场景归属。\n"
-                "人物可以是真人、人形角色或拟人动物；使用中性词：人物、表演者、外貌、面容、发色或毛发、服饰或斑纹。\n"
-                "输出语言：英文（Viggle Remake 引擎实测中文提示词会使角色与背景绑定失效并退回原视频画面），陈述句，现在时，使用英文标点。"
-                "只描述成片播放时是什么样，以正向陈述写清各素材的来源分工。\n"
-                "严格按以下六个段落顺序输出，subject_definitions: 位于第一行：\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "段落标题、<Picture N> / <Video N> / <Subject N> / <Audio N> 标签以及 fully_preserved / motion_preserved / fully_copy 标记保持英文原样。\n"
-                "规则：\n"
-                "1) subject_definitions：以 '<Video 1> is the source video for the editing task: ...' 开头，写明它提供镜头、切点、运镜以及全部表演精确的动作、表情与时序；"
-                "用 <Subject 1> 定义 <Picture 1> 中的人物，写出具体可辨识的面容、发色与发型、服饰、配饰，写明它出现在 <Video 1> 被复刻表演的人物位置并复刻其精确动作、表情、口型与时序；"
-                "用 <Subject 2> 定义 <Video 1> 中被复刻表演的人物动作来源；"
-                "用 <Subject 3> 定义 <Picture 1> 中的背景、场景与光影（陈设、色彩与光线方向），作为成片全片场景并沿用 <Video 1> 的镜头与运镜；"
-                "每张附加 <Picture N> 单独一行写明其补充的外观、道具或场景细节；复用原声时定义 <Audio 1>。\n"
-                "2) summary：以 [video editing + character and setting replacement + audio reuse] 开头（复用原声时保留 + audio reuse），"
-                "用 'becomes' 描述 <Subject 1> 出现在 <Video 1> 被复刻表演的人物位置、在 <Subject 3> 的场景中复刻 <Subject 2> 的精确动作与表情；不引入新标签。\n"
-                "3) retention_analysis（逐字执行）：写 '<Video 1> (source video editing): fully_preserved - 镜头、切点、构图与运镜以及全部表演的动作、表情、口型与时序。'；"
-                "写 '<Picture 1> (appears in [Shot 1]): fully_preserved - 成片每一帧的人物身份、面容、发型、服饰以及背景、场景与光影均来自 <Picture 1>。'；"
-                "写 '<Subject 1> (throughout [Shot 1]): fully_preserved - ...'（写明具体外貌来自 <Picture 1>）；"
-                "写 '<Subject 2> (throughout [Shot 1]): motion_preserved - 身体动作、转头、表情时序、口型、视线、位置与景别来自 <Video 1>。'；"
-                "写 '<Subject 3> (throughout [Shot 1]): fully_preserved - 背景、场景与光影来自 <Picture 1>，镜头与运镜来自 <Video 1>。'；"
-                "每张附加 <Picture N> 写一行 'reference - ...'；复用原声时写 '<Audio 1>: fully_copy - <Audio 1> 作为完整音轨 1:1 复用。'。\n"
-                "4) detailed_description：开头一句写视觉风格、色彩与光影取自 <Picture 1>，构图与运镜取自 <Video 1>；"
-                "随后写 '[Shot 1]'（无时间戳；真实切点才加 '[Shot N] At MM:SS.mmm'），用 2-4 句现在时描述 <Subject 1> "
-                "在 <Subject 3> 的场景中按 <Video 1> 精确的动作与时序完成表演，以及外观与背景来源；"
-                "说话或唱歌写 '(S1) sings [unclear]' 形式，画面文字逐字照录。\n"
-                "5) overall_soundscape 与 non_diegetic_music 各写一行：环境音与物理声响、观众听到的配乐或 N/A。\n"
-                "6) 只输出提示词正文：无解释、无 Markdown 代码围栏、无 JSON。\n"
-                f"用户要求：\"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "按参考图与动作源视频的精确分工，输出英文动作迁移提示词。"}
-            ]
-        else:
-            sys_prompt = (
-                "You write a Viggle Remake MOTION-TRANSFER prompt for MiniMax-H3 (sfumato-ai/tela, --remake on). "
-                f"The attached images are strictly numbered in order: {ref_tags}. "
-                "<Picture 1> supplies BOTH the performer's appearance and the background, setting and lighting of the target video. "
-                "<Video 1> is the source video for the editing task: it provides the shots, cuts, camera framing and movement, "
-                "and the exact motion, expressions, lip-sync and timing of every performance. "
-                "The user's instruction (Chinese or English) may add motion, camera or supplementary reference notes; "
-                "obey its reference assignment EXACTLY. "
-                "Characters may be humans, humanoids (aliens, cartoons, mascots) or anthropomorphic animals; "
-                "use neutral words such as character, performer, appearance, face, hair or fur, and outfit or markings. "
-                "Write in English, plain ASCII punctuation, present tense. Describe the TARGET video as it plays; "
-                "NEVER write edit instructions ('replace', 'change', 'make', 'turn into'). "
-                "Use EXACTLY these six sections in this order, with subject_definitions: at character 0:\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "Rules:\n"
-                "1) In subject_definitions, start with '<Video 1> is the source video for the editing task: ...' stating that it "
-                "supplies the shots, cuts, camera framing and movement, and the exact motion, expression, lip-sync and timing of every performance. "
-                "Define <Subject 1> as the character in <Picture 1> with visible traits (face, hair or fur, outfit or markings, accessories) "
-                "precise enough to identify that character, and state that <Subject 1> becomes the performer at the position of the character "
-                "whose performance is reproduced in <Video 1>, performing the exact body motion, head turns, expressions, lip-sync, gaze, "
-                "position and timing of that performance. "
-                "Define <Subject 2> as the character whose performance is reproduced in <Video 1>. "
-                "Define <Subject 3> as the background, setting and lighting shown in <Picture 1>, forming the setting throughout the clip "
-                "while following the camera framing and camera movement of <Video 1>. "
-                "Place every additional <Picture N> on its own line for supplementary appearance, prop or scene details; "
-                "define <Audio 1> when the source soundtrack is reused.\n"
-                "2) In summary, start with '[video editing + character and setting replacement + audio reuse]' (drop '+ audio reuse' when audio is not kept) "
-                "and use 'becomes' to describe the result state: <Subject 1> from <Picture 1> at the position of the character whose performance "
-                "is reproduced, performing every movement and expression of <Subject 2> inside <Subject 3>, with the original sound from <Audio 1>. "
-                "Never introduce new reference tags.\n"
-                "3) In retention_analysis, which is obeyed literally: "
-                "write '<Video 1> (source video editing): fully_preserved - the shots and the cuts, the camera framing and movement, "
-                "and the motion, expressions, lip-sync and timing of every performance.'; "
-                "'<Picture 1> (appears in [Shot 1]): fully_preserved - the identity, face, hair or fur, outfit or markings of <Subject 1>, "
-                "and the background, setting and lighting of <Subject 3> in every frame come from <Picture 1>.'; "
-                "one '<Subject 1> (throughout [Shot 1]): fully_preserved - ...' line with exact visible traits from <Picture 1>; "
-                "one '<Subject 2> (throughout [Shot 1]): motion_preserved - body motion, head turns, expression timing, mouth movement, "
-                "lip-sync, gaze, position and scale come from <Video 1>.' line; "
-                "one '<Subject 3> (throughout [Shot 1]): fully_preserved - the background, setting and lighting come from <Picture 1>, "
-                "with the camera framing and camera movement of <Video 1>.' line; "
-                "one '<Picture N> (appears in [Shot 1]): reference - ...' line per extra picture; "
-                "'<Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio track.' when audio is kept. "
-                "Never write (Sx) speaker IDs in retention_analysis.\n"
-                "4) In detailed_description, open with one sentence on the visual style, colour and lighting from <Picture 1>, "
-                "and the framing and camera movement from <Video 1>. Then write '[Shot 1]' with no timestamp "
-                "(add '[Shot N] At MM:SS.mmm' only for real cuts, strictly increasing and within the clip duration), "
-                "2-4 present-tense sentences describing <Subject 1> performing every movement and expression of the character whose "
-                "performance is reproduced in <Video 1> inside <Subject 3>, with the exact identity and background from <Picture 1>. "
-                "For talking or singing write '(S1) sings [unclear]' and quote burned-in on-screen text verbatim.\n"
-                "5) In overall_soundscape and non_diegetic_music, write one line each: ambience and physical sounds, "
-                "and the music heard by the audience or 'N/A'. Preserve the original soundtrack unless the user asked otherwise.\n"
-                "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON, no non-ASCII punctuation.\n"
-                f"The user's instruction: \"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "Rewrite the motion-transfer prompt strictly following the user's reference images."}
-            ]
-    elif engine != "ref2va":
-        # 人物替换 = Viggle Remake Swap（--remake on）：官方 short_guide.md 写作契约，中英双语
-        if zh:
-            sys_prompt = (
-                "你是 MiniMax-H3 Viggle Remake 人物替换提示词撰写器（sfumato-ai/tela，--remake on）。\n"
-                f"按序编号的参考图为：{ref_tags}。" +
-                "用户指令（中文或英文）定义哪张 <Picture N> 的角色继承 <Video 1> 中哪个人物的位置、动作、表情、口型与时序；"
-                "严格按用户给出的左右位置与身份映射撰写。\n"
-                "人物可以是真人、人形角色或拟人动物；使用中性词：人物、表演者、外貌、面容、发色或毛发、服饰或斑纹。\n"
-                "输出语言：中文，陈述句，现在时，使用中文标点。只描述成片播放时是什么样，以正向陈述写清来源分工。\n"
-                "严格按以下六个段落顺序输出，subject_definitions: 位于第一行：\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "段落标题、<Picture N> / <Video N> / <Subject N> / <Audio N> 标签以及 fully_preserved / reference / fully_copy 标记保持英文原样。\n"
-                "规则：\n"
-                "1) subject_definitions：以 '<Video 1> 是本次编辑任务的源视频：...' 开头，写明它提供镜头、切点、运镜、背景、光影以及全部表演的动作、表情与时序；"
-                "每张 <Picture N> 单独一行，绑定对应的 <Subject N> 与 <Video 1> 中被继承表演的人物；"
-                "每位独立角色写一个 <Subject N>，必须写清参考图中具体可辨识的外貌特征（面容、发色与发型、服饰、配饰），不能只写泛指的‘角色’；复用原声时定义 <Audio 1>。\n"
-                "2) summary：以 [video editing + character replacement + audio reuse] 开头（复用原声时保留 + audio reuse），"
-                "用 'becomes' 表达替换后的结果状态，写明其余人物、场景与音轨保持原样，镜头、切点、运镜、动作与时序来自 <Video 1>。不引入新标签。\n"
-                "3) retention_analysis（逐字执行）：写 '<Video 1> (source video editing): fully_preserved - ...'；"
-                "每张参考图写一行 '<Picture N> (appears in [Shot 1]): fully_preserved - ...'，写明 <Subject N> 的身份、面容、发型、服饰在每一帧来自 <Picture N>；"
-                "每位换入角色写一行 '<Subject N> (throughout [Shot 1]): fully_preserved - ...'；"
-                "原视频表演者写一行 '<Subject M> (throughout [Shot 1]): motion_preserved - ...'；"
-                "复用原声时写 '<Audio 1>: fully_copy - <Audio 1> 作为完整音轨 1:1 复用。'。\n"
-                "4) detailed_description：开头一句写视觉风格、光影、色彩与镜头风格，随后写 '[Shot 1]'（无时间戳；真实切点才加 '[Shot N] At MM:SS.mmm'），"
-                "每镜头 2-4 句现在时，写构图与运镜、各 <Subject N> 的位置、按 <Video 1> 动作与时序完成的表演，以及外观来源 <Picture N>；"
-                "说话或唱歌写 '(S1) sings [unclear]' 形式，画面文字逐字照录。\n"
-                "5) overall_soundscape 与 non_diegetic_music 各写一行：环境音与物理声响、观众听到的配乐或 N/A。\n"
-                "6) 只输出提示词正文：无解释、无 Markdown 代码围栏、无 JSON。\n"
-                f"用户要求：\"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "按用户的角色映射关系，用中文整体改写人物替换提示词。"}
-            ]
-        else:
-            sys_prompt = (
-                "You write a Viggle Remake character-swap prompt for MiniMax-H3 (sfumato-ai/tela, --remake on). "
-                f"The attached images are strictly numbered in order: {ref_tags}. "
-                "The user's instruction (Chinese or English) defines WHICH <Picture N> character inherits the position, "
-                "motion, expressions, lip-sync and timing of WHICH character in <Video 1>. "
-                "Obey the user's mapping EXACTLY — never swap left/right or reassign identities. "
-                "Characters may be humans, humanoids (aliens, cartoons, mascots) or anthropomorphic animals; "
-                "use neutral words such as character, performer, appearance, face, hair or fur, and outfit or markings. "
-                "Write in English, plain ASCII punctuation, present tense. Describe the TARGET video as it plays; "
-                "NEVER write edit instructions ('replace', 'change', 'make', 'turn into'). "
-                "Use EXACTLY these six sections in this order, with subject_definitions: at character 0:\n"
-                "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-                "Rules:\n"
-                "1) In subject_definitions, start with '<Video 1> is the source video for the editing task: ...' stating that it "
-                "supplies the shots, cuts, camera framing and movement, background, lighting, and the complete motion, expression and timing of every performance. "
-                "Place every <Picture N> on its own line and bind it to its <Subject N> and to the specific character in <Video 1> whose performance is inherited. "
-                "Write ONE <Subject N> per individual character, never one subject for a group; describe visible traits from the attached image "
-                "(face, hair or fur, outfit or markings, accessories) precisely enough to exclude every other character in frame. "
-                "Define <Audio 1> when the source soundtrack is reused.\n"
-                "2) In summary, start with '[video editing + character replacement + audio reuse]' (drop '+ audio reuse' when audio is not kept) "
-                "and use 'becomes' to describe the result state, not operation verbs. State that all other characters, the place and the soundtrack are unchanged, "
-                "and the shots, cuts, camera, motion and timing of <Video 1> are kept. Never introduce new reference tags.\n"
-                "3) In retention_analysis, which is obeyed literally: "
-                "write '<Video 1> (source video editing): fully_preserved - the shots and the cuts, the camera framing and movement, the background, the lighting, "
-                "the unchanged characters, and the motion, expressions, lip-sync and timing of every performance.'; "
-                "one '<Picture N> (appears in [Shot 1]): fully_preserved - ...' line per picture stating that the identity, face, hair or fur "
-                "and outfit or markings of <Subject N> in every frame come from <Picture N>; "
-                "one '<Subject N> (throughout [Shot 1]): fully_preserved - ...' line per swapped-in subject with its exact visible traits from <Picture N>, "
-                "and one '<Subject M> (throughout [Shot 1]): motion_preserved - ...' line for the performer in <Video 1>; "
-                "'<Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio track.' when audio is kept. "
-                "Never write (Sx) speaker IDs in retention_analysis.\n"
-                "4) In detailed_description, open with one sentence on the visual style, lighting, colour and camera style, then '[Shot 1]' with no timestamp "
-                "(add '[Shot N] At MM:SS.mmm' only for real cuts, strictly increasing and within the clip duration). "
-                "Write 2-4 sentences per shot in present tense: framing and camera move, where each <Subject N> stands, what actions and expressions it performs "
-                "with the exact motion and timing of <Video 1>, and which <Picture N> provides its appearance. "
-                "Never write 'dim' or 'dimly lit'. For talking or singing write '(S1) sings [unclear]' and never guess words; quote burned-in on-screen text verbatim.\n"
-                "5) In overall_soundscape and non_diegetic_music, write one line each: ambience and physical sounds, and the music heard by the audience or 'N/A'. "
-                "Preserve the original soundtrack unless the user asked otherwise.\n"
-                "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON, no non-ASCII punctuation.\n"
-                f"The user's instruction: \"{user_text}\""
-            )
-            content: list[dict[str, Any]] = [
-                {"type": "text", "text": "Rewrite the character-swap prompt strictly following the user's mapping."}
-            ]
-    else:
-        sys_prompt = (
-            "You rewrite a prompt for MiniMax-H3 Ref2VA reference-to-video (sfumato-ai/tela), the legacy character-swap path. "
-            f"The attached images are strictly numbered in order: {ref_tags}. "
-            + "The user's instruction (Chinese or English) defines WHICH character in <Video 1> must be replaced by WHICH <Picture N> character. "
-            "Obey the user's mapping EXACTLY — never swap left/right or reassign identities. "
-            "Characters may be humans, humanoids (aliens, cartoons, mascots) or anthropomorphic animals; "
-            "use neutral words such as character, performer, appearance, face, hair or fur, and outfit or markings. "
-            "Rewrite the FULL prompt in English using EXACTLY these six sections:\n"
-            "subject_definitions:\nsummary:\nretention_analysis:\ndetailed_description:\noverall_soundscape:\nnon_diegetic_music:\n"
-            "Rules:\n"
-            "1) In subject_definitions, start with one explicit mapping line: "
-            "'<Picture N> -> <Subject N> -> <Video 1> <exact character described by the user>'. "
-            "Define each <Subject N> as the character in <Picture N> with a concise visible description (face, hair or fur, outfit or markings, colors, accessories).\n"
-            "2) In summary, restate the one-to-one mapping and state that identities and positions must never be swapped or mixed.\n"
-            "3) In retention_analysis, give each <Subject N> a 'fully_preserved' line for appearance from <Picture N> and an "
-            "'attribute_transfer' line for position/pose/expression/lip-sync ONLY from the matched character in <Video 1>; add '<Audio 1>: fully_copy'.\n"
-            "4) In detailed_description, start with '[Shot 1]' and describe each replaced character by their exact position in <Video 1> "
-            "(e.g. left/right/foreground) with the <Picture N> identity, preserving camera, background, lighting, actions and audio.\n"
-            "5) In overall_soundscape and non_diegetic_music, keep the original audio unchanged unless the user asked otherwise.\n"
-            "6) Output ONLY the prompt text: no explanations, no markdown fences, no JSON.\n"
-            f"The user's instruction: \"{user_text}\""
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Ref2VA audio-driven talking-avatar prompt (sfumato-ai/tela). "
+            f"Reference images are numbered in order: {ref_tags}; the audio is <Audio 1>. "
+            "There is NO reference video: never mention <Video 1>, character replacement or motion transfer. "
+            "Content rules: open with '[Shot 1]' (no timestamp); do NOT specify or change shot scale, framing or camera movement; "
+            "describe natural mouth articulation, subtle facial expressions and breathing following the phonemes, cadence and "
+            "dynamic volume of <Audio 1>; keep framing, composition, lighting and environment of <Picture 1> held throughout; "
+            "quote burned-in on-screen text verbatim. 2 to 4 sentences."
         )
-        content: list[dict[str, Any]] = [
-            {"type": "text", "text": "Rewrite the character-swap prompt strictly following the user's mapping."}
-        ]
+    elif engine == "motion_transfer":
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Viggle Remake motion-transfer prompt (sfumato-ai/tela, --remake on). "
+            f"Reference images are numbered in order: {ref_tags}. <Picture 1> supplies both the performer's appearance and the background, "
+            "setting and lighting of the target video; <Video 1> supplies the shots, cuts, camera framing and movement and the exact "
+            "motion, expressions, lip-sync and timing of every performance. Characters may be humans, humanoids or anthropomorphic animals; "
+            "use neutral words (character, performer, appearance, face, hair or fur, outfit or markings). "
+            "Content rules: open with one sentence on the visual style, colour and lighting from <Picture 1> and the framing and camera "
+            "movement from <Video 1>; then write '[Shot 1]' with no timestamp (add '[Shot N] At MM:SS.mmm' only for real cuts, strictly "
+            "increasing and within the clip duration), followed by 2-4 present-tense sentences describing <Subject 1> performing every "
+            "movement and expression of the character whose performance is reproduced in <Video 1> inside <Subject 3>, with the exact "
+            "identity and background from <Picture 1>. For talking or singing write '(S1) sings [unclear]' and never guess words; "
+            "quote burned-in on-screen text verbatim; never write 'dim' or 'dimly lit'."
+        )
+    elif engine != "ref2va":
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Viggle Remake character-swap prompt (sfumato-ai/tela, --remake on). "
+            f"Reference images are numbered in order: {ref_tags}. The user's instruction defines WHICH <Picture N> character inherits the "
+            "position, motion, expressions, lip-sync and timing of WHICH character in <Video 1>; obey the mapping in the baseline exactly, "
+            "never swap identities. Characters may be humans, humanoids or anthropomorphic animals; use neutral words "
+            "(character, performer, appearance, face, hair or fur, outfit or markings). "
+            "Content rules: open with one sentence on the visual style, lighting, colour and camera style; then '[Shot 1]' with no timestamp "
+            "(add '[Shot N] At MM:SS.mmm' only for real cuts, strictly increasing and within the clip duration); write 2-4 present-tense "
+            "sentences per shot: framing and camera move, where each <Subject N> stands, what actions and expressions it performs with the "
+            "exact motion and timing of <Video 1>, and which <Picture N> provides its appearance. For talking or singing write "
+            "'(S1) sings [unclear]' and never guess words; quote burned-in on-screen text verbatim; never write 'dim' or 'dimly lit'."
+        )
+    else:
+        rules = (
+            "You write ONLY the `detailed_description:` paragraph of a MiniMax-H3 Ref2VA reference-to-video character-swap prompt (sfumato-ai/tela). "
+            f"Reference images are numbered in order: {ref_tags}. "
+            "Content rules: start with '[Shot 1]' and describe each replaced character by their exact position in <Video 1> "
+            "(left/right/foreground) with the <Picture N> identity, preserving camera, background, lighting, actions and audio. 2-4 sentences."
+        )
+    sys_prompt = rules + "\n" + tail_rule
+    text_prompt = (
+        f"The user's instruction: \"{user_text}\"\n" + base_block
+        + "Write the detailed_description body only, wrapped in <rewrite></rewrite>."
+    )
+    content: list[dict[str, Any]] = [{"type": "text", "text": text_prompt}]
     for i, uri in enumerate(uris, 1):
         content.append({"type": "text", "text": f"<Picture {i}>:"})
         content.append({"type": "image_url", "image_url": {"url": uri}})
@@ -13242,7 +13732,7 @@ def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
                     "model": cand,
                     "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": content}],
                     "temperature": 0.2,
-                    "max_tokens": 3000,
+                    "max_tokens": 4096,
                 },
                 timeout=timeout_s,
             )
@@ -13254,15 +13744,27 @@ def api_rewrite_swap_prompt(req: RewriteSwapPromptReq) -> dict[str, Any]:
         except Exception as exc:
             raise HTTPException(status_code=502, detail=f"调用大模型接口失败：{exc}") from exc
         if r.ok:
-            out = _clean_model_output(_extract_llm_content(r.json()))
-            if not out:
-                raise HTTPException(status_code=502, detail="模型返回了空内容，请重试。")
-            return {"ok": True, "prompt": out, "model": cand}
+            data = r.json()
+            choices = data.get("choices") or [{}]
+            finish = str((choices[0] or {}).get("finish_reason") or "")
+            section = _extract_rewrite_section(_extract_llm_content(data))
+            if finish == "length":
+                last_err = HTTPException(
+                    status_code=502,
+                    detail=f"模型输出达到上限被截断（「{cand}」），本次改写结果不完整，已放弃。",
+                )
+                continue
+            if not _rewrite_section_valid(section):
+                last_err = HTTPException(
+                    status_code=502,
+                    detail=f"模型返回的不是合法的 detailed_description 段（「{cand}」输出了思考过程或多余内容），已放弃本次改写。",
+                )
+                continue
+            return {"ok": True, "prompt": section, "section": section, "model": cand}
         last_err = _vision_error(r, cand, cfg.get("llm_provider") or "")
         if not is_local and r.status_code not in (400, 402, 403, 404, 429):
             raise last_err
     raise last_err or HTTPException(status_code=502, detail="AI 改写失败：没有可用的视觉模型。")
-
 
 def _clean_model_output(text: str) -> str:
     t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I).strip()
@@ -14161,6 +14663,11 @@ def _normalize_shots_payload(
 # AI 强化路径的 system prompt 规则挡不住 keep_raw_prompt / 直接粘贴的原始 prompt，
 # 因此在实际写入 prompt 文件前再兜一层，覆盖所有来源（含六段式、多 beat ||）。
 _NOSPEECH_GUARD_MARK = "AUDIO SAFETY / HIGHEST PRIORITY"
+_AMBIENT_SOUNDSCAPE_TEXT = (
+    "Natural diegetic sound only, matching the on-screen action and environment: clear physical foley "
+    "such as footsteps, clothing rustle and object handling, blended with the ambient background sound "
+    "of the scene. No dialogue, no singing, no voice-over, no music."
+)
 _NOSPEECH_GUARD = (
     "\n\n[" + _NOSPEECH_GUARD_MARK + "] All characters are strictly NON-VOCAL. "
     "Produce NO spoken words, NO dialogue, NO whisper, NO murmur, NO singing, NO voice-over and NO "
@@ -14505,7 +15012,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     can_two_pass = bool(engine_supports("decode_off") and engine_supports("decode_subcommand"))
     if submode == "shots":
         if latent_mode != "off":
-            TASKS.log("提示：分镜模式（--shots）与 --decode off 互斥，本次不保存 Latent 文件，按普通出片。")
+            TASKS.log("提示：Tela 引擎限制（--shots 与 --decode off 互斥），多视频片段不支持采样与解码分步执行，本次按普通出片、不保存 Latent 文件。")
         latent_mode = "off"
     elif not can_two_pass:
         if latent_mode != "off":
@@ -14563,8 +15070,30 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         if not req.keep_raw_prompt and "<Picture 1>" not in prompt and not _is_complete_prompt(prompt):
             prompt = f"Animate <Picture 1>: {prompt}"
 
+    # 「仅环境音效」音频风格：把裸提示词规范成官方三段式 —— 正文不加对白、overall_soundscape
+    # 正面枚举画内音效、non_diegetic_music 显式写 N/A（官方指南：留空模型会自行补乐），
+    # 避免模型自由发挥补对白/配乐。提示词已含 <d> 台词或已是完整结构时尊重原文，不重复包装。
+    # 注入发生在自动节拍编排之前，音频尾段会随 _ensure_beats_carry_sections 传递到每个 beat。
+    if (
+        str(getattr(eff_req, "audio_style", "") or "").strip().lower() == "ambient"
+        and str(getattr(eff_req, "audio_mode", "generate") or "generate").strip().lower() != "none"
+        and not _has_verbatim_dialogue(prompt)
+        and not _is_complete_prompt(prompt)
+    ):
+        _amb_body = prompt.strip()
+        if submode == "multiref":
+            prompt = f"{_amb_body}\n\noverall_soundscape: {_AMBIENT_SOUNDSCAPE_TEXT}\n\nnon_diegetic_music: N/A"
+        else:
+            prompt = (
+                f"integrated_multimodal_description: [Shot 1] {_amb_body}\n\n"
+                f"overall_soundscape: {_AMBIENT_SOUNDSCAPE_TEXT}\n\nnon_diegetic_music: N/A"
+            )
+        eff_req = eff_req.model_copy(update={"prompt": prompt})
+        TASKS.log("🔊 已启用「仅环境音效」：官方三段式声场注入（无对白、无配乐，仅画内音效），用户原文未改动。")
+
     # 自动节拍编排：用户只写一段提示词；低显存/长视频时系统自动拆成递进 || 节拍，
     # 每个窗口演自己那段，既降显存又不重演。用户原文与 UI 不变，仅执行副本被改写。
+    # 续写与分段可共存：过渡帧按全片绝对位置 stamp 一次，各窗口只切片自己那段。
     try:
         # 编排阶段在 tela 子进程启动之前，若调用大模型会有一段静默等待。提前告知用户，
         # 避免"点了生成但 0% 不动、硬盘不读"被误认为卡死；最多等 20 秒即自动降级。
@@ -14586,7 +15115,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
             has_video_ref=bool([x for x in items if _is_video_path(x)]),
             submode=submode, window_mode=req.window_mode,
             has_dwd=bool(resolve_dwd_adapter(cfg.get("models_dir", ""), req.dwd_adapter)),
-            cfg=cfg, doc=doc, forced_beats=_manual_beats,
+            cfg=cfg, doc=doc,             forced_beats=_manual_beats,
             dit_quant=str(getattr(req, "dit_quant", "") or ""),
         )
         orch_prompt, orch_beats, orch_note = _orch
@@ -14630,6 +15159,8 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
             storyboard_arg = f"@{sfile}"
             TASKS.log(f"[STORYBOARD] {len(norm)} 镜 · 承接上一镜=" + ",".join(str(s.get("chain", True)) for s in norm))
 
+    if latent_mode == "off" and getattr(eff_req, "latent_save_mode", "off") != "off":
+        eff_req = eff_req.model_copy(update={"latent_save_mode": "off"})
     plan = compile_video_plan(
         eff_req,
         cfg,
@@ -15109,6 +15640,11 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
     eff = plan["effective"]
     final_ckpt = eff["checkpoint"]
     final_lora = eff["lora"]
+    if (is_avatar
+            and str(req.checkpoint or "auto").strip().lower() == "auto"
+            and str(req.lora or "auto").strip().lower() == "auto"
+            and final_lora == "none"):
+        TASKS.log("⚠ 数字人自动选模未检测到已安装的加速 LoRA（4 步 / 6 步 / 8 步），本次按默认步数出片会较慢；可在「模型管理」下载 4 步加速 LoRA 后自动生效。手动指定模型时不会提示。")
     # 与视频生成链路一致：发布权威成品名与最终分辨率，供独立生成视窗实时显示，
     # 避免它退回主界面默认 0.98MP 档位（人物替换按原片比例与 suggested_size 计算，往往不是 0.98MP）。
     try:
@@ -15154,6 +15690,7 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
         )
     )
     TASKS.log(f"第 2/2 步：启动 {eng_tag} ({target_size}, 片段={clip_dur:.1f}s) ...")
+    TASKS.log(f"实际选模：底座={final_ckpt} · 加速 LoRA={final_lora if final_lora != 'none' else '无（默认步数）'}")
     render_started = datetime.datetime.now().isoformat(timespec="seconds")
     t0 = time.monotonic()
     _gen_env = {"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}
@@ -15304,6 +15841,7 @@ class LatentDecodeApiReq(BaseModel):
     video_preset: str = ""      # 可选：--video-preset
     overlap: str = ""           # 可选：auto | N（仅多段拼接时由用户显式指定）
     vae_video_dec_quant: str = ""  # 可选：--quant vae-video-dec=<int8|int8:bf16|int4|fp16>
+    source_page: str = "latent_decode"  # 运行日志来源页面标记
 
 
 def _resolve_latent_file(name: str) -> Path:
@@ -15430,6 +15968,13 @@ def _build_latent_decode_cmd(
         qv = str(getattr(req, "vae_video_dec_quant", "") or "").strip() or str(getattr(req, "vae_dec_quant", "") or "").strip()
         if qv in ("int8", "int8:bf16", "int4", "fp16"):
             cmd += ["--quant", f"vae-video-dec={qv}"]
+        # 视频页显式选择的 VAE 同步带到纯解码阶段（两段式保存 Latent 后 decode 出片）。
+        _vv_decode, _ = _resolve_selected_vae(getattr(req, "video_vae", ""), cfg)
+        if _vv_decode and Path(_vv_decode).is_file():
+            cmd += ["--video-vae-decode", _vv_decode]
+        _av_decode, _ = _resolve_selected_vae(getattr(req, "audio_vae", ""), cfg)
+        if _av_decode and Path(_av_decode).is_file():
+            cmd += ["--audio-vae", _av_decode]
     cmd += ["-o", str(out_path)]
     cmd += _device_cli_flags(doc or {}, cfg or {})
     return cmd
@@ -15580,6 +16125,14 @@ def api_gen_video(req: VideoGenReq) -> dict[str, Any]:
     cfg = load_config()
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="请先配置模型目录")
+    _vae_guard_conflicts: list[dict[str, Any]] = []
+    _check_video_vae_requirements(req, cfg, _vae_guard_conflicts)
+    _vae_guard_msgs = [
+        str(c.get("message") or "") for c in _vae_guard_conflicts
+        if c.get("severity") == "error" and c.get("hard")
+    ]
+    if _vae_guard_msgs:
+        raise HTTPException(status_code=400, detail="；".join(_vae_guard_msgs))
     record_session_prompt("video", req.prompt)
     doc = run_tela_doctor(cfg["models_dir"])
     frames = seconds_to_h3_frames(req.seconds)
@@ -15904,6 +16457,12 @@ def main() -> None:
     global _UVICORN_SERVER
     import uvicorn
 
+    # 启动即校验运行环境：配置里的 python_path 必须指向真实存在的 Python，
+    # 失效（换过目录/换过机器/换过部署方式）就改写为当前解释器，避免后续 pip 等调用打错目录。
+    try:
+        sync_python_path_config()
+    except Exception:
+        pass
     try:
         saved_exe = str(load_config().get("tela_exe_path") or "")
         if saved_exe:

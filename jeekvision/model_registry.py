@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.1.8."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for JeekVision v0.2.0."""
 
 from __future__ import annotations
 
@@ -1419,6 +1419,25 @@ def inspect_safetensors_header(file_path: Path, gpu_cc: int = 0) -> dict[str, An
     info["valid"] = True
     keys = [k for k in header.keys() if k != "__metadata__"]
     meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+    # Ideogram 4.6 是 tela 0.5.24 原生底座（非 H3 家族）：不能走下面的 H3 家族
+    # early-return，否则 is_tela_compatible 恒为 False，扫描器会把文件打进
+    # incompatible_dit，图像生成页的下拉永远选不到 Ideogram。按文件名量化档判定。
+    if "ideogram" in name_low:
+        info["is_h3_family"] = False
+        if "w4a8" in name_low or "w4a4" in name_low or "fp8" in name_low:
+            info["precision"] = "w4a8" if ("w4a8" in name_low or "w4a4" in name_low) else "fp8"
+            info["reason"] = "Ideogram 4.6 请使用官方 INT8 ConvRot 或 BF16 版本"
+            return info
+        if "int8" in name_low or "convrot" in name_low:
+            info["precision"] = "int8"
+        elif "bf16" in name_low:
+            info["precision"] = "bf16"
+        else:
+            info["precision"] = "other"
+            info["reason"] = "Ideogram 4.6 仅支持 INT8 ConvRot / BF16 官方版本"
+            return info
+        info["is_tela_compatible"] = True
+        return info
     info["is_h3_family"] = not is_non_h3_safetensors(name_low, keys)
     if not info["is_h3_family"]:
         return info
@@ -2014,6 +2033,29 @@ def scan_custom_models(models_dirs: list[str], gpu_cc: int = 0) -> dict[str, Any
 _VERSION_TAG_RE = re.compile(r"[_-]?v\d+(?:\.\d+)*", re.IGNORECASE)
 _RES_TAG_RE = re.compile(r"[_-]?\d{3,4}p", re.IGNORECASE)
 _CATALOG_NOISE_RE = re.compile(r"[_-]?(?:comfyui|comfy|pruned|hd)", re.IGNORECASE)
+_PRUNED_TOKEN_RE = re.compile(r"[_-]?pruned", re.IGNORECASE)
+
+
+def _base_catalog_key(filename: str) -> str:
+    s = str(filename or "").strip()
+    if s.lower().endswith(".safetensors"):
+        s = s[:-len(".safetensors")]
+    s = _VERSION_TAG_RE.sub("", s)
+    s = _RES_TAG_RE.sub("", s)
+    s = _CATALOG_NOISE_RE.sub("", s)
+    return re.sub(r"[^a-z0-9]+", "", s.lower())
+
+
+# 剪枝版与未剪枝原版同时收录的底座（如 INT8/BF16 Ref2VA / FL2VA）：
+# 它们去掉 pruned 后基名相同，归一化键必须额外保留剪枝状态，避免装了剪枝版
+# 却把未剪枝条目也点亮成「已安装」。其余条目继续容忍 pruned 命名差异。
+_BASE_PRUNE_STATES: dict[str, set[bool]] = {}
+for _m in MODEL_CATALOG:
+    for _fn in [_m["filename"]] + list(_m.get("alt_filenames") or []):
+        _bk = _base_catalog_key(_fn)
+        if _bk:
+            _BASE_PRUNE_STATES.setdefault(_bk, set()).add(bool(_PRUNED_TOKEN_RE.search(_fn)))
+_AMBIGUOUS_PRUNE_BASES = frozenset(k for k, v in _BASE_PRUNE_STATES.items() if len(v) > 1)
 
 
 def normalize_catalog_key(filename: str) -> str:
@@ -2025,14 +2067,44 @@ def normalize_catalog_key(filename: str) -> str:
     then reports the model as "not installed" even though the file is present
     and header-verified. This key keeps the meaningful parts (family, step
     count, precision) while dropping revision / resolution / noise tokens.
+
+    For catalog rows that ship both a pruned and an unpruned variant, the
+    pruned state is kept as part of the key so the two rows never cross-light.
     """
     s = str(filename or "").strip()
     if s.lower().endswith(".safetensors"):
         s = s[:-len(".safetensors")]
-    s = _VERSION_TAG_RE.sub("", s)
-    s = _RES_TAG_RE.sub("", s)
-    s = _CATALOG_NOISE_RE.sub("", s)
-    return re.sub(r"[^a-z0-9]+", "", s.lower())
+    base = _base_catalog_key(s)
+    if base and base in _AMBIGUOUS_PRUNE_BASES:
+        return base + ("|pruned" if _PRUNED_TOKEN_RE.search(s) else "|unpruned")
+    return base
+
+
+def _catalog_candidate_ok(item: dict[str, Any], p: Path, gpu_cc: int) -> bool:
+    """Header-verify a local file against one catalog row, including pruned/unpruned identity."""
+    is_up_dit = item.get("role") == "upscaler"
+    is_up_vae = bool(item.get("upscaler_family")) and item.get("role") != "upscaler"
+    if is_up_dit:
+        return bool(inspect_upscaler_header(p)["valid"])
+    if item.get("role") in ("ideogram", "latent_upscaler"):
+        # 非 H3 架构，safetensors 头非空即可。
+        return _read_safetensors_header(p)[0] is not None
+    if item["category"] == "diffusion_models":
+        h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
+        if not h["is_tela_compatible"]:
+            return False
+        # 头部特征二次校验：即使文件被改名，也拒绝把剪枝版权重算到未剪枝条目上。
+        if bool(h.get("unpruned")) != bool(item.get("unpruned")):
+            return False
+        return True
+    if item["category"] == "text_encoders":
+        if item.get("group") == "ideogram":
+            return _read_safetensors_header(p)[0] is not None
+        return bool(inspect_text_encoder_header(p, gpu_cc=gpu_cc)["valid"])
+    if is_up_vae:
+        uv = inspect_upscaler_vae_header(p)
+        return bool(uv["valid"]) and uv["family"] == item.get("upscaler_family")
+    return _read_safetensors_header(p)[0] is not None
 
 
 def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str, Any]:
@@ -2097,7 +2169,6 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
     # 1. Inspect catalog entries with header verification (rejects truncated/corrupt files!)
     for item in MODEL_CATALOG:
         is_up_dit = item.get("role") == "upscaler"
-        is_up_vae = bool(item.get("upscaler_family")) and item.get("role") != "upscaler"
         # upscaler checkpoints may live in diffusion_models/ or upscale_models/
         cat_dirs = [models_dir / item["category"]]
         if is_up_dit and item["category"] == "diffusion_models":
@@ -2115,34 +2186,8 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
             for p in search:
                 if not p.is_file():
                     continue
-                if is_up_dit:
-                    uh = inspect_upscaler_header(p)
-                    if not uh["valid"]:
-                        continue
-                elif item.get("role") in ("ideogram", "latent_upscaler"):
-                    # Ideogram DiT / TaoMate latent upsampler 非 H3 架构，H3 header 校验会误拒；
-                    # 这些底座由 tela 0.5.24 原生识别，只需 safetensors 头非空即视为已安装。
-                    if _read_safetensors_header(p)[0] is None:
-                        continue
-                elif item["category"] == "diffusion_models":
-                    h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
-                    if not h["is_tela_compatible"]:
-                        continue
-                elif item["category"] == "text_encoders":
-                    if item.get("group") == "ideogram":
-                        # Ideogram 8B 编码器不走 H3 32B 校验，safetensors 头非空即可。
-                        if _read_safetensors_header(p)[0] is None:
-                            continue
-                    elif not inspect_text_encoder_header(p, gpu_cc=gpu_cc)["valid"]:
-                        continue
-                elif is_up_vae:
-                    uv = inspect_upscaler_vae_header(p)
-                    if not uv["valid"] or uv["family"] != item.get("upscaler_family"):
-                        continue
-                else:
-                    hdr, _ = _read_safetensors_header(p)
-                    if hdr is None:
-                        continue
+                if not _catalog_candidate_ok(item, p, gpu_cc):
+                    continue
                 matched = cand
                 matched_dir = p.parent
                 break
@@ -2159,29 +2204,8 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 for p in files_by_norm.get(nk, []):
                     if p in exact_set or not p.is_file():
                         continue
-                    if is_up_dit:
-                        if not inspect_upscaler_header(p)["valid"]:
-                            continue
-                    elif item.get("role") in ("ideogram", "latent_upscaler"):
-                        if _read_safetensors_header(p)[0] is None:
-                            continue
-                    elif item["category"] == "diffusion_models":
-                        if not inspect_safetensors_header(p, gpu_cc=gpu_cc)["is_tela_compatible"]:
-                            continue
-                    elif item["category"] == "text_encoders":
-                        if item.get("group") == "ideogram":
-                            if _read_safetensors_header(p)[0] is None:
-                                continue
-                        elif not inspect_text_encoder_header(p, gpu_cc=gpu_cc)["valid"]:
-                            continue
-                    elif is_up_vae:
-                        uv = inspect_upscaler_vae_header(p)
-                        if not uv["valid"] or uv["family"] != item.get("upscaler_family"):
-                            continue
-                    else:
-                        hdr, _ = _read_safetensors_header(p)
-                        if hdr is None:
-                            continue
+                    if not _catalog_candidate_ok(item, p, gpu_cc):
+                        continue
                     matched = p.name
                     matched_dir = p.parent
                     break
