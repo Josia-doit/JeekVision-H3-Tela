@@ -12,24 +12,31 @@ import re
 import requests
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core.config import (
+    load_config,
+)
+from jeekvision.core.media import (
+    _ensure_upload_path,
+    _image_to_data_uri,
+    _video_frames_to_data_uri,
+    seconds_to_h3_frames,
+)
+from jeekvision.core.prompts import (
     _REF_VISUAL_ANCHOR_CORE,
     _REF_VISUAL_ANCHOR_RULE,
     _build_h3_video_prompt_rules,
     _clean_model_output,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
     _detect_requested_window_beats,
-    _ensure_upload_path,
     _extract_llm_content,
-    _image_to_data_uri,
     _llm_chat_url,
     _llm_configured,
     _llm_headers,
     _looks_text_only_model,
-    _video_frames_to_data_uri,
     _vision_error,
     _vision_model_hint,
-    load_config,
-    seconds_to_h3_frames,
 )
 
 router = APIRouter()

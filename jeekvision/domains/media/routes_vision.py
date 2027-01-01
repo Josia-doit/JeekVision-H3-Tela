@@ -11,22 +11,27 @@ import requests
 import time
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core.config import (
+    load_config,
+)
+from jeekvision.core.media import (
     _ensure_upload_path,
+    _image_to_data_uri,
+    _video_frames_to_data_uri,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
     _extract_llm_content,
     _extract_rewrite_section,
-    _image_to_data_uri,
     _llm_chat_url,
     _llm_configured,
     _llm_headers,
     _llm_is_local,
     _parse_llm_json,
     _rewrite_section_valid,
-    _video_frames_to_data_uri,
     _vision_error,
     _vision_model_candidates,
     _vision_model_hint,
-    load_config,
 )
 
 router = APIRouter()

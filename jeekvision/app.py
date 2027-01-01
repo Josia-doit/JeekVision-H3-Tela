@@ -107,150 +107,165 @@ from jeekvision.updater import (
     validate_update_archive,
 )
 
-APP_VERSION = "0.2.0"
-# 前端每次 API 请求通过 X-JeekVision-Frontend-Version 上报实际加载的页面版本，
-# 写进运行日志；与 APP_VERSION 不一致时可直接暴露「浏览器缓存了旧页面」类问题。
-_LAST_FRONTEND_VERSION = ""
-# 最低完整功能要求保持 0.5.19（基础功能已完整）；最佳兼容版随引擎升级同步上调。
-RECOMMENDED_TELA_VERSION = "0.5.19"
-BEST_TELA_VERSION = "0.6.3"
-# 引擎约 600MB，默认引导手动下载；gh-proxy 为国内加速镜像。
-TELA_RELEASES_URL = "https://github.com/sfumato-ai/tela/releases"
-# 官方每个版本同时发布 cu134 / cu128 两个构建，两版功能同版本、只差 CUDA 运行库：
-# cu134 需驱动 R580+（30~50 系推荐），cu128 需 R570+（20 系 / 老驱动回退）。
-# 下载链接锁定到本程序开发适配的 BEST_TELA_VERSION，而不是 releases/latest：
-# 引擎新版可能改动 CLI/输出格式，自动跟最新版会与本程序的能力探测、HUD 解析失配；
-# 固定版本保证「下载即所测」，要升级引擎须先升级本程序。无后缀 zip 是 cu128 兼容别名，
-# 故显式带 -cu134 / -cu128 后缀避免下错。
-TELA_VERSION_TAG = f"v{BEST_TELA_VERSION}"
-TELA_LATEST_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu134.zip"
-TELA_CU12_ZIP = f"https://github.com/sfumato-ai/tela/releases/download/{TELA_VERSION_TAG}/tela-windows-x86_64-cu128.zip"
-TELA_PROXY_ZIP = "https://gh-proxy.com/" + TELA_LATEST_ZIP
-# 20 系 (sm_75) 引擎为专用编译构建（基于官方 tela v0.6.3，cu134），通过夸克网盘分享分发。
-# 官方预编译包未编入 sm_75 内核，20 系只能用该构建；网盘为分享页链接，需在浏览器中手动下载后解压。
-TELA_SM75_URL = "https://pan.quark.cn/s/4705a6f3c029"
-# 国内 GitHub 加速镜像前缀（2026 实测可用）。下载前并行测速选最快，慢源自动切换。
-GH_PROXY_PREFIXES = (
-    "https://ghfast.top/",
-    "https://gh-proxy.com/",
-    "https://ghproxy.net/",
-    "https://ghproxy.homeboyc.cn/",
+
+# ===== P2 迁移：共享实现已迁至 core/（state=config=tools=gpuenv=engine=media=prompts 依赖链）=====
+from jeekvision.core import state
+from jeekvision.core.state import (
+    APP_VERSION,
+    RECOMMENDED_TELA_VERSION,
+    BEST_TELA_VERSION,
+    TELA_RELEASES_URL,
+    TELA_VERSION_TAG,
+    TELA_LATEST_ZIP,
+    TELA_CU12_ZIP,
+    TELA_PROXY_ZIP,
+    TELA_SM75_URL,
+    GH_PROXY_PREFIXES,
+    PACKAGE_DIR,
+    ROOT_DIR,
+    WORKSPACE_DIR,
+    _env_path,
+    DEFAULT_BIN_DIR,
+    DEFAULT_MODELS_DIR,
+    RUNTIME_DIR,
+    BIN_DIR,
+    DEFAULT_MODEL_DIR,
+    OUTPUT_DIR,
+    CACHE_DIR,
+    DEFAULT_SPILL_DIR,
+    LOG_DIR,
+    RUN_LOG_DIR,
+    apply_tela_exe_path,
+    _prepend_path,
 )
-_UVICORN_SERVER: Any = None
-_EXIT_CODE_OVERRIDE: int = 0
-PACKAGE_DIR = Path(__file__).resolve().parent
-ROOT_DIR = PACKAGE_DIR.parent
-WORKSPACE_DIR = ROOT_DIR.parent
+from jeekvision.core.config import (
+    CONFIG_FILE,
+    load_config,
+    save_config,
+    resolve_python_exe,
+    sync_python_path_config,
+    path_has_unsafe_chars,
+    set_persistent_env_models,
+)
+from jeekvision.core.tools import (
+    refresh_windows_path,
+    find_tool,
+    migrate_legacy_tools_to_runtime,
+    check_cuda_runtime_details,
+    CUDA_DLL_GROUPS,
+    inject_nvidia_cuda_paths,
+    discover_nvidia_cuda_bin_dirs,
+    check_cublas_installed,
+    _find_nvidia_smi,
+    _parse_compute_cap,
+    ffmpeg_has_libx264,
+)
+from jeekvision.core.gpuenv import (
+    enumerate_nvidia_gpus,
+    _GPU_LIST_CACHE,
+    _GPU_LIST_CACHE_LOCK,
+    _query_nvidia_smi_gpus,
+    get_active_gpu_device,
+    get_host_memory_info,
+    _STRAY_ENGINE_ENV_KEYS,
+    _engine_subprocess_env,
+    _inject_engine_model_env,
+    resolve_comfyui_models_root,
+    _vae_files_in,
+    _build_vae_bridge,
+    BRIDGE_CATEGORIES,
+    BRIDGE_COPY_CATEGORIES,
+    MODEL_BRIDGE_DIR,
+    list_windows_drives,
+)
+from jeekvision.core.engine import (
+    tela_version_at_least,
+    _probe_tela_doctor_json,
+    _DOCTOR_CACHE,
+    _DOCTOR_CACHE_LOCK,
+    run_tela_doctor,
+    get_cached_doctor,
+    get_tela_version,
+    parse_semver,
+    engine_profile,
+    _STATIC_CAPABILITIES,
+    _cap_probe_key,
+    _CAP_PROBE_CACHE,
+    parse_engine_help,
+    compute_tela_capabilities,
+    get_engine_capabilities,
+    engine_supports,
+    detect_preview_endpoint,
+    _PREVIEW_ENDPOINT_CACHE,
+    discover_local_tela_exes,
+    effective_download_url,
+)
+from jeekvision.core.media import (
+    VIDEO_SIZE_MAP,
+    IMAGE_SIZE_MAP,
+    _SEG_TMP_RE,
+    _probe_image_size,
+    probe_media_file,
+    seconds_to_h3_frames,
+    _image_size_from_header,
+    MEDIA_IMAGE_EXTS,
+    MEDIA_AUDIO_EXTS,
+    MEDIA_VIDEO_EXTS,
+    MEDIA_ORDER_FILE,
+    _load_media_order,
+    _save_media_order,
+    _FP_CHUNK,
+    _media_fingerprint,
+    _media_file_fingerprint,
+    _find_duplicate_upload,
+    _LEGACY_PREP_NAME,
+    _save_prep_upload,
+    _cleanup_legacy_prep_uploads,
+    _probe_latent_file,
+    _probe_video_frames,
+    _image_to_data_uri,
+    _video_frames_to_data_uri,
+    _ensure_upload_path,
+    _is_within,
+)
+from jeekvision.core.prompts import (
+    RECIPES_FILE,
+    PROMPTS_FILE,
+    WORKFLOWS_DIR,
+    WORKFLOW_EXT,
+    BUILTIN_RECIPES,
+    _SESSION_PROMPTS_LOCK,
+    _SESSION_PROMPTS,
+    _VALID_PROMPT_KINDS,
+    _MAX_SESSION_PROMPTS_PER_KIND,
+    _MAX_SAVED_PROMPTS,
+    _prompt_short_title,
+    load_user_recipes,
+    save_user_recipes,
+    load_saved_prompts,
+    save_saved_prompts,
+    record_session_prompt,
+    list_prompts_payload,
+    _workflow_path,
+    _REF_VISUAL_ANCHOR_CORE,
+    _REF_VISUAL_ANCHOR_RULE,
+    _build_h3_video_prompt_rules,
+    _clean_model_output,
+)
 
-# ---- JeekVision: engine / model paths -------------------------------------
-# Engine and models live inside the project. Override via environment variable
-# to point at a custom install without touching code.
-def _env_path(name: str, default: Path) -> Path:
-    raw = (os.environ.get(name) or "").strip().strip('"')
-    return Path(raw).expanduser() if raw else default
 
 
-DEFAULT_BIN_DIR = ROOT_DIR / "engines" / "bin"
-DEFAULT_MODELS_DIR = ROOT_DIR / "models"
-# 依赖程序（ffmpeg/ffprobe、未来 Python 绿色版、换壳运行库等）统一放 runtime/，
-# 与引擎目录 engines/ 解耦：换引擎只替换 engines/，不会丢依赖。
-RUNTIME_DIR = ROOT_DIR / "runtime"
-BIN_DIR = _env_path("JEEK_TELA_BIN", DEFAULT_BIN_DIR)
-DEFAULT_MODEL_DIR = _env_path("JEEK_TELA_MODELS", DEFAULT_MODELS_DIR)
-TELA_EXE = BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
-OUTPUT_DIR = ROOT_DIR / "outputs"
-# 临时文件与缓存统一放根目录 cache/，outputs 只留正式作品与上传素材。
-CACHE_DIR = ROOT_DIR / "cache"
-# 内存溢出（--spill-dir）默认目录：放程序目录 cache/spill，避免落到 C 盘用户目录
-# （~/.cache/tela/spill）导致 C 盘空间不足。纯英文路径，满足引擎要求。
-DEFAULT_SPILL_DIR = CACHE_DIR / "spill"
-# 运行日志：每次任务独立归档到 logs/runs/，含参数快照 + 引擎命令 + 全程输出。
-LOG_DIR = ROOT_DIR / "logs"
-RUN_LOG_DIR = LOG_DIR / "runs"
-
-# 引擎可执行文件可在环境管理里改选；默认仍是项目内的 engines/bin。
-# engines/ 目录直接平铺官方发布包文件（bin/assets/lib/include/presets/LICENSE），无版本号嵌套层。
-def apply_tela_exe_path(raw: str = "") -> Path:
-    global TELA_EXE
-    exe = Path(str(raw).strip().strip('"')).expanduser() if str(raw).strip() else BIN_DIR / ("tela.exe" if os.name == "nt" else "tela")
-    TELA_EXE = exe
-    if exe.parent.is_dir():
-        _prepend_path(exe.parent)
-    return exe
 
 
-def effective_download_url(url: str) -> str:
-    """全局 GitHub 下载加速：开关打开时给 github.com 直链套前缀。"""
-    try:
-        cfg = load_config()
-        if cfg.get("download_prefix_enabled") is True:
-            prefix = normalize_update_mirror(str(cfg.get("download_prefix") or ""))
-            if prefix and "github.com/" in url:
-                return prefix.replace("{url}", url) if "{url}" in prefix else prefix + url
-    except Exception:
-        pass
-    return url
 
 
-def path_has_unsafe_chars(path: str | Path) -> bool:
-    """中文、空格、特殊符号或中文标点都可能导致 tela 启动/加载模型失败。"""
-    s = str(path)
-    for ch in s:
-        if ch.isspace():
-            return True
-        if ord(ch) > 127:
-            return True
-        if ch in "!@#$%^&*()[]{};',<>?|`~\"":
-            return True
-    return False
 
 
-def discover_local_tela_exes() -> list[dict[str, Any]]:
-    """扫描项目内、兄弟 engines 目录与常见位置的 tela.exe，供环境管理一键锁定。"""
-    seen: set[str] = set()
-    out: list[dict[str, Any]] = []
-    roots = [ROOT_DIR / "engines", WORKSPACE_DIR / "engines", BIN_DIR.parent]
-    for root in roots:
-        if not root.is_dir():
-            continue
-        # 平铺结构 engines/bin/tela.exe（官方发布包直接解压）+ 旧嵌套 engines/*/bin/tela.exe 都兼容。
-        candidates = list(root.glob("bin/tela.exe")) + list(root.glob("*/bin/tela.exe"))
-        for exe in sorted(set(candidates)):
-            key = str(exe).lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            ver = ""
-            try:
-                proc = subprocess.run([str(exe), "--version"], capture_output=True,
-                                      text=True, encoding="utf-8", errors="replace",
-                                      timeout=15, cwd=str(exe.parent), env=_engine_subprocess_env(exe))
-                m = re.search(r"(\d+\.\d+\.\d+)", (proc.stdout or "") + (proc.stderr or ""))
-                ver = m.group(1) if m else ""
-            except Exception:
-                pass
-            out.append({"path": str(exe), "version": ver, "in_project": str(exe).lower().startswith(str(ROOT_DIR).lower())})
-    return out[:12]
-
-# runtime/ 放 ffmpeg 等依赖的 exe + DLL（与 exe 同目录天然解析）；engines/bin 放引擎。
-# 两者都注入 PATH：runtime 优先，bin 仅兜底兼容未迁移的老安装。
-def _prepend_path(*dirs: Path) -> None:
-    parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
-    seen = {p.rstrip("\\/").lower() for p in parts}
-    extra = []
-    for d in dirs:
-        if d.is_dir() and str(d).rstrip("\\/").lower() not in seen:
-            extra.append(str(d))
-            seen.add(str(d).rstrip("\\/").lower())
-    if extra:
-        os.environ["PATH"] = os.pathsep.join(extra + parts)
 
 
-if os.name == "nt":
-    for _sys_root in (Path(r"D:\SoftWare\Python313"), Path(r"C:\Python313")):
-        for _cub in _sys_root.glob("Lib/site-packages/nvidia/*/bin"):
-            _prepend_path(_cub)
-_prepend_path(BIN_DIR)  # runtime 目录的 PATH 注入移到下方目录创建之后（首次安装时目录尚不存在）
+
+
+
 # pip 镜像兜底列表（对应 env_fix.PIP_MIRRORS）：国内多源轮询，最后回官方 PyPI。
 PIP_MIRRORS: tuple[tuple[str, list[str]], ...] = (
     ("清华镜像", ["-i", "https://pypi.tuna.tsinghua.edu.cn/simple"]),
@@ -260,21 +275,7 @@ PIP_MIRRORS: tuple[tuple[str, list[str]], ...] = (
     ("豆瓣镜像", ["-i", "https://pypi.doubanio.com/simple/"]),
     ("官方源", []),
 )
-CONFIG_FILE = ROOT_DIR / "jeekvision_config.json"
-RECIPES_FILE = ROOT_DIR / "jeekvision_recipes.json"
-PROMPTS_FILE = ROOT_DIR / "jeekvision_prompts.json"
-WORKFLOWS_DIR = ROOT_DIR / "workflows"
-WORKFLOW_EXT = ".jv"
 
-BIN_DIR.mkdir(parents=True, exist_ok=True)
-RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
-_prepend_path(RUNTIME_DIR)  # 目录建好后再注入 PATH，确保首次安装也生效
-for sub in ("images", "videos", "upscales", "uploads"):
-    (OUTPUT_DIR / sub).mkdir(parents=True, exist_ok=True)
-for sub in ("thumbs", "prepared", "spill"):
-    (CACHE_DIR / sub).mkdir(parents=True, exist_ok=True)
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-WORKFLOWS_DIR.mkdir(parents=True, exist_ok=True)
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\].*?(?:\x07|\x1b\\)")
 HUD_UP_RE = re.compile(r"\x1b\[(\d+)A")
@@ -282,610 +283,54 @@ HUD_DOWN_RE = re.compile(r"\x1b\[(\d+)B")
 HUD_HIDE_CURSOR = "\x1b[?25l"
 HUD_SHOW_CURSOR = "\x1b[?25h"
 HUD_EL = "\x1b[K"
-_SEG_TMP_RE = re.compile(r"_seg\d+\.mp4$", re.I)
-
-# Official 32-multiple video resolution ladder (0.38 ~ 2.0 MP, including Viggle Remake 480p & 0.57 MP)
-VIDEO_SIZE_MAP: dict[str, dict[str, str]] = {
-    "0.38": {"16:9": "832x480", "9:16": "480x832", "4:3": "704x544", "3:4": "544x704", "1:1": "608x608"},
-    "0.4": {"16:9": "832x480", "9:16": "480x832", "4:3": "736x544", "3:4": "544x736", "1:1": "640x640"},
-    "0.5": {"16:9": "928x544", "9:16": "544x928", "4:3": "832x608", "3:4": "608x832", "1:1": "704x704"},
-    "0.57": {"16:9": "1024x576", "9:16": "576x1024", "4:3": "864x640", "3:4": "640x864", "1:1": "768x768"},
-    "0.7": {"16:9": "1120x640", "9:16": "640x1120", "4:3": "960x736", "3:4": "736x960", "1:1": "832x832"},
-    "0.98": {"16:9": "1312x736", "9:16": "736x1312", "4:3": "1152x864", "3:4": "864x1152", "1:1": "992x992"},
-    "1.5": {"16:9": "1632x928", "9:16": "928x1632", "4:3": "1408x1056", "3:4": "1056x1408", "1:1": "1216x1216"},
-    "2.0": {"16:9": "1888x1056", "9:16": "1056x1888", "4:3": "1632x1216", "3:4": "1216x1632", "1:1": "1408x1408"},
-}
-
-# Corrected standard still-image resolution grid (true 9:16, 3:4, 16:9, 1:1 up to 16MP)
-IMAGE_SIZE_MAP: dict[tuple[str, str], str] = {
-    ("9:16", "4mp"): "1536x2720",
-    ("9:16", "8mp"): "2144x3808",
-    ("9:16", "16mp"): "3072x5440",
-    ("3:4", "4mp"): "1728x2304",
-    ("3:4", "8mp"): "2432x3264",
-    ("3:4", "16mp"): "3456x4608",
-    ("16:9", "4mp"): "2560x1440",
-    ("16:9", "8mp"): "3840x2176",
-    ("16:9", "16mp"): "5120x2880",
-    ("1:1", "4mp"): "2048x2048",
-    ("1:1", "8mp"): "2816x2816",
-    ("1:1", "16mp"): "4096x4096",
-}
-
-BUILTIN_RECIPES: list[dict[str, Any]] = [
-    {
-        "id": "builtin_lightx2v8",
-        "name": "LightX2V 8步官方极速 (FL2VA 主力)",
-        "short_name": "LightX2V 8步",
-        "short_sub": "FL2VA 主力稳态",
-        "builtin": True,
-        "badge": "首推",
-        "source": "builtin",
-        "desc": "官方主推 FL2VA 加速流：8 步 Euler + Shift 6/3 + Spark 全稀疏（CFG=1.0，免手工曲线），速度与动态稳定性最均衡。",
-        "params": {
-            "prefer_role": "fl2va",
-            "lora": "auto_lightx2v",
-            "lora_strength": 1.0,
-            "dwd_adapter": "",
-            "sampler": "euler",
-            "steps": 8,
-            "cfg": 1.0,
-            "shift": "6/3",
-            "knots": "",
-            "spark_mode": "on",
-            "spark_tau": None,
-            "spark_warmup": None,
-            "spark_min_rows": None,
-            "step_cache": "off",
-            "step_cache_thresh": 0.15,
-            "window_mode": "auto",
-            "aspect": "16:9",
-            "mp": "0.98",
-            "seconds": 5,
-        },
-    },
-    {
-        "id": "builtin_pika6",
-        "name": "Pika Flex 6步极速 (抽卡 / 图生)",
-        "short_name": "Pika Flex 6步",
-        "short_sub": "抽卡 / 图生极速",
-        "builtin": True,
-        "badge": "极速",
-        "source": "builtin",
-        "desc": "6 步 LCM 蒸馏曲线（CFG=1.0，关 TeaCache），适合快速抽分镜构图、图生视频与 Ref2VA 多参极速预览。",
-        "params": {
-            "prefer_role": "auto_submode",
-            "lora": "auto_pika",
-            "lora_strength": 1.0,
-            "dwd_adapter": "",
-            "sampler": "lcm",
-            "steps": 0,
-            "cfg": 1.0,
-            "shift": "",
-            "knots": "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0",
-            "spark_mode": "on",
-            "spark_tau": None,
-            "spark_warmup": None,
-            "spark_min_rows": None,
-            "step_cache": "off",
-            "step_cache_thresh": 0.15,
-            "window_mode": "auto",
-            "aspect": "16:9",
-            "mp": "0.98",
-            "seconds": 5,
-        },
-    },
-    {
-        "id": "builtin_czx15",
-        "name": "CZX 15步渐进流 (电影级画质)",
-        "short_name": "CZX 15步",
-        "short_sub": "无LoRA 电影质感",
-        "builtin": True,
-        "badge": "口碑",
-        "source": "builtin",
-        "desc": "免 LoRA 原生 FL2VA 15 步渐进 Sigma 曲线 + Spark 保护，光影与镜头质感极强；推荐 0.5MP 或搭配 NVFP4 / 自动分段。",
-        "params": {
-            "prefer_role": "fl2va",
-            "lora": "none",
-            "lora_strength": 1.0,
-            "dwd_adapter": "",
-            "sampler": "euler",
-            "steps": 15,
-            "cfg": 1.0,
-            "shift": "",
-            "knots": "1,0.99,0.975,0.95,0.915,0.87,0.81,0.735,0.645,0.545,0.435,0.325,0.22,0.13,0.055,0",
-            "spark_mode": "on",
-            "spark_tau": 1.3,
-            "spark_warmup": 0.2,
-            "spark_min_rows": 12288,
-            "step_cache": "off",
-            "step_cache_thresh": 0.15,
-            "window_mode": "auto",
-            "aspect": "16:9",
-            "mp": "0.5",
-            "seconds": 15,
-        },
-    },
-    {
-        "id": "builtin_native25_tea",
-        "name": "原生 25步全质量 + TeaCache",
-        "short_name": "原生 25步",
-        "short_sub": "TeaCache 满血",
-        "builtin": True,
-        "badge": "满血",
-        "source": "builtin",
-        "desc": "不挂加速 LoRA 的原生 25 步 Euler + TeaCache，支持开启 CFG>1 与负向提示词（开 CFG 时需单次直出不切窗）。",
-        "params": {
-            "prefer_role": "fl2va",
-            "lora": "none",
-            "lora_strength": 1.0,
-            "dwd_adapter": "",
-            "sampler": "euler",
-            "steps": 25,
-            "cfg": 1.0,
-            "shift": "",
-            "knots": "",
-            "spark_mode": "on",
-            "spark_tau": None,
-            "spark_warmup": None,
-            "spark_min_rows": None,
-            "step_cache": "tea",
-            "step_cache_thresh": 0.15,
-            "window_mode": "auto",
-            "aspect": "16:9",
-            "mp": "0.98",
-            "seconds": 5,
-        },
-    },
-    {
-        "id": "builtin_pih3_dwd",
-        "name": "pi-H3 4步 DWD (免解码秒出)",
-        "short_name": "pi-H3 4步",
-        "short_sub": "DWD 免解码秒出",
-        "builtin": True,
-        "badge": "4步",
-        "source": "builtin",
-        "desc": "FL2VA INT8 + pi-H3 1.5 4步 DWD + piflow，绕过 3D Video VAE 直接出片（需单次直出、禁挂其它 LoRA、仅支持 INT8 底座）。",
-        "params": {
-            "prefer_role": "fl2va",
-            "prefer_precision": "int8",
-            "lora": "none",
-            "lora_strength": 1.0,
-            "dwd_adapter": "auto_pih3",
-            "sampler": "piflow",
-            "steps": 4,
-            "cfg": 1.0,
-            "shift": "",
-            "knots": "",
-            "spark_mode": "on",
-            "spark_tau": None,
-            "spark_warmup": None,
-            "spark_min_rows": None,
-            "step_cache": "off",
-            "step_cache_thresh": 0.15,
-            "window_mode": "off",
-            "aspect": "16:9",
-            "mp": "0.98",
-            "seconds": 5,
-        },
-    },
-]
 
 
-# ==============================================================================
-# Config & Environment Helpers
-# ==============================================================================
-def load_config() -> dict[str, Any]:
-    # Never infer the model dir from TELA_MODELS / H3_MODELS: a stale user-level
-    # variable can point at another install or drive. Only the project dir and
-    # dirs explicitly added in Model Manager are authoritative.
-    default_models = str(DEFAULT_MODEL_DIR)
-    cfg: dict[str, Any] = {
-        "onboarding_done": False,
-        "user_mode": "",
-        "user_ui_mode": "pro",  # beginner | pro
-        "models_dir": default_models,
-        "model_dirs": [str(default_models)],
-        "gpu_device": 0,
-        "vram_policy": "auto",  # auto | quality | speed | low_vram
-        "vram_budget_mode": "off",     # off | recommended | low | high | custom — 默认交给引擎判断
-        "vram_budget_custom_gb": 0.0,
-        "ram_budget_mode": "off",      # off | auto | custom — 默认不设上限，由引擎按真实物理内存决定
-        "ram_budget_auto": False,      # 兼容旧配置：true 等同 auto（同样不注入预算）
-        "ram_budget_custom_gb": 0.0,   # 手动上限（GB），仅 custom 档生效
-        "spill_dir": str(DEFAULT_SPILL_DIR),  # 内存溢出磁盘目录（--spill-dir）：默认程序目录 cache/spill
-        "llm_api_base": "",
-        "llm_api_key": "",
-        "llm_model": "deepseek-chat",
-        "llm_auto_analyze": True,
-        "llm_provider": "deepseek",
-        "llm_provider_default": "",
-        "llm_media_mode": "off",
-        "llm_system_prompt": prompt_system.DEFAULT_PROMPT,
-        "llm_custom_system_prompt": "",
-        "llm_max_tokens": 8192,
-        "llm_cached_models": [],
-        "auto_check_update": True,
-        "update_mirror": "",
-        "download_prefix": "https://gh-proxy.com/",
-        "download_prefix_enabled": False,
-        "tela_exe_path": "",
-        "skipped_update_version": "",
-        # 引擎运行模式：render=每次新进程（默认，稳）；serve=常驻服务（秒级启动，需灰度验证）。
-        "engine_mode": "render",
-        "serve_idle_unload": 600,  # serve 空闲多少秒卸载模型（进程仍在）
-        # v0.1.7 B42：两阶段 latent 兜底与「从 Latent 解码」入口已彻底移除。
-        # 下面两个键仅为兼容旧配置文件保留，逻辑上恒不启用（见 _video_latent_opts）。
-        "latent_twopass": "off",
-        "latent_denoise": 0.35,
-    }
-    if CONFIG_FILE.is_file():
-        try:
-            saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            if isinstance(saved, dict):
-                cfg.update(saved)
-        except Exception:
-            pass
-    dirs = cfg.get("model_dirs")
-    if not isinstance(dirs, list) or not dirs:
-        dirs = [cfg.get("models_dir") or str(default_models)]
-    cfg["model_dirs"] = [str(p) for p in dirs if str(p).strip()]
-    # 老配置里 spill_dir 留空（旧版交给引擎默认的 ~/.cache/tela/spill，常落在 C 盘）
-    # 统一迁移到程序目录 cache/spill，避免 C 盘空间不足；用户显式填的路径保留不动。
-    if not str(cfg.get("spill_dir") or "").strip():
-        cfg["spill_dir"] = str(DEFAULT_SPILL_DIR)
-    # Keep the in-process environment locked to the project too, so auxiliary
-    # probes (env_probe / doctor) never see an inherited TELA_MODELS from D:.
-    os.environ["TELA_MODELS"] = cfg["model_dirs"][0] if cfg["model_dirs"] else str(DEFAULT_MODEL_DIR)
-    for _k in ("H3_MODELS", "COMFYUI_MODELS", "COMFYUI_PATH", "COMFYUI_DIR"):
-        os.environ.pop(_k, None)
-    return cfg
 
 
-def save_config(cfg: dict[str, Any]) -> None:
-    tmp = CONFIG_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(CONFIG_FILE)
 
 
-def resolve_python_exe(cfg: dict[str, Any] | None = None) -> str:
-    """当前生效的 Python 解释器路径（一定指向磁盘上真实存在的文件）。
-
-    整合包用随包 python_embeded，源码部署用启动本程序的系统 Python（或首次启动
-    自动下载的绿色版），两者都体现在“正在运行本程序的解释器”上，因此以它为基准；
-    只有配置里的 python_path 确实存在且就是它时才算数，其它一律不采用。
-    """
-    cur = str(Path(sys.executable))
-    if Path(cur).is_file():
-        return cur
-    if cfg is None:
-        cfg = load_config()
-    raw = str(cfg.get("python_path") or "").strip().strip('"')
-    return raw if raw and Path(raw).is_file() else cur
 
 
-def sync_python_path_config() -> str:
-    """启动时校正配置里的 python_path，保证它不会指向失效或错误的目录。
-
-    合法值 = 正在运行本程序的解释器路径；不一致或文件已不存在时改写配置并写回。
-    返回校正后的路径（供启动日志说明）。
-    """
-    cfg = load_config()
-    cur = resolve_python_exe(cfg)
-    raw = str(cfg.get("python_path") or "").strip()
-    if raw == cur:
-        return cur
-    cfg["python_path"] = cur
-    try:
-        save_config(cfg)
-        print(f">> Python 目录已校正：{raw or '(空)'} -> {cur}")
-    except Exception:
-        pass
-    return cur
 
 
-def load_user_recipes() -> list[dict[str, Any]]:
-    if not RECIPES_FILE.is_file():
-        return []
-    try:
-        data = json.loads(RECIPES_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return [r for r in data if isinstance(r, dict) and r.get("id") and r.get("name")]
-    except Exception:
-        pass
-    return []
 
 
-def save_user_recipes(recipes: list[dict[str, Any]]) -> None:
-    tmp = RECIPES_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(recipes, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(RECIPES_FILE)
 
 
-_SESSION_PROMPTS_LOCK = threading.Lock()
-_SESSION_PROMPTS: list[dict[str, Any]] = []
-_VALID_PROMPT_KINDS = ("video", "swap", "image")
-_MAX_SESSION_PROMPTS_PER_KIND = 20
-_MAX_SAVED_PROMPTS = 120
 
 
-def _prompt_short_title(text: str, max_len: int = 34) -> str:
-    first = " ".join((text or "").strip().splitlines()[0].split()) if (text or "").strip() else ""
-    if len(first) <= max_len:
-        return first
-    return first[: max_len - 1].rstrip() + "…"
 
 
-def load_saved_prompts() -> list[dict[str, Any]]:
-    if not PROMPTS_FILE.is_file():
-        return []
-    try:
-        data = json.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return [
-                p
-                for p in data
-                if isinstance(p, dict)
-                and p.get("id")
-                and p.get("kind") in _VALID_PROMPT_KINDS
-                and isinstance(p.get("text"), str)
-                and p["text"].strip()
-            ]
-    except Exception:
-        pass
-    return []
 
 
-def save_saved_prompts(items: list[dict[str, Any]]) -> None:
-    tmp = PROMPTS_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(items[:_MAX_SAVED_PROMPTS], ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(PROMPTS_FILE)
 
 
-def record_session_prompt(kind: str, text: str, source: str = "") -> dict[str, Any] | None:
-    k = (kind or "").strip().lower()
-    cleaned = (text or "").strip()
-    if k not in _VALID_PROMPT_KINDS or len(cleaned) < 2:
-        return None
-    now_str = datetime.datetime.now().strftime("%H:%M:%S")
-    now_ts = time.monotonic()
-    with _SESSION_PROMPTS_LOCK:
-        # Deduplicate identical prompt for the same kind (bump to top)
-        for idx, item in enumerate(_SESSION_PROMPTS):
-            if item["kind"] == k and item["text"] == cleaned:
-                item["time_str"] = now_str
-                item["_ts"] = now_ts
-                if source:
-                    item["source"] = source
-                _SESSION_PROMPTS.insert(0, _SESSION_PROMPTS.pop(idx))
-                return {key: val for key, val in item.items() if not key.startswith("_")}
-        # If the newest entry for the same kind was typed <45s ago and one is a direct edit/prefix of the other, update in-place
-        for idx, item in enumerate(_SESSION_PROMPTS):
-            if item["kind"] == k:
-                prev = item["text"]
-                if (now_ts - float(item.get("_ts") or 0.0)) < 45.0 and (
-                    cleaned.startswith(prev) or prev.startswith(cleaned)
-                ):
-                    item["text"] = cleaned
-                    item["title"] = _prompt_short_title(cleaned)
-                    item["time_str"] = now_str
-                    item["_ts"] = now_ts
-                    if source:
-                        item["source"] = source
-                    _SESSION_PROMPTS.insert(0, _SESSION_PROMPTS.pop(idx))
-                    return {key: val for key, val in item.items() if not key.startswith("_")}
-                break
-        entry: dict[str, Any] = {
-            "id": f"tmp_{uuid.uuid4().hex[:10]}",
-            "kind": k,
-            "title": _prompt_short_title(cleaned),
-            "text": cleaned,
-            "source": source,
-            "time_str": now_str,
-            "_ts": now_ts,
-        }
-        _SESSION_PROMPTS.insert(0, entry)
-        # Trim per kind
-        kept: list[dict[str, Any]] = []
-        counts: dict[str, int] = {}
-        for item in _SESSION_PROMPTS:
-            ik = item["kind"]
-            counts[ik] = counts.get(ik, 0) + 1
-            if counts[ik] <= _MAX_SESSION_PROMPTS_PER_KIND:
-                kept.append(item)
-        _SESSION_PROMPTS[:] = kept
-        return {key: val for key, val in entry.items() if not key.startswith("_")}
 
 
-def list_prompts_payload(kind: str = "") -> dict[str, list[dict[str, Any]]]:
-    want = (kind or "").strip().lower()
-    with _SESSION_PROMPTS_LOCK:
-        temps = [
-            {k: v for k, v in item.items() if not k.startswith("_")}
-            for item in _SESSION_PROMPTS
-            if not want or item["kind"] == want
-        ]
-    saved = [
-        item
-        for item in load_saved_prompts()
-        if not want or item["kind"] == want
-    ]
-    return {"temp": temps, "saved": saved}
 
 
-def refresh_windows_path() -> None:
-    if os.name != "nt":
-        return
-    try:
-        import winreg  # type: ignore
-
-        parts: list[str] = []
-        for root, subkey in (
-            (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
-            (winreg.HKEY_CURRENT_USER, r"Environment"),
-        ):
-            try:
-                with winreg.OpenKey(root, subkey) as key:
-                    val, _ = winreg.QueryValueEx(key, "Path")
-                    if val:
-                        parts.append(os.path.expandvars(str(val)))
-            except OSError:
-                pass
-        if parts:
-            os.environ["PATH"] = str(RUNTIME_DIR) + os.pathsep + str(BIN_DIR) + os.pathsep + os.pathsep.join(parts)
-    except Exception:
-        pass
 
 
-def set_persistent_env_models(models_dir: str) -> None:
-    """Update the in-process model root only.
-
-    Never write HKCU\\Environment: a user-level TELA_MODELS leaks into every
-    tela process and can pin the engine to an old install on another drive.
-    """
-    os.environ["TELA_MODELS"] = models_dir
 
 
-def find_tool(name: str) -> str:
-    exe_name = f"{name}.exe" if os.name == "nt" else name
-    # 先查统一依赖目录 runtime/（新下载落点），再查引擎目录 engines/bin（兼容旧安装），
-    # 都不在才回退系统 PATH。换引擎删掉 engines/ 后依赖仍可用。
-    for base in (RUNTIME_DIR, BIN_DIR):
-        local_bin = base / exe_name
-        if local_bin.is_file():
-            return str(local_bin)
-    found = shutil.which(name)
-    if found:
-        return found
-    refresh_windows_path()
-    return shutil.which(name) or ""
 
 
-def migrate_legacy_tools_to_runtime() -> dict[str, list[str]]:
-    """把旧版留在 engines/bin 的 ffmpeg 依赖整套迁到 runtime/，让存量用户换引擎不丢依赖。
-
-    迁移清单 = 两个 exe + ffmpeg 运行所需 DLL（libav* / sw*）。DLL 与 exe 同放 runtime/
-    后按 exe 所在目录天然解析，不再依赖 engines/bin 的 PATH。默认"移动"（源删掉），
-    使 engines/bin 恢复官方纯净结构；runtime 已有同名文件时只删源副本，不覆盖。
-    只在启动时调用（文件未被占用），批量移动很快完成。返回实际处理的文件名。
-    """
-    migrated: list[str] = []
-    tools = [f"{stem}.exe" if os.name == "nt" else stem for stem in ("ffmpeg", "ffprobe")]
-    dll_prefixes = ("avcodec-", "avdevice-", "avfilter-", "avformat-", "avutil-", "swresample-", "swscale-")
-    names = tools + [p.name for p in BIN_DIR.glob("*.dll")
-                     if p.name.lower().startswith(dll_prefixes)] if os.name == "nt" else tools
-    for name in names:
-        src, dst = BIN_DIR / name, RUNTIME_DIR / name
-        try:
-            if not src.is_file() or src.resolve() == dst.resolve():
-                continue
-            if not dst.is_file():
-                shutil.move(str(src), str(dst))
-            else:
-                src.unlink()  # runtime 已有，删 bin 副本即可
-            migrated.append(name)
-        except OSError:
-            pass
-    return {"migrated": migrated}
 
 
-# 引擎自带 CUDA 运行库：cu134/cu128 构建分别带 cudart64_13+cublasLt64_13 / _12。
-# 按「cudart 与 cublasLt 各有一个版本」判定即可，不写死单一版本号；引擎目录里自带的就算就绪，
-# tela 是 C++ CLI 直接用这些 DLL，不需要 pip 的 nvidia-* Python 轮子（那会白白下载数百 MB）。
-CUDA_DLL_GROUPS = (
-    ("cudart", ("cudart64_13.dll", "cudart64_12.dll")),
-    ("cublasLt", ("cublasLt64_13.dll", "cublasLt64_12.dll")),
-)
+
+
+
 REQUIRED_CUDA_DLLS = ("cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll")  # 仅兼容旧引用
 
 
-def discover_nvidia_cuda_bin_dirs() -> list[Path]:
-    """Discovers unmodified official NVIDIA CUDA 12 runtime directories (pip packages & CUDA Toolkit)."""
-    if os.name != "nt":
-        return []
-    found: list[Path] = []
-    seen: set[str] = set()
-
-    def _add(p: Path) -> None:
-        if p.is_dir():
-            key = str(p.resolve()).lower()
-            if key not in seen:
-                seen.add(key)
-                found.append(p)
-
-    site_roots: list[Path] = []
-    try:
-        for sp in site.getsitepackages():
-            site_roots.append(Path(sp))
-    except Exception:
-        pass
-    try:
-        usp = site.getusersitepackages()
-        if usp:
-            site_roots.append(Path(usp))
-    except Exception:
-        pass
-    for sp in sys.path:
-        if sp:
-            site_roots.append(Path(sp))
-
-    cfg_models = load_config().get("models_dir", "")
-    if cfg_models:
-        mp = Path(cfg_models)
-        site_roots.extend([
-            mp.parent.parent / "python_embeded" / "Lib" / "site-packages",
-            mp.parent / "venv" / "Lib" / "site-packages",
-        ])
-
-    for root in site_roots:
-        for rel in (
-            Path("nvidia") / "cuda_runtime" / "bin",
-            Path("nvidia") / "cublas" / "bin",
-            Path("torch") / "lib",
-        ):
-            _add(root / rel)
-
-    cuda_root = Path(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA")
-    if cuda_root.is_dir():
-        for ver_dir in sorted(cuda_root.glob("v12.*"), reverse=True):
-            _add(ver_dir / "bin")
-
-    return found
 
 
-def inject_nvidia_cuda_paths() -> list[Path]:
-    """Prepends discovered official CUDA 12 runtime bin dirs to process PATH (zero DLL copying)."""
-    dirs = discover_nvidia_cuda_bin_dirs()
-    if not dirs:
-        return []
-    cur_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
-    cur_norm = {p.rstrip("\\/").lower() for p in cur_parts}
-    to_prepend = [str(d) for d in dirs if str(d).rstrip("\\/").lower() not in cur_norm]
-    if to_prepend:
-        os.environ["PATH"] = os.pathsep.join(to_prepend + cur_parts)
-    return dirs
 
 
-def check_cuda_runtime_details() -> dict[str, Any]:
-    if os.name != "nt":
-        return {"ok": True, "missing_dlls": []}
-    inject_nvidia_cuda_paths()
-    path_dirs = [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
-    search_dirs = [BIN_DIR] + path_dirs
-    missing: list[str] = []
-    # 每组（cudart / cublasLt）任一个版本在引擎目录或 PATH 里即算就绪。
-    for _group, names in CUDA_DLL_GROUPS:
-        if not any((d / n).is_file() for d in search_dirs for n in names):
-            missing.append(names[0])
-    return {"ok": len(missing) == 0, "missing_dlls": missing}
 
 
-def check_cublas_installed() -> bool:
-    return bool(check_cuda_runtime_details()["ok"])
 
 
-_GPU_LIST_CACHE_LOCK = threading.Lock()
-_GPU_LIST_CACHE: dict[str, Any] = {"ts": 0.0, "cuda_vis": None, "gpus": None}
 
 
 def _invalidate_gpu_caches() -> None:
@@ -897,366 +342,30 @@ def _invalidate_gpu_caches() -> None:
         _GPU_LIST_CACHE["gpus"] = None
 
 
-def _find_nvidia_smi() -> str:
-    smi = shutil.which("nvidia-smi")
-    if not smi and os.name == "nt":
-        sys32_smi = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
-        if sys32_smi.is_file():
-            smi = str(sys32_smi)
-    return smi or ""
 
 
-def _parse_compute_cap(raw: str) -> int:
-    s = (raw or "").strip()
-    if not s:
-        return 0
-    try:
-        if "." in s:
-            maj, minor = s.split(".", 1)
-            return int(maj) * 10 + int(minor[:1])
-        return int(s)
-    except Exception:
-        return 0
 
 
-# ---- 附加目录模型可见性：VAE 智能只读根 ----------------------------------
-# tela 只接受两个模型根：TELA_MODELS（主/可写）+ COMFYUI_MODELS（单个只读）。
-# 主模型/LoRA/文本编码器/DWD/image-VAE 走绝对路径，能覆盖任意多附加目录；
-# 但 video/audio VAE 没有命令行路径参数，只能按固定文件名从模型根里找。
-# 粉丝常把 ComfyUI 模型目录加成附加目录（可能多个），这里把"含 VAE 的附加
-# 目录"聚合成一个可被 COMFYUI_MODELS 接受的单一根，让任意多目录的 VAE 可见。
-MODEL_BRIDGE_DIR = CACHE_DIR / "model_bridge"
 
 
-# 附加目录里 tela 可能按裸名查找的所有模型类别（VAE 无 CLI 路径参数，必须落在模型根下）。
-BRIDGE_CATEGORIES = (
-    "vae", "vae_approx", "diffusion_models", "text_encoders", "loras",
-    "model_patches", "controlnet", "refmods", "dials", "plato_keys",
-    "latent_upscale_models", "upscale_models",
-)
-# 跨卷时只允许体积较小的 VAE 复制；大模型跨卷只做同卷硬链接，避免隐式复制几十 GB。
-BRIDGE_COPY_CATEGORIES = {"vae", "vae_approx"}
 
 
-def _vae_files_in(directory: str | Path) -> list[Path]:
-    """List safetensors files under <directory>/vae/ (including nested subfolders)."""
-    try:
-        vdir = Path(directory) / "vae"
-        if not vdir.is_dir():
-            return []
-        return [p for p in vdir.rglob("*.safetensors") if p.is_file()]
-    except OSError:
-        return []
 
 
-def _build_vae_bridge(vae_dirs: list[str]) -> str:
-    """Expose all attached dirs as one read-only root tela can read as COMFYUI_MODELS.
-
-    VAEs (including nested ones) are always bridged, cross-volume via copy; other
-    model categories are hardlinked on the same volume so bare-name lookups (refmod,
-    dial, controlnet, LoRA, text encoder, ...) also resolve in extra dirs without
-    extra disk usage. Returns the bridge root path, or "" if it could not be prepared.
-    """
-    bridge_root = MODEL_BRIDGE_DIR
-    try:
-        bridge_root.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        return ""
-    wanted: dict[tuple[str, str], Path] = {}
-    for d in vae_dirs:
-        for cat in BRIDGE_CATEGORIES:
-            cdir = Path(d) / cat
-            if not cdir.is_dir():
-                continue
-            for src in cdir.rglob("*.safetensors"):
-                if src.is_file():
-                    wanted.setdefault((cat, src.name.lower()), src)
-    # Drop stale bridge files whose source is gone (model replaced/removed).
-    try:
-        for cat in BRIDGE_CATEGORIES:
-            dcat = bridge_root / cat
-            if not dcat.is_dir():
-                continue
-            keep = {name for (c, name) in wanted if c == cat}
-            for dst in list(dcat.rglob("*.safetensors")):
-                if dst.is_file() and dst.name.lower() not in keep:
-                    dst.unlink()
-    except OSError:
-        pass
-    for (cat, _name), src in wanted.items():
-        dcat = bridge_root / cat
-        try:
-            dcat.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            continue
-        dst = dcat / src.name
-        try:
-            if dst.exists() and dst.stat().st_size == src.stat().st_size:
-                continue  # already bridged (same file/size)
-            if dst.exists():
-                dst.unlink()
-        except OSError:
-            pass
-        try:
-            os.link(src, dst)  # same volume: hardlink, no extra space
-        except OSError:
-            if cat in BRIDGE_COPY_CATEGORIES:
-                try:
-                    shutil.copy2(src, dst)  # cross volume: VAEs are small, safe to copy
-                except OSError:
-                    pass
-    return str(bridge_root)
 
 
-def resolve_comfyui_models_root(cfg: dict[str, Any] | None = None) -> str:
-    """Pick a single directory for tela's COMFYUI_MODELS (read-only fallback root).
-
-    VAE files have no CLI path flag, so they must live under a model root. When
-    VAEs are spread over several attached dirs, merge them into a bridge dir.
-    With at most one VAE-bearing dir, point straight at it (zero overhead).
-    Returns "" when no attached dir should be exposed (caller pops the env var).
-    """
-    try:
-        mc = cfg if isinstance(cfg, dict) else load_config()
-    except Exception:
-        mc = {}
-    dirs = [str(p) for p in (mc.get("model_dirs") or [mc.get("models_dir", "")]) if str(p).strip()]
-    if len(dirs) < 2:
-        return ""
-    try:
-        primary = os.path.normcase(os.path.abspath(str(mc.get("models_dir", "") or dirs[0])))
-    except Exception:
-        primary = str(mc.get("models_dir", "") or dirs[0]).lower()
-    extras = [
-        p for p in dirs
-        if Path(p).is_dir() and os.path.normcase(os.path.abspath(p)) != primary
-    ]
-    if not extras:
-        return ""
-    vae_dirs = [d for d in extras if _vae_files_in(d)]
-    if len(vae_dirs) <= 1:
-        return vae_dirs[0] if vae_dirs else extras[0]
-    bridge = _build_vae_bridge(vae_dirs)
-    return bridge or vae_dirs[0]
 
 
-# External env vars that can redirect tela model / cache resolution outside the
-# program directory (stale installs on D:, Windows %LOCALAPPDATA%, HF cache, ...).
-_STRAY_ENGINE_ENV_KEYS = (
-    "TELA_MODELS", "COMFYUI_MODELS", "H3_MODELS", "COMFYUI_PATH", "COMFYUI_DIR",
-    "TELA_CACHE", "TELA_SPILL_DIR", "TELA_WORK_DIR", "TELA_ASSETS_DIR",
-    "HF_HOME", "HF_HUB_CACHE", "XDG_CACHE_HOME",
-)
 
 
-def _inject_engine_model_env(env: dict[str, str], cfg: dict[str, Any] | None = None) -> dict[str, str]:
-    """Lock every tela subprocess to project-local model and cache roots.
-
-    Models may come from exactly two places: the program's own models dir and
-    extra dirs explicitly added in Model Manager. All inherited model/cache
-    variables are stripped first, then replaced with paths rooted inside the
-    program directory. TELA_OFFLINE=1 prevents the engine from fetching models
-    into any Windows cache directory. Never pass --models: tela disables the
-    COMFYUI_MODELS fallback root when --models is present.
-    """
-    for _k in _STRAY_ENGINE_ENV_KEYS:
-        env.pop(_k, None)
-    try:
-        _mc = cfg if isinstance(cfg, dict) else load_config()
-        _primary = str(_mc.get("models_dir", "") or "").strip()
-        _dirs = [str(p) for p in (_mc.get("model_dirs") or [_primary]) if str(p).strip()]
-        if not _dirs:
-            _dirs = [str(DEFAULT_MODEL_DIR)]
-        env["TELA_MODELS"] = _primary or _dirs[0]
-        _comfy_root = resolve_comfyui_models_root(_mc)
-        if _comfy_root:
-            env["COMFYUI_MODELS"] = _comfy_root
-        env["TELA_SPILL_DIR"] = str(_mc.get("spill_dir") or "").strip() or str(DEFAULT_SPILL_DIR)
-    except Exception:
-        env["TELA_MODELS"] = str(DEFAULT_MODEL_DIR)
-        env["TELA_SPILL_DIR"] = str(DEFAULT_SPILL_DIR)
-    env["TELA_CACHE"] = str(CACHE_DIR / "tela")
-    env["TELA_WORK_DIR"] = str(CACHE_DIR / "serve")
-    env["HF_HOME"] = str(CACHE_DIR / "hf")
-    env["HF_HUB_CACHE"] = str(CACHE_DIR / "hf" / "hub")
-    env["XDG_CACHE_HOME"] = str(CACHE_DIR / "xdg")
-    env["TELA_OFFLINE"] = "1"
-    return env
 
 
-def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict[str, Any] | None, str]:
-    if not (TELA_EXE.is_file() and check_cublas_installed()):
-        return None, ""
-    cmd = [str(TELA_EXE), "doctor", "--json", "--device", str(max(0, int(device)))]
-    env = dict(os.environ)
-    env["NO_COLOR"] = "1"
-    # 不传 --models：它会禁用 COMFYUI_MODELS 只读回退目录，附加目录里的模型列不出来。
-    _inject_engine_model_env(env)
-    try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(TELA_EXE.parent),
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=12,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        raw_out = (proc.stdout or "").strip()
-        full_raw = raw_out or (proc.stderr or "").strip()
-        s_idx = raw_out.find("{")
-        e_idx = raw_out.rfind("}")
-        if s_idx != -1 and e_idx > s_idx:
-            data = json.loads(raw_out[s_idx : e_idx + 1])
-            if isinstance(data, dict):
-                return data, full_raw
-        return None, full_raw
-    except Exception as exc:
-        return None, f"doctor --json 调用异常: {exc}"
 
 
-def _query_nvidia_smi_gpus() -> list[dict[str, Any]]:
-    smi = _find_nvidia_smi()
-    if not smi:
-        return []
-    try:
-        proc = subprocess.run(
-            [smi, "--query-gpu=index,name,driver_version,memory.total,memory.free,compute_cap", "--format=csv,noheader,nounits"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=6,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        gpus: list[dict[str, Any]] = []
-        for raw_line in (proc.stdout or "").strip().splitlines():
-            parts = [x.strip() for x in raw_line.split(",")]
-            if len(parts) < 5:
-                continue
-            try:
-                phys_idx = int(parts[0])
-            except ValueError:
-                phys_idx = len(gpus)
-            cc = _parse_compute_cap(parts[5]) if len(parts) >= 6 else 0
-            v_tot = round(float(parts[3]) / 1024.0, 1) if parts[3] else 0.0
-            v_free = round(float(parts[4]) / 1024.0, 1) if parts[4] else 0.0
-            gpus.append({
-                "index": len(gpus),
-                "physical_index": phys_idx,
-                "name": parts[1],
-                "driver_version": parts[2],
-                "vram_total_gb": v_tot,
-                "vram_free_gb": v_free,
-                "gpu_cc": cc,
-                "cc_supported": cc == 0 or cc >= 86 or cc == 75,
-                "is_blackwell": cc >= 120,
-                "recommended_precision": "nvfp4" if cc >= 120 else "int4",
-            })
-        return gpus
-    except Exception:
-        return []
 
 
-def enumerate_nvidia_gpus(force_refresh: bool = False) -> list[dict[str, Any]]:
-    """Enumerates all CUDA-visible NVIDIA GPUs aligned to tela `--device N` ordinals."""
-    cuda_vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
-    now = time.monotonic()
-    if not force_refresh:
-        with _GPU_LIST_CACHE_LOCK:
-            if (
-                _GPU_LIST_CACHE["gpus"] is not None
-                and _GPU_LIST_CACHE["cuda_vis"] == cuda_vis
-                and (now - _GPU_LIST_CACHE["ts"]) <= 15.0
-            ):
-                return [dict(g) for g in _GPU_LIST_CACHE["gpus"]]
-
-    smi_gpus = _query_nvidia_smi_gpus()
-    drv_ver = smi_gpus[0]["driver_version"] if smi_gpus else ""
-
-    # Respect CUDA_VISIBLE_DEVICES filtering/reordering so ordinal index matches tela `--device N`
-    if cuda_vis and smi_gpus:
-        tokens = [t.strip() for t in cuda_vis.split(",") if t.strip()]
-        if tokens == ["-1"] or tokens == ["NoDevFiles"]:
-            visible: list[dict[str, Any]] = []
-        elif all(t.isdigit() for t in tokens):
-            by_phys = {g["physical_index"]: g for g in smi_gpus}
-            visible = []
-            for tok in tokens:
-                p = int(tok)
-                if p in by_phys:
-                    rec = dict(by_phys[p])
-                    rec["index"] = len(visible)
-                    visible.append(rec)
-        else:
-            visible = smi_gpus[: max(1, len(tokens))]
-    else:
-        visible = smi_gpus
-
-    # On multi-GPU hosts, reconcile exact CUDA device ordinals & cc via `tela doctor --json --device N`
-    if len(visible) > 1 and TELA_EXE.is_file() and check_cublas_installed():
-        reconciled: list[dict[str, Any]] = []
-        for idx in range(len(visible)):
-            data, _ = _probe_tela_doctor_json("", device=idx)
-            gpu = (data or {}).get("gpu") or {}
-            if gpu.get("ok") is False and not gpu.get("name"):
-                continue
-            base = dict(visible[idx])
-            if gpu.get("name"):
-                base["name"] = str(gpu["name"])
-            if gpu.get("cc") is not None:
-                base["gpu_cc"] = int(gpu["cc"])
-            if gpu.get("vram_total_mb"):
-                base["vram_total_gb"] = round(float(gpu["vram_total_mb"]) / 1024.0, 1)
-            if gpu.get("vram_free_mb"):
-                base["vram_free_gb"] = round(float(gpu["vram_free_mb"]) / 1024.0, 1)
-            cc = int(base.get("gpu_cc") or 0)
-            base["index"] = idx
-            base["driver_version"] = base.get("driver_version") or drv_ver
-            base["cc_supported"] = cc == 0 or cc >= 86 or cc == 75
-            base["is_blackwell"] = cc >= 120
-            base["recommended_precision"] = "nvfp4" if cc >= 120 else "int4"
-            reconciled.append(base)
-        if reconciled:
-            visible = reconciled
-    elif not visible and TELA_EXE.is_file() and check_cublas_installed():
-        for idx in range(8):
-            data, _ = _probe_tela_doctor_json("", device=idx)
-            gpu = (data or {}).get("gpu") or {}
-            if not gpu.get("name"):
-                break
-            cc = int(gpu.get("cc") or 0)
-            visible.append({
-                "index": idx,
-                "physical_index": idx,
-                "name": str(gpu["name"]),
-                "driver_version": drv_ver,
-                "vram_total_gb": round(float(gpu.get("vram_total_mb") or 0) / 1024.0, 1),
-                "vram_free_gb": round(float(gpu.get("vram_free_mb") or 0) / 1024.0, 1),
-                "gpu_cc": cc,
-                "cc_supported": cc == 0 or cc >= 86 or cc == 75,
-                "is_blackwell": cc >= 120,
-                "recommended_precision": "nvfp4" if cc >= 120 else "int4",
-            })
-
-    with _GPU_LIST_CACHE_LOCK:
-        _GPU_LIST_CACHE["ts"] = time.monotonic()
-        _GPU_LIST_CACHE["cuda_vis"] = cuda_vis
-        _GPU_LIST_CACHE["gpus"] = [dict(g) for g in visible]
-    return visible
 
 
-def get_active_gpu_device(cfg: dict[str, Any] | None = None, gpus: list[dict[str, Any]] | None = None) -> int:
-    conf = cfg if cfg is not None else load_config()
-    try:
-        dev = max(0, int(conf.get("gpu_device") or 0))
-    except (TypeError, ValueError):
-        dev = 0
-    if gpus is not None and gpus and dev >= len(gpus):
-        dev = 0
-    return dev
 
 
 def _device_cli_flags(doc: dict[str, Any], cfg: dict[str, Any]) -> list[str]:
@@ -1315,53 +424,6 @@ def inspect_nvidia_driver(device: int | None = None) -> dict[str, Any]:
     return res
 
 
-def get_host_memory_info() -> dict[str, float]:
-    """Reads real physical RAM AND Windows total/available commit memory (RAM + PageFile)."""
-    info = {
-        "ram_total_gb": 0.0,
-        "ram_avail_gb": 0.0,
-        "commit_total_gb": 0.0,
-        "commit_avail_gb": 0.0,
-        "pagefile_gb": 0.0,
-    }
-    if os.name == "nt":
-        try:
-            import ctypes
-
-            class MEMORYSTATUSEX(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_ulong),
-                    ("dwMemoryLoad", ctypes.c_ulong),
-                    ("ullTotalPhys", ctypes.c_ulonglong),
-                    ("ullAvailPhys", ctypes.c_ulonglong),
-                    ("ullTotalPageFile", ctypes.c_ulonglong),
-                    ("ullAvailPageFile", ctypes.c_ulonglong),
-                    ("ullTotalVirtual", ctypes.c_ulonglong),
-                    ("ullAvailVirtual", ctypes.c_ulonglong),
-                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
-                ]
-
-            stat = MEMORYSTATUSEX()
-            stat.dwLength = ctypes.sizeof(stat)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-                info["ram_total_gb"] = round(stat.ullTotalPhys / (1024**3), 1)
-                info["ram_avail_gb"] = round(stat.ullAvailPhys / (1024**3), 1)
-                info["commit_total_gb"] = round(stat.ullTotalPageFile / (1024**3), 1)
-                info["commit_avail_gb"] = round(stat.ullAvailPageFile / (1024**3), 1)
-                info["pagefile_gb"] = round(max(0.0, (stat.ullTotalPageFile - stat.ullTotalPhys) / (1024**3)), 1)
-                return info
-        except Exception:
-            pass
-    else:
-        try:
-            pages = os.sysconf("SC_PHYS_PAGES")
-            page_size = os.sysconf("SC_PAGE_SIZE")
-            total = round((pages * page_size) / (1024**3), 1)
-            info["ram_total_gb"] = total
-            info["commit_total_gb"] = total
-        except Exception:
-            pass
-    return info
 
 
 def compute_vram_budget_flags(
@@ -1399,507 +461,44 @@ def compute_vram_budget_flags(
     return tail
 
 
-_DOCTOR_CACHE_LOCK = threading.Lock()
-_DOCTOR_CACHE: dict[str, Any] = {"ts": 0.0, "models_dir": "", "device": -1, "data": None}
 
 
-def get_cached_doctor(models_dir: str = "", max_age: float = 8.0, device: int | None = None) -> dict[str, Any]:
-    dev = get_active_gpu_device() if device is None else max(0, int(device))
-    now = time.monotonic()
-    with _DOCTOR_CACHE_LOCK:
-        if (
-            _DOCTOR_CACHE["data"] is not None
-            and _DOCTOR_CACHE["models_dir"] == models_dir
-            and _DOCTOR_CACHE["device"] == dev
-            and (now - _DOCTOR_CACHE["ts"]) <= max_age
-        ):
-            return dict(_DOCTOR_CACHE["data"])
-    doc = run_tela_doctor(models_dir, device=dev)
-    with _DOCTOR_CACHE_LOCK:
-        _DOCTOR_CACHE["ts"] = time.monotonic()
-        _DOCTOR_CACHE["models_dir"] = models_dir
-        _DOCTOR_CACHE["device"] = dev
-        _DOCTOR_CACHE["data"] = dict(doc)
-    return doc
 
 
-def list_windows_drives() -> list[dict[str, Any]]:
-    drives: list[dict[str, Any]] = []
-    if os.name == "nt":
-        media_map = sysmon._probe_media_map()
-        for letter in "CDEFGHIJ":
-            root = Path(f"{letter}:\\")
-            if root.exists():
-                try:
-                    usage = shutil.disk_usage(str(root))
-                    info = media_map.get(letter, {})
-                    drives.append({
-                        "drive": f"{letter}:",
-                        "default_dir": f"{letter}:\\Tela_Models",
-                        "free_gb": round(usage.free / (1024**3), 1),
-                        "total_gb": round(usage.total / (1024**3), 1),
-                        "media": info.get("media", ""),
-                        "bus": info.get("bus", ""),
-                    })
-                except OSError:
-                    pass
-    else:
-        usage = shutil.disk_usage(str(ROOT_DIR))
-        drives.append({
-            "drive": "/",
-            "default_dir": str(ROOT_DIR / "models"),
-            "free_gb": round(usage.free / (1024**3), 1),
-            "total_gb": round(usage.total / (1024**3), 1),
-        })
-    return drives
 
 
-def _engine_subprocess_env(exe: Path) -> dict[str, str]:
-    env = dict(os.environ)
-    # Git Bash / MSYS launches pass a colon-separated PATH; native tela.exe needs ';'.
-    raw = env.get("PATH", "")
-    parts = [p for p in raw.split(";") if p]
-    if os.name == "nt" and len(parts) <= 1:
-        # 从冒号分隔的混合 PATH 中提取盘符路径。Windows 盘符路径自身含冒号，
-        # 故以「:盘符\」作为段边界切分，丢弃 POSIX 段（如 /usr/bin）。
-        wins: list[str] = []
-        for m in re.finditer(r"[A-Za-z]:[/\\][^:]*", raw):
-            wins.append(m.group(0).rstrip(":"))
-        parts = wins
-    bindir = str(exe.parent)
-    if bindir.lower() not in [p.lower() for p in parts]:
-        parts.insert(0, bindir)
-    env["PATH"] = ";".join(parts)
-    # Every tela subprocess (version/help/doctor/render/serve) inherits this
-    # environment, so lock model and cache roots here once for all callers.
-    return _inject_engine_model_env(env)
 
 
-def get_tela_version() -> str:
-    if not TELA_EXE.is_file():
-        return ""
-    try:
-        proc = subprocess.run(
-            [str(TELA_EXE), "--version"],
-            cwd=str(TELA_EXE.parent),
-            env=_engine_subprocess_env(TELA_EXE),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=20,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        out = (proc.stdout or proc.stderr or "").strip()
-        m = re.search(r"tela\s+([0-9]+\.[0-9]+\.[0-9]+[^\s]*)", out, re.I)
-        if not m:
-            m = re.search(r"(\d+\.\d+\.\d+)", out)
-        return m.group(1) if m else out[:40]
-    except Exception:
-        return ""
 
 
-def parse_semver(ver: str) -> tuple[int, int, int] | None:
-    m = re.search(r"(\d+)\.(\d+)\.(\d+)", ver or "")
-    if not m:
-        return None
-    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
-def tela_version_at_least(ver: str, min_ver: tuple[int, int, int]) -> bool:
-    """Returns True when ver is unknown/absent (preserves unit-test mocks) or >= min_ver."""
-    parsed = parse_semver(ver)
-    return True if parsed is None else parsed >= min_ver
 
 
-def compute_tela_capabilities(ver: str) -> dict[str, Any]:
-    parsed = parse_semver(ver)
-    rec = parse_semver(RECOMMENDED_TELA_VERSION) or (0, 4, 21)
-    return {
-        "ref_cache": tela_version_at_least(ver, (0, 4, 9)),
-        "attn_fp4": tela_version_at_least(ver, (0, 4, 11)),
-        "vae_bf16": tela_version_at_least(ver, (0, 4, 16)),
-        "viggle_remake": tela_version_at_least(ver, (0, 4, 19)),
-        "recommended_version": RECOMMENDED_TELA_VERSION,
-        "best_version": BEST_TELA_VERSION,
-        "needs_upgrade": parsed is not None and parsed < rec,
-    }
 
 
-# ---- Tela engine capability probe (dynamic --help parsing + static fallback) ----
-# 能力探测：启动时解析 `tela --help`，以引擎实际支持为准渲染 UI / 构造命令。
-# 引擎升级后新参数自动出现；探测失败（无 GPU / rc!=0 / 超时）时退回与 BEST 版本
-# 对应的静态能力表，保证老环境行为不变。这是"与时俱进、免手工补参数"的核心。
-_STATIC_CAPABILITIES: dict[str, Any] = {
-    "source": "static",
-    "version": BEST_TELA_VERSION,
-    "samplers": [
-        "lcm", "euler", "piflow", "res_multistep", "res_2s", "er_sde",
-        "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde",
-    ],
-    "features": {
-        "frame_pins": True,          # --pins 关键帧钉帧（普通参考视频 / Viggle Remake 均可用）
-        "swiglu_quant": True,
-        "upscaler": True,
-        "plato_key": True,
-        "preview_scale": True,
-        "ram_budget": True,
-        "spill_dir": True,
-        "api_key": True,
-        "audio_slice": True,
-        "ref_window": True,
-        "canvas_latent": True,
-        "shots_dry_run": True,
-        "lora_fold": True,
-        "lora_branch": True,
-        "lora_ref": True,
-        # 0.5.20 新增能力（BEST 对齐；老引擎经探测/版本判定后关闭）。
-        "controlnet": True,
-        "dial": True,
-        "spark_reblock_reuse": True,
-        "prompt_ref": True,
-        "ref_match_max": True,
-        # 0.5.21/0.5.22 新增能力（BEST 对齐；老引擎经探测/版本判定后关闭）。
-        "guidance": True,
-        "slg": True,
-        "extend": True,
-        "dub": True,
-        "metadata": True,
-        "from_spec": True,
-        "offline": True,
-        "refiner_residency": True,
-        "preview_neural": True,  # --preview vae/path（神经预览）；linear=色块预览老逻辑
-        "quant_w4a16": True,     # text=w4a16 / vae-video-dec=fp16
-        # 0.5.24 新增能力（BEST 对齐；老引擎经探测/版本判定后关闭）。
-        "spectral": True,          # --spectral off|on|speed 谱追踪粗到细 DCT 扩散
-        "video_codec": True,       # --video-codec libx264|h264_nvenc|auto + --video-preset
-        "latent_upscaler": True,   # --latent-upscaler TaoMate-RefVSR latent 二采
-        # 0.6.0 新增能力
-        "extend_latent": True,     # --extend <latent.safetensors>[:head|:tail] 无损潜空间续写
-        "prefix_noise_aug": True,  # --prefix-noise-aug <0..0.5> 冻结前缀加噪增强
-        "gpu_limit": True,         # --gpu-limit <10..100[%]|off|auto> 显存占用量百分比上限
-        "qkv_chunk": True,         # --qkv-chunk auto|off|N
-        "preload_codecs": True,    # --preload-codecs on|off
-        "strict_fastpath": True,   # --strict-fastpath on|off 快路径契约守卫
-        "save_request": True,      # --save-request <path.safetensors> 导出可复现请求
-        "decode_subcommand": True, # tela decode <seg1.safetensors> ... -o <out> 独立纯 VAE 解码
-        "decode_off": True,        # --decode off（或 -o *.safetensors）只采样不解码，落盘 latent
-        # 0.6.3 新增能力（--lora 的 :sigma= / :blocks= 门控）
-        "lora_gating": True,
-    },
-}
-
-_CAP_PROBE_CACHE: dict[str, Any] = {"key": "", "data": None}
-
-# --help 文本里出现这些 flag 即视为引擎支持；键是能力名，值是 help 里的确切 token。
-_CAP_FLAG_TOKENS: dict[str, str] = {
-    "frame_pins": "--pins",  # 0.5.26 写成 --pins <""|f0,none,...>，不再有 <csv>
-    "swiglu_quant": "--swiglu-quant",
-    "upscaler": "--upscaler",
-    "plato_key": "--plato-key",
-    "preview_scale": "--preview-scale",
-    "ram_budget": "--ram-budget",
-    "spill_dir": "--spill-dir",
-    "api_key": "--api-key",
-    "audio_slice": ":<start>-<end>",
-    "ref_window": ":w<range>",
-    "canvas_latent": "--canvas",
-    "controlnet": "--controlnet",
-    "dial": "--dial",
-    "spark_reblock_reuse": "--spark-reblock-reuse",
-    "prompt_ref": ":prompt keeps a ref",
-    "ref_match_max": ":match",
-    "guidance": "--guidance",
-    "slg": "--slg",
-    "extend": "--extend <path>",
-    "dub": "--dub <video>",
-    "metadata": "--metadata embed|sidecar|none",
-    "from_spec": "--from <file",
-    "offline": "--offline",
-    "refiner_residency": "--refiner-residency",
-    "preview_neural": "|linear|vae|path",
-    "preview_fps": "[:fps=<N>]",  # 0.5.26 新增 --preview <mode>[:fps=N]；0.6.3 实测 linear 不接受该后缀，仅 vae 可用
-    "quant_w4a16": "w4a16",
-    "spectral": "--spectral [off|on",
-    "video_codec": "--video-codec libx264|h264_nvenc|auto",
-    "latent_upscaler": "--latent-upscaler <name|path|",  # 0.5.26 用 none 替代 off，取公共前缀兼容两版
-    # 0.6.0 新增
-    "extend_latent": "[:head|:tail]",  # --extend 新增 latent.safetensors 与 :head/:tail/:at= 修饰
-    "prefix_noise_aug": "--prefix-noise-aug",
-    "gpu_limit": "--gpu-limit",
-    "qkv_chunk": "--qkv-chunk",
-    "preload_codecs": "--preload-codecs",
-    "strict_fastpath": "--strict-fastpath",
-    "save_request": "--save-request",
-    "decode_subcommand": "tela decode <seg1.safetensors>",
-    "stop_after_step": "--stop-after-step",
-    # 0.6.3 新增
-    "lora_gating": "[:sigma=<lo>..<hi>]",
-}
 
 
-def _cap_probe_key(exe: Path) -> str:
-    try:
-        st = exe.stat()
-        return f"{str(exe).lower()}|{st.st_mtime_ns}|{st.st_size}"
-    except Exception:
-        return str(exe).lower()
 
 
-_PREVIEW_ENDPOINT_CACHE: dict[str, str] = {}
 
 
-def detect_preview_endpoint(exe: Path | None = None) -> str:
-    """识别引擎二进制里编译进的预览端点类型，供 HTTP 预览后备方案判断。
-
-    official_png = 官方 0.5.26 (GET /v1/videos/{id}/preview 返回 image/png + X-Tela-Preview-Step)；
-    none = 老版本无端点。按 exe 的 mtime/size 缓存，分块读取避免整文件入内存。
-    """
-    target = exe or TELA_EXE
-    key = _cap_probe_key(target)
-    cached = _PREVIEW_ENDPOINT_CACHE.get(key)
-    if cached is not None:
-        return cached
-    result = "none"
-    if target.is_file():
-        try:
-            with open(target, "rb") as fh:
-                tail = b""
-                while True:
-                    chunk = fh.read(1 << 20)
-                    if not chunk:
-                        break
-                    buf = tail + chunk
-                    if b"X-Tela-Preview-Step" in buf or b"preview_not_ready" in buf:
-                        result = "official_png"
-                        break
-                    tail = buf[-64:]
-        except OSError:
-            result = "none"
-    _PREVIEW_ENDPOINT_CACHE[key] = result
-    return result
 
 
-def parse_engine_help(help_text: str, version: str = "") -> dict[str, Any]:
-    """Parses `tela --help` text into a capability dict. Never raises."""
-    text = help_text or ""
-    samplers: list[str] = []
-    m = re.search(r"--sampler\s*<([^>]+)>", text)
-    if m:
-        samplers = [s.strip() for s in m.group(1).split("|") if s.strip()]
-    if not samplers:
-        samplers = list(_STATIC_CAPABILITIES["samplers"])
-    features: dict[str, bool] = {}
-    for cap, token in _CAP_FLAG_TOKENS.items():
-        features[cap] = token in text
-    # LoRA 新语法在 help 里写成 file[:s[:fold|branch|ref]]，按该片段整体判定。
-    lora_new = "fold|branch|ref" in text or "fold" in text and "branch" in text
-    for cap in ("lora_fold", "lora_branch", "lora_ref"):
-        features[cap] = bool(lora_new)
-    ver = version or ""
-    vm = re.search(r"(\d+\.\d+\.\d+)", text)
-    if vm:
-        ver = vm.group(1)
-    # --shots --dry-run 在 help 里未必列出，按引擎版本保守判定（0.5.19+）。
-    features["shots_dry_run"] = tela_version_at_least(ver, (0, 5, 19))
-    # tela decode 子命令与 --decode off 从 0.6.0 起提供：help 只列出 decode 子命令行，
-    # 不单列 --decode（属子命令内部开关），所以按子命令 token 或版本号判定。
-    if "tela decode <seg1.safetensors>" not in text:
-        features["decode_subcommand"] = False
-    features["decode_off"] = bool(features.get("decode_subcommand")) or tela_version_at_least(ver, (0, 6, 0))
-    return {
-        "source": "probe",
-        "version": ver,
-        "samplers": samplers,
-        "features": features,
-    }
 
 
-def get_engine_capabilities(force: bool = False, exe: Path | None = None) -> dict[str, Any]:
-    """Returns probed engine capabilities, cached by exe mtime/size. Static fallback on any failure."""
-    target = exe or TELA_EXE
-    key = _cap_probe_key(target)
-    if not force and _CAP_PROBE_CACHE.get("key") == key and _CAP_PROBE_CACHE.get("data"):
-        return dict(_CAP_PROBE_CACHE["data"])
-    data: dict[str, Any] | None = None
-    probe_error = ""
-    if target.is_file():
-        # tela 在任何命令（含 --help）前会探测 GPU；服务启动瞬间若 GPU 被其它
-        # 子进程占用，可能瞬时返回 rc=5。重试一次避免误降级到静态表。
-        for attempt in range(2):
-            try:
-                proc = subprocess.run(
-                    [str(target), "--help"], capture_output=True, text=True,
-                    encoding="utf-8", errors="replace", timeout=25, cwd=str(target.parent),
-                    env=_engine_subprocess_env(target),
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-                )
-                out = (proc.stdout or "") + (proc.stderr or "")
-                if "--sampler" in out and "usage:" in out.lower():
-                    vm = re.search(r"(\d+\.\d+\.\d+)", out)
-                    data = parse_engine_help(out, vm.group(1) if vm else "")
-                    break
-                probe_error = f"rc={proc.returncode}, no usage/sampler in help output"
-            except Exception as exc:
-                probe_error = f"{type(exc).__name__}: {exc}"
-                data = None
-            if attempt == 0:
-                import time as _time
-                _time.sleep(0.6)
-    if data is None:
-        data = dict(_STATIC_CAPABILITIES)
-        data["features"] = dict(_STATIC_CAPABILITIES["features"])
-        data["samplers"] = list(_STATIC_CAPABILITIES["samplers"])
-        data["source"] = "static_fallback"
-        data["probe_error"] = probe_error
-    # 20 系 (sm_75) 用专用编译构建（基于官方 tela v0.6.3，能力全集）。
-    # 探测成功时 features 就是引擎真实能力，无需干预；仅在探测失败走静态兜底
-    # 且仍是 20 系时保守关闭 0.5.x 能力，避免给可能残留的老 fork（0.4.27）注入未知 flag。
-    if engine_profile()["sm75"] and data.get("source") == "static_fallback":
-        feats = dict(data.get("features") or {})
-        for cap in ("shots_dry_run", "upscaler", "lora_fold", "lora_branch", "lora_ref",
-                    "swiglu_quant", "plato_key", "api_key", "spill_dir", "ram_budget",
-                    "preview_scale", "canvas_latent", "ref_window",
-                    "guidance", "slg", "extend", "dub", "metadata", "from_spec",
-                    "offline", "refiner_residency", "preview_neural", "quant_w4a16",
-                    "spectral", "video_codec", "latent_upscaler",
-                    "extend_latent", "prefix_noise_aug", "gpu_limit", "qkv_chunk",
-                    "preload_codecs", "strict_fastpath", "save_request",
-                    "decode_subcommand", "decode_off", "stop_after_step",
-                    "lora_gating"):
-            feats[cap] = False
-        data["features"] = feats
-    data["preview_endpoint"] = detect_preview_endpoint(target)
-    _CAP_PROBE_CACHE["key"] = key
-    _CAP_PROBE_CACHE["data"] = data
-    return dict(data)
 
 
-def engine_supports(cap: str) -> bool:
-    """True when the active engine advertises `cap`. Used to gate command injection."""
-    feats = get_engine_capabilities().get("features") or {}
-    return bool(feats.get(cap, False))
 
 
-def engine_profile(gpu_cc: int | None = None) -> dict[str, Any]:
-    """Single source of truth for which engine family is active.
 
-    20-series (sm_75, cc 75) runs a dedicated build based on official tela 0.6.3,
-    distributed via a pan-share link, because official prebuilt packages omit sm_75 kernels.
-    Everything else uses official tela. cc<=0 (undetected) is treated as official so
-    nothing is silently gated.
-    """
-    if gpu_cc is None:
-        try:
-            gpu_cc = int((get_cached_doctor().get("gpu_cc") or 0))
-        except Exception:
-            gpu_cc = 0
-    cc = int(gpu_cc or 0)
-    sm75 = cc == 75
-    return {
-        "kind": "sm75_fork" if sm75 else "official",
-        "sm75": sm75,
-        "gpu_cc": cc,
-        "repo": TELA_SM75_URL if sm75 else TELA_RELEASES_URL,
-    }
+
 
 
 def sm75_active(gpu_cc: int | None = None) -> bool:
     return engine_profile(gpu_cc)["sm75"]
 
 
-def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str, Any]:
-    """Runs `tela doctor --json --device N` for the selected GPU and merges real Windows physical + commit memory stats."""
-    mem = get_host_memory_info()
-    gpus = enumerate_nvidia_gpus()
-    dev = get_active_gpu_device(gpus=gpus) if device is None else max(0, int(device))
-    if gpus and dev >= len(gpus):
-        dev = 0
-    cuda_vis = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
-    tela_ver = get_tela_version()
-    info: dict[str, Any] = {
-        "tela_exists": TELA_EXE.is_file(),
-        "tela_version": tela_ver,
-        "tela_caps": compute_tela_capabilities(tela_ver),
-        "codec_gazer": None,
-        "gpu_device": dev,
-        "gpu_count": len(gpus),
-        "cuda_visible_devices": cuda_vis,
-        "gpu_name": "未检测到 NVIDIA GPU",
-        "gpu_cc": 0,
-        "gpu_support": "unknown",
-        "cc_supported": True,
-        "is_blackwell": False,
-        "recommended_precision": "int4",
-        "vram_total_gb": 0.0,
-        "vram_free_gb": 0.0,
-        "cuda_driver_version": 0,
-        "cuda_runtime_version": 0,
-        "max_resident_blocks": {},
-        "ram_total_gb": mem["ram_total_gb"],
-        "ram_avail_gb": mem["ram_avail_gb"],
-        "commit_total_gb": mem["commit_total_gb"],
-        "commit_avail_gb": mem["commit_avail_gb"],
-        "pagefile_gb": mem["pagefile_gb"],
-        "vram_tier": "mid",
-        "raw_output": "",
-    }
-    if gpus and dev < len(gpus):
-        sel = gpus[dev]
-        info["gpu_name"] = sel["name"]
-        info["vram_total_gb"] = sel["vram_total_gb"]
-        info["vram_free_gb"] = sel["vram_free_gb"]
-        info["gpu_cc"] = sel["gpu_cc"]
-
-    data, raw_out = _probe_tela_doctor_json(models_dir, device=dev)
-    if raw_out:
-        info["raw_output"] = raw_out
-    if data:
-        gpu = data.get("gpu") or {}
-        host = data.get("host") or {}
-        media = data.get("media") or {}
-        if "codec_gazer" in media:
-            info["codec_gazer"] = bool(media.get("codec_gazer"))
-        if gpu.get("name"):
-            info["gpu_name"] = str(gpu["name"])
-        if gpu.get("cc") is not None:
-            info["gpu_cc"] = int(gpu["cc"])
-        if gpu.get("support"):
-            info["gpu_support"] = str(gpu["support"])
-        if gpu.get("vram_total_mb"):
-            info["vram_total_gb"] = round(float(gpu["vram_total_mb"]) / 1024.0, 1)
-        if gpu.get("vram_free_mb"):
-            info["vram_free_gb"] = round(float(gpu["vram_free_mb"]) / 1024.0, 1)
-        if gpu.get("driver_version"):
-            info["cuda_driver_version"] = int(gpu["driver_version"])
-        if gpu.get("runtime_version"):
-            info["cuda_runtime_version"] = int(gpu["runtime_version"])
-        if isinstance(gpu.get("max_resident_blocks"), dict):
-            info["max_resident_blocks"] = gpu["max_resident_blocks"]
-        if host.get("ram_total_mb") and info["ram_total_gb"] <= 0:
-            info["ram_total_gb"] = round(float(host["ram_total_mb"]) / 1024.0, 1)
-        if host.get("ram_avail_mb") and info["ram_avail_gb"] <= 0:
-            info["ram_avail_gb"] = round(float(host["ram_avail_mb"]) / 1024.0, 1)
-
-    cc = info["gpu_cc"]
-    info["cc_supported"] = cc == 0 or cc >= 86 or cc == 75
-    info["is_blackwell"] = cc >= 120
-    info["recommended_precision"] = "nvfp4" if cc >= 120 else "int4"
-    info["engine_profile"] = engine_profile(cc)
-
-    total_vram = info["vram_total_gb"]
-    if total_vram >= 20.0:
-        info["vram_tier"] = "high"
-    elif total_vram >= 11.5:
-        info["vram_tier"] = "mid"
-    elif total_vram > 0:
-        info["vram_tier"] = "low"
-    with _DOCTOR_CACHE_LOCK:
-        _DOCTOR_CACHE["ts"] = time.monotonic()
-        _DOCTOR_CACHE["models_dir"] = models_dir
-        _DOCTOR_CACHE["device"] = dev
-        _DOCTOR_CACHE["data"] = dict(info)
-    return info
 
 
 # ==============================================================================
@@ -1952,46 +551,6 @@ def _serialize_log_params(obj: Any, _depth: int = 0) -> Any:
     return str(obj)
 
 
-def _image_size_from_header(fp: Path) -> tuple[int, int]:
-    """不依赖 ffprobe，直接从 PNG/JPEG/WebP 文件头读像素尺寸（日志诊断兜底）。"""
-    try:
-        with open(fp, "rb") as f:
-            head = f.read(64)
-            if head[:8] == b"\x89PNG\r\n\x1a\n" and len(head) >= 24:
-                return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
-            if head[:2] == b"\xff\xd8":  # JPEG: 扫描 SOF 段
-                f.seek(2)
-                while True:
-                    b = f.read(1)
-                    if not b:
-                        break
-                    if b != b"\xff":
-                        continue
-                    marker = f.read(1)
-                    while marker == b"\xff":
-                        marker = f.read(1)
-                    if not marker or marker[0] in (0xD8, 0xD9, 0x01) or 0xD0 <= marker[0] <= 0xD7:
-                        continue
-                    seg = f.read(2)
-                    if len(seg) < 2:
-                        break
-                    n = int.from_bytes(seg, "big")
-                    if marker[0] in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
-                        data = f.read(5)
-                        if len(data) >= 5:
-                            return int.from_bytes(data[3:5], "big"), int.from_bytes(data[1:3], "big")
-                        break
-                    f.seek(n - 2, 1)
-            if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-                if head[12:16] == b"VP8X" and len(head) >= 30:
-                    w = int.from_bytes(head[24:27], "little") + 1
-                    h = int.from_bytes(head[27:30], "little") + 1
-                    return w, h
-                if head[12:16] == b"VP8 " and len(head) >= 30:
-                    return int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
-    except Exception:
-        pass
-    return 0, 0
 
 
 def _resolve_ref_size(raw: Any, default: str) -> str:
@@ -2200,7 +759,7 @@ def _write_param_snapshot(log_path: Path, task_type: str, title: str, args: tupl
         "source_label": sp_label,
         "started_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "app_version": APP_VERSION,
-        "frontend_version": _LAST_FRONTEND_VERSION,
+        "frontend_version": state._LAST_FRONTEND_VERSION,
         "python": sys.executable,
         "python_version": platform.python_version(),
         "workdir": str(ROOT_DIR),
@@ -2263,7 +822,7 @@ def _format_run_banner(task_type: str, title: str, args: tuple[Any, ...]) -> lis
         sysp = _collect_system_profile(d)
     except Exception:
         sysp = {}
-    fv = _LAST_FRONTEND_VERSION
+    fv = state._LAST_FRONTEND_VERSION
     tela_v = str(d.get("tela_version") or sysp.get("tela_version") or "")
     sp_tag, sp_label = _resolve_source_page(args[0] if args else None, task_type)
     lines = [
@@ -3284,8 +1843,8 @@ def _run_serve_generation(
     boot_args, _top, _opts = parse_cli_plan(cmd)
     fp = _serve_fingerprint(boot_args)
     mgr = serve_client.init_serve_manager(
-        TELA_EXE, bin_dir=BIN_DIR, log=TASKS.log,
-        base_env=_inject_engine_model_env(_engine_subprocess_env(TELA_EXE), cfg),
+        state.TELA_EXE, bin_dir=BIN_DIR, log=TASKS.log,
+        base_env=_inject_engine_model_env(_engine_subprocess_env(state.TELA_EXE), cfg),
     )
     mgr.ensure(boot_args, fp, timeout=1800.0)
 
@@ -3693,10 +2252,9 @@ app = FastAPI(title="吉客视界", version=APP_VERSION, lifespan=_app_lifespan)
 
 @app.middleware("http")
 async def _no_cache_web_assets(request, call_next):
-    global _LAST_FRONTEND_VERSION
     fv = request.headers.get("x-jeekvision-frontend-version", "").strip()
     if fv:
-        _LAST_FRONTEND_VERSION = fv[:64]
+        state._LAST_FRONTEND_VERSION = fv[:64]
     response = await call_next(request)
     path = request.url.path
     if path == "/" or path.startswith("/static/"):
@@ -3710,112 +2268,14 @@ app.mount("/cache", StaticFiles(directory=str(CACHE_DIR)), name="cache")
 app.mount("/static", StaticFiles(directory=str(PACKAGE_DIR / "web")), name="static")
 
 
-# ==============================================================================
-# Media Probing, Frame/Size Grid & CLI Flag Resolution
-# ==============================================================================
-def _probe_image_size(file_path: Path) -> dict[str, Any]:
-    """用内置 ffprobe 读取图片宽高，供上传后立即显示分辨率。"""
-    ffprobe = find_tool("ffprobe")
-    res: dict[str, Any] = {"width": 0, "height": 0}
-    if not ffprobe or not file_path.is_file():
-        return res
-    try:
-        proc = subprocess.run(
-            [ffprobe, "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=width,height", "-of", "json", str(file_path)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        streams = json.loads(proc.stdout or "{}").get("streams") or []
-        if streams:
-            res["width"] = int(streams[0].get("width") or 0)
-            res["height"] = int(streams[0].get("height") or 0)
-    except Exception:
-        pass
-    return res
 
 
-def probe_media_file(file_path: Path) -> dict[str, Any]:
-    ffprobe = find_tool("ffprobe")
-    res: dict[str, Any] = {
-        "width": 0,
-        "height": 0,
-        "duration": 0.0,
-        "fps": 24.0,
-        "has_audio": False,
-        "suggested_aspect": "9:16",
-        "suggested_size": "736x1312",
-    }
-    if not ffprobe or not file_path.is_file():
-        return res
-    try:
-        proc = subprocess.run(
-            [
-                ffprobe,
-                "-v",
-                "error",
-                "-print_format",
-                "json",
-                "-show_format",
-                "-show_streams",
-                str(file_path),
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=10,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        data = json.loads(proc.stdout or "{}")
-        for st in data.get("streams", []):
-            ctype = st.get("codec_type")
-            if ctype == "video" and res["width"] == 0:
-                res["width"] = int(st.get("width") or 0)
-                res["height"] = int(st.get("height") or 0)
-                r_fps = st.get("r_frame_rate", "24/1")
-                if "/" in r_fps:
-                    num, den = r_fps.split("/", 1)
-                    if float(den) > 0:
-                        res["fps"] = round(float(num) / float(den), 2)
-            elif ctype == "audio":
-                res["has_audio"] = True
-        dur = data.get("format", {}).get("duration")
-        if dur:
-            res["duration"] = round(float(dur), 2)
-
-        w, h = res["width"], res["height"]
-        if w > 0 and h > 0:
-            ratio = w / h
-            if ratio >= 1.55:
-                res["suggested_aspect"] = "16:9"
-                res["suggested_size"] = VIDEO_SIZE_MAP["0.98"]["16:9"]
-            elif ratio >= 1.15:
-                res["suggested_aspect"] = "4:3"
-                res["suggested_size"] = VIDEO_SIZE_MAP["0.98"]["4:3"]
-            elif ratio <= 0.65:
-                res["suggested_aspect"] = "9:16"
-                res["suggested_size"] = VIDEO_SIZE_MAP["0.98"]["9:16"]
-            elif ratio <= 0.88:
-                res["suggested_aspect"] = "3:4"
-                res["suggested_size"] = VIDEO_SIZE_MAP["0.98"]["3:4"]
-            else:
-                res["suggested_aspect"] = "1:1"
-                res["suggested_size"] = VIDEO_SIZE_MAP["0.98"]["1:1"]
-    except Exception:
-        pass
-    return res
 
 
 def align32(val: int) -> int:
     return max(256, int(round(val / 32.0)) * 32)
 
 
-def seconds_to_h3_frames(sec: float) -> int:
-    """Snaps any positive duration (including decimals like 2.5s) @ 24fps onto MiniMax-H3's nearest 17k+5 frame grid."""
-    s = max(0.5, float(sec))
-    k = max(1, int(round((s * 24.0 - 5.0) / 17.0)))
-    return 17 * k + 5
 
 
 def snap_h3_window_frames(raw_frames: int) -> int:
@@ -7289,7 +5749,7 @@ def compile_video_plan(
     )
 
     cmd = [
-        str(TELA_EXE),
+        str(state.TELA_EXE),
         "render",
         *_device_cli_flags(doc, cfg),
         "--checkpoint",
@@ -7885,7 +6345,7 @@ def compile_swap_plan(
     )
 
     cmd = [
-        str(TELA_EXE),
+        str(state.TELA_EXE),
         "render",
         *_device_cli_flags(doc, cfg),
         "--checkpoint",
@@ -8172,7 +6632,7 @@ def compile_image_plan(
     )
 
     cmd = [
-        str(TELA_EXE),
+        str(state.TELA_EXE),
         "render",
         *_device_cli_flags(doc, cfg),
         "--checkpoint",
@@ -8508,7 +6968,7 @@ def compile_upscale_plan(
     conflicts.extend(_audit_extra_cli_args(extra_tokens, int(doc.get("gpu_cc") or 0), tela_version=str(doc.get("tela_version") or "")))
 
     # 与其他 compile_*_plan 一致：cmd[0] 必须是可执行文件，否则 run_cmd 的 Popen 会 WinError 2。
-    cmd: list[str] = [str(TELA_EXE), "render"]
+    cmd: list[str] = [str(state.TELA_EXE), "render"]
     if src:
         cmd += ["--canvas", src] if is_latent else ["-i", src]
     if is_latent:
@@ -8895,7 +7355,7 @@ def api_status() -> dict[str, Any]:
             "commit_total_gb": doctor["commit_total_gb"],
             "commit_avail_gb": doctor["commit_avail_gb"],
             "pagefile_gb": doctor["pagefile_gb"],
-            "tela_exe_ok": TELA_EXE.is_file(),
+            "tela_exe_ok": state.TELA_EXE.is_file(),
             "cublas_ok": cuda_info["ok"],
             "cuda_missing_dlls": cuda_info["missing_dlls"],
             "driver": drv_info,
@@ -9133,13 +7593,6 @@ async def api_logs_stream() -> StreamingResponse:
 
 
 
-def _workflow_path(filename: str) -> Path:
-    """把文件名规整为 workflows/ 下的单个 .jv 文件，防目录穿越。"""
-    name = (filename or "").strip().replace("\\", "/").split("/")[-1]
-    name = name[:80].strip() or "未命名工作流"
-    if not name.lower().endswith(WORKFLOW_EXT):
-        name += WORKFLOW_EXT
-    return WORKFLOWS_DIR / name
 
 
 
@@ -9540,7 +7993,7 @@ def _build_update_local_meta(cfg: dict[str, Any], doctor: dict[str, Any] | None 
     supervised = os.environ.get("TELA_SUPERVISED") == "1"
     pending_apply = paths["pending_file"].is_file()
     local_tela = (doctor or {}).get("tela_version") if isinstance(doctor, dict) else get_tela_version()
-    tela_exists = (doctor or {}).get("tela_exists") if isinstance(doctor, dict) else TELA_EXE.is_file()
+    tela_exists = (doctor or {}).get("tela_exists") if isinstance(doctor, dict) else state.TELA_EXE.is_file()
     min_tela = (
         str(cached.get("min_tela_version") or RECOMMENDED_TELA_VERSION)
         if (cached and cached.get("update_available"))
@@ -9589,7 +8042,7 @@ def _enrich_update_check_response(
     has_asset = bool(res.get("asset_url"))
 
     local_tela = get_tela_version()
-    tela_exists = TELA_EXE.is_file()
+    tela_exists = state.TELA_EXE.is_file()
     min_tela = str(res.get("min_tela_version") or RECOMMENDED_TELA_VERSION)
     best_tela = str(res.get("best_tela_version") or BEST_TELA_VERSION)
     if not update_avail:
@@ -9733,8 +8186,7 @@ def _worker_prepare_update(mirror_override: str | None) -> dict[str, Any]:
 
 
 def _schedule_server_exit(exit_code: int, delay_sec: float = 0.35, close_window: bool = False) -> None:
-    global _EXIT_CODE_OVERRIDE
-    _EXIT_CODE_OVERRIDE = int(exit_code)
+    state._EXIT_CODE_OVERRIDE = int(exit_code)
 
     def _trigger() -> None:
         time.sleep(delay_sec)
@@ -9745,7 +8197,7 @@ def _schedule_server_exit(exit_code: int, delay_sec: float = 0.35, close_window:
                 _close_app_window()
             except Exception:
                 pass
-        srv = _UVICORN_SERVER
+        srv = state._UVICORN_SERVER
         if srv is not None:
             srv.should_exit = True
             time.sleep(5.0)
@@ -9887,24 +8339,6 @@ def _dl_log(log_fn, key: str, *, level: str = "INFO", **kw) -> None:
         TASKS.log(pair[0])
 
 
-def ffmpeg_has_libx264(exe_path: str) -> bool:
-    """探测 ffmpeg 是否带 libx264 编码器。找不到/无法执行时返回 False。"""
-    if not exe_path or not Path(exe_path).is_file():
-        return False
-    try:
-        # 先确认确实是 ffmpeg（ffprobe 的 -encoders 也会列出 libx264，需排除）。
-        ver = subprocess.run(
-            [exe_path, "-version"], capture_output=True, text=True, timeout=15,
-        )
-        if "ffmpeg version" not in (ver.stdout or ""):
-            return False
-        out = subprocess.run(
-            [exe_path, "-hide_banner", "-encoders"],
-            capture_output=True, text=True, timeout=15,
-        )
-        return "libx264" in (out.stdout or "")
-    except Exception:
-        return False
 
 
 def _download_with_fallback(stem: str, *, force: bool = False,
@@ -10301,7 +8735,7 @@ def _worker_quantize(models_dir: Path, src_ckpt: str, fmt: str, dst_name: str, g
     dst_path = models_dir / "diffusion_models" / final_name
     dev_flags = ["--device", str(max(0, int(gpu_device)))] if (gpu_device > 0 or gpu_count > 1) else []
     cmd = [
-        str(TELA_EXE),
+        str(state.TELA_EXE),
         "quantize",
         *dev_flags,
         "--models",
@@ -10322,13 +8756,6 @@ def _worker_quantize(models_dir: Path, src_ckpt: str, fmt: str, dst_name: str, g
 
 
 
-# ==============================================================================
-# File Upload, Output Sidecar Metadata, Gallery & LLM Assistants
-# ==============================================================================
-MEDIA_VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
-MEDIA_AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
-MEDIA_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
-_FP_CHUNK = 1024 * 1024
 
 
 def _media_type_for_filename(name: str) -> str:
@@ -10340,134 +8767,6 @@ def _media_type_for_filename(name: str) -> str:
     return "image" if ext in MEDIA_IMAGE_EXTS else ""
 
 
-def _media_fingerprint(data: bytes) -> str:
-    digest = hashlib.sha256()
-    if len(data) > 8 * _FP_CHUNK:
-        digest.update(data[:_FP_CHUNK])
-        digest.update(data[-_FP_CHUNK:])
-    else:
-        digest.update(data)
-    return digest.hexdigest()
-
-
-def _media_file_fingerprint(path: Path) -> str:
-    size = path.stat().st_size
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        if size > 8 * _FP_CHUNK:
-            digest.update(fh.read(_FP_CHUNK))
-            fh.seek(-_FP_CHUNK, os.SEEK_END)
-            digest.update(fh.read())
-        else:
-            for chunk in iter(lambda: fh.read(_FP_CHUNK), b""):
-                digest.update(chunk)
-    return digest.hexdigest()
-
-
-def _find_duplicate_upload(content: bytes, ext: str) -> Path | None:
-    fingerprint = _media_fingerprint(content)
-    for existing in sorted((OUTPUT_DIR / "uploads").glob(f"*{ext}")):
-        if not existing.is_file() or existing.stat().st_size != len(content):
-            continue
-        if _media_file_fingerprint(existing) == fingerprint:
-            return existing
-    return None
-
-
-def _save_prep_upload(content: bytes, ext: str, filename: str, src: str) -> dict[str, Any]:
-    """参考图预处理缓存：落到独立目录，绝不进媒体库（uploads）扫描范围。"""
-    prep_dir = CACHE_DIR / "prepared"
-    prep_dir.mkdir(parents=True, exist_ok=True)
-    safe_stem = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(filename or "ref").stem).strip("_")[:40] or "ref"
-    ts = datetime.datetime.now().strftime("%m%d_%H%M%S")
-    name = f"{ts}_{uuid.uuid4().hex[:6]}_{safe_stem}{ext}"
-    dst = prep_dir / name
-    dst.write_bytes(content)
-    # sidecar 记录来源素材：原素材从媒体库移除时据此连带清理缩放缓存。
-    (prep_dir / f"{name}.prep.json").write_text(
-        json.dumps({"src": src, "name": filename}, ensure_ascii=False), encoding="utf-8"
-    )
-    return {
-        "ok": True,
-        "path": str(dst),
-        "url": f"/cache/prepared/{name}",
-        "filename": name,
-        "orig_name": filename or name,
-        "media_type": "image",
-        "meta": {},
-        "dedup": False,
-        "scope": "prep",
-    }
-
-
-def _probe_latent_file(path: Path) -> dict[str, Any]:
-    """读取 Latent（.safetensors）可识别信息：大小、格式元数据与张量名/形状/精度，供预览展示。"""
-    meta: dict[str, Any] = {}
-    try:
-        meta["size_mb"] = round(path.stat().st_size / (1024 * 1024), 1)
-    except OSError:
-        pass
-    try:
-        with open(path, "rb") as fh:
-            head = fh.read(8)
-            if len(head) == 8:
-                n = int.from_bytes(head, "little")
-                if 0 < n < (8 << 20):
-                    hdr = json.loads(fh.read(n).decode("utf-8", errors="replace"))
-                    if isinstance(hdr, dict):
-                        md = hdr.get("__metadata__")
-                        if isinstance(md, dict):
-                            meta["format"] = str(md.get("format") or "")
-                        tensors: list[dict[str, Any]] = []
-                        for name, info in hdr.items():
-                            if name == "__metadata__" or not isinstance(info, dict):
-                                continue
-                            tensors.append({
-                                "name": str(name),
-                                "dtype": str(info.get("dtype") or ""),
-                                "shape": list(info.get("shape") or []) if isinstance(info.get("shape"), list) else [],
-                            })
-                        meta["tensor_count"] = len(tensors)
-                        meta["tensors"] = tensors[:8]
-    except (OSError, ValueError):
-        pass
-    return meta
-
-
-
-
-
-
-def _probe_video_frames(file_path: Path) -> tuple[int, float, float]:
-    """返回 (视频帧数, fps, 时长)，供预览对齐裁切使用。"""
-    ffprobe = find_tool("ffprobe")
-    if not ffprobe or not file_path.is_file():
-        return (0, 24.0, 0.0)
-    try:
-        proc = subprocess.run(
-            [ffprobe, "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=nb_frames,avg_frame_rate,r_frame_rate,duration",
-             "-of", "json", str(file_path)],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        streams = json.loads(proc.stdout or "{}").get("streams") or [{}]
-        st = streams[0] if streams else {}
-        n = int(st.get("nb_frames") or 0)
-        fps = 24.0
-        for key in ("avg_frame_rate", "r_frame_rate"):
-            raw = str(st.get(key) or "")
-            if "/" in raw:
-                num, den = raw.split("/", 1)
-                if float(den) > 0:
-                    fps = float(num) / float(den)
-                    break
-        dur = float(st.get("duration") or 0.0)
-        if n <= 0 and dur > 0:
-            n = int(round(dur * fps))
-        return (n, fps, dur)
-    except Exception:
-        return (0, 24.0, 0.0)
 
 
 
@@ -10476,44 +8775,28 @@ def _probe_video_frames(file_path: Path) -> tuple[int, float, float]:
 
 
 
-_LEGACY_PREP_NAME = re.compile(
-    r"^\d{4}_\d{6}_[0-9a-f]{6}_.+_prep\.(?:png|jpe?g|webp)$", re.IGNORECASE
-)
 
 
-def _cleanup_legacy_prep_uploads() -> list[str]:
-    """清理旧版本误落进媒体库（uploads）的参考图缩放缓存，只匹配程序生成的命名格式。"""
-    root = OUTPUT_DIR / "uploads"
-    if not root.is_dir():
-        return []
-    removed: list[str] = []
-    for path in list(root.iterdir()):
-        if path.is_file() and _LEGACY_PREP_NAME.match(path.name):
-            path.unlink(missing_ok=True)
-            removed.append(str(path))
-    return removed
 
 
-# 媒体库拖拽顺序：存文件名列表到 uploads 目录内隐藏文件，随项目走、换机器也有效。
-MEDIA_ORDER_FILE = OUTPUT_DIR / "uploads" / ".media_order.json"
 
 
-def _load_media_order() -> list[str]:
-    try:
-        data = json.loads(MEDIA_ORDER_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            return [str(x) for x in data if isinstance(x, str)]
-    except Exception:
-        pass
-    return []
 
 
-def _save_media_order(names: list[str]) -> None:
-    root = MEDIA_ORDER_FILE.parent
-    root.mkdir(parents=True, exist_ok=True)
-    tmp = MEDIA_ORDER_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(names, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(MEDIA_ORDER_FILE)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -10834,87 +9117,12 @@ def _parse_llm_json(raw: str) -> dict[str, Any]:
                     break
     raise ValueError("no valid JSON object found in model output")
 
-def _ensure_upload_path(raw_path: str) -> Path:
-    """Allows uploaded media as well as outputs/images|videos|upscales for seamless cross-panel handoff."""
-    p = Path(raw_path.strip()).resolve()
-    allowed_roots = [
-        (OUTPUT_DIR / "uploads").resolve(),
-        (OUTPUT_DIR / "images").resolve(),
-        (OUTPUT_DIR / "videos").resolve(),
-        (OUTPUT_DIR / "upscales").resolve(),
-    ]
-    if not any(_is_within(p, r) for r in allowed_roots):
-        raise HTTPException(status_code=400, detail="仅支持当前工作台已上传或已生成的素材文件")
-    if not p.is_file():
-        raise HTTPException(status_code=404, detail="找不到指定的素材文件，请重新上传")
-    return p
 
 
-def _is_within(child: Path, parent: Path) -> bool:
-    try:
-        child.relative_to(parent)
-        return True
-    except ValueError:
-        return False
 
 
-def _image_to_data_uri(img_path: Path, max_side: int = 1024) -> str:
-    ffmpeg = find_tool("ffmpeg")
-    ext = img_path.suffix.lower()
-    need_resize = bool(ffmpeg) and (img_path.stat().st_size > 900_000 or ext not in (".jpg", ".jpeg", ".png", ".webp"))
-    if need_resize:
-        tmp_jpg = CACHE_DIR / f"_vlm_{os.getpid()}_{int(time.time() * 1000)}.jpg"
-        try:
-            proc = subprocess.run(
-                [
-                    ffmpeg, "-y", "-v", "error", "-i", str(img_path),
-                    "-vf", f"scale='if(gt(iw,ih),min({max_side},iw),-2)':'if(gt(iw,ih),-2,min({max_side},ih))'",
-                    "-q:v", "4", "-frames:v", "1", str(tmp_jpg),
-                ],
-                capture_output=True,
-                timeout=15,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            )
-            if proc.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 0:
-                return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
-        except Exception:
-            pass
-        finally:
-            tmp_jpg.unlink(missing_ok=True)
-    mime = mimetypes.guess_type(str(img_path))[0] or "image/jpeg"
-    if not mime.startswith("image/"):
-        mime = "image/jpeg"
-    return f"data:{mime};base64," + base64.b64encode(img_path.read_bytes()).decode("ascii")
 
 
-def _video_frames_to_data_uri(video_path: Path) -> str:
-    ffmpeg = find_tool("ffmpeg")
-    if not ffmpeg:
-        raise HTTPException(status_code=400, detail="抽取视频画面需要 FFmpeg，请先在顶部『模型管理』一键配置。")
-    meta = probe_media_file(video_path)
-    width, height = int(meta.get("width") or 0), int(meta.get("height") or 0)
-    cell_w, cell_h = (288, 512) if height > width else (512, 288)
-    full_dur = float(meta.get("duration") or 0.0)
-    stamps = [max(0.0, full_dur * r) for r in (0.2, 0.5, 0.8)] if full_dur > 1.5 else [0.0]
-    inputs: list[str] = []
-    for ts in stamps:
-        inputs += ["-ss", f"{ts:.2f}", "-i", str(video_path)]
-    fit = f"scale={cell_w}:{cell_h}:force_original_aspect_ratio=decrease,pad={cell_w}:{cell_h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
-    graph = "".join(f"[{i}:v]{fit}[f{i}];" for i in range(len(stamps)))
-    graph += "".join(f"[f{i}]" for i in range(len(stamps))) + f"hstack=inputs={len(stamps)}"
-    tmp_jpg = CACHE_DIR / f"_vlm_{os.getpid()}_{int(time.time() * 1000)}.jpg"
-    try:
-        proc = subprocess.run(
-            [ffmpeg, "-y", "-v", "error", *inputs, "-filter_complex", graph, "-q:v", "4", "-frames:v", "1", str(tmp_jpg)],
-            capture_output=True,
-            timeout=30,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-        if proc.returncode != 0 or not tmp_jpg.is_file() or tmp_jpg.stat().st_size == 0:
-            raise HTTPException(status_code=500, detail="从原视频抽取画面失败，请确认视频文件完整。")
-        return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
-    finally:
-        tmp_jpg.unlink(missing_ok=True)
 
 
 _VISION_MODEL_HINT = "请到右上角『设置』换成支持看图的模型（如 qwen-vl-max、glm-4.5v、gpt-4o-mini）。"
@@ -10997,69 +9205,10 @@ def _rewrite_section_valid(text: str) -> bool:
 
 
 
-def _clean_model_output(text: str) -> str:
-    t = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S | re.I).strip()
-    t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
-    t = re.sub(r"\s*```\s*$", "", t)
-    return t.strip()
 
 
-# Official MiniMax-H3 identity anchoring for every prompt-writing mode that has reference
-# pictures. Bind each subject to its <Picture N> and lock face/identity/hair/clothing with the
-# official fully_preserved wording so the generated person closely matches the reference.
-_REF_VISUAL_ANCHOR_CORE = (
-    "Identity anchoring (official MiniMax-H3 Ref2VA style): describe each subject from what is "
-    "actually visible in its <Picture N> and use that picture as the identity anchor, e.g. "
-    "'<Subject 1>: the person from <Picture 1>, keeping their exact face, eyes, eyebrows, nose, "
-    "lips, skin tone, hairstyle, build and outfit'. Keep face, identity, hair and clothing "
-    "fully_preserved from that picture so the generated person closely matches the reference "
-    "likeness. Use gender-neutral wording unless the picture clearly shows a specific gender; "
-    "never assume the subject is a woman or a man. When multiple <Picture N> refer to different "
-    "people, bind each subject to its own picture and state which person in <Video 1> it replaces."
-)
-# Only the six-section Ref2VA format has these fields; shorter formats use the core rule.
-_REF_VISUAL_ANCHOR_RULE = (
-    _REF_VISUAL_ANCHOR_CORE
-    + " In the six-section format put that anchor in subject_definitions and write "
-    "'<Subject N> (throughout [Shot 1]): face, identity, hair, and clothing fully_preserved "
-    "from <Picture N>' in retention_analysis."
-)
 
 
-def _build_h3_video_prompt_rules(seconds: float, req_beats: int, *, is_multiref: bool = False) -> str:
-    """Official MiniMax-H3 (sfumato-ai/tela) prompt rules: duration pacing, [Shot N], verbatim <d> dialogue, N/A music, and strict || beat control."""
-    sec_val = max(1.0, float(seconds or 5.0))
-    eff_sec = seconds_to_h3_frames(sec_val) / 24.0
-    body_field = "detailed_description" if is_multiref else "integrated_multimodal_description"
-    if req_beats >= 2:
-        beat_dur = sec_val / float(req_beats)
-        window_rule = (
-            f"Multi-window rule: output EXACTLY {req_beats} sequential window prompts separated by ' || ' "
-            f"(~{beat_dur:.1f}s each). Each beat must be a complete self-contained prompt block continuing seamlessly "
-            "from where the previous beat ended—NEVER repeat events or scenes from earlier beats. "
-            "Structure rule: only the visual body advances per beat. Repeat the identity block (subject_definitions / summary / "
-            "retention_analysis) and the audio block (overall_soundscape / non_diegetic_music) VERBATIM in EVERY beat; "
-            "never confine the audio block to the final beat."
-        )
-    else:
-        window_rule = (
-            f"Single-pass rule: output ONE continuous prompt for the entire {sec_val:g}s video. "
-            "Do NOT insert '||' separators and do NOT split the prompt into separate windows."
-        )
-    return (
-        f"Target duration: {sec_val:g}s (actual {eff_sec:.2f}s at 24fps). Pace camera motion, physical actions, and dialogue naturally for this exact duration without repeating scenes. "
-        f"Start {body_field} with '[Shot 1]' stating the visual style and opening framing (no timestamp on Shot 1). "
-        f"If an intra-clip scene cut happens, write '[Shot 2] At 00:xx.xxx, the camera cuts to ...' with a strictly increasing timestamp within {eff_sec:.2f}s. "
-        "Dialogue rule: assign stable speaker IDs like (S1), (S2) and format spoken lines as: (S1) says: <d>[Language] verbatim line</d> "
-        "(e.g., <d>[Chinese] 报警！</d> or <d>[English] Wait!</d>). Keep spoken dialogue ONLY in its original language verbatim—"
-        "NEVER translate it, NEVER append parenthetical English translations like (\"Call the police!\"), and NEVER repeat the line. "
-        "No-dialogue rule: write spoken lines ONLY when the user's notes explicitly give the exact words or explicitly request dialogue; "
-        "when no dialogue is supplied, emit NO <d> tags, NO (Sx) speaker IDs, and NO mention of anyone speaking, whispering, murmuring, "
-        "singing, shouting or voice-over anywhere in the prompt — characters stay non-vocal and convey emotion through action and expression alone. "
-        "overall_soundscape: 1–3 concise English sentences for ambient sound and physical foley only (do not repeat dialogue). "
-        "non_diegetic_music: write 'N/A' UNLESS the user explicitly requests background music / BGM / score. "
-        + window_rule
-    )
 
 
 # ---- 生成时自动节拍编排（用户只写一段提示词；系统按显存/时长自动拆成递进 || 节拍）----
@@ -12888,7 +11037,7 @@ def _build_latent_decode_cmd(
     req: "LatentDecodeApiReq | None" = None,
 ) -> list[str]:
     """构造单段纯 VAE 解码命令：tela decode <latent.safetensors> -o <out.mp4> [选项]。"""
-    cmd: list[str] = [str(TELA_EXE), "decode", str(latent_path)]
+    cmd: list[str] = [str(state.TELA_EXE), "decode", str(latent_path)]
     if req is not None:
         ov = str(getattr(req, "overlap", "") or "").strip().lower()
         if ov == "auto" or (ov.isdigit() and int(ov) >= 0):
@@ -12928,9 +11077,9 @@ def _compile_latent_decode_preview(req: LatentDecodeApiReq, cfg: dict[str, Any],
         try:
             cmd = _build_latent_decode_cmd(Path(names[0]), out_path, cfg, doc, req)
         except Exception:
-            cmd = [str(TELA_EXE), "decode", *names, "-o", str(out_path)]
+            cmd = [str(state.TELA_EXE), "decode", *names, "-o", str(out_path)]
     else:
-        cmd = [str(TELA_EXE), "decode", "<latent.safetensors>", "-o", str(out_path)]
+        cmd = [str(state.TELA_EXE), "decode", "<latent.safetensors>", "-o", str(out_path)]
     return {
         "ok": True,
         "cmd": cmd,
@@ -13315,7 +11464,6 @@ def api_reopen_window() -> dict[str, Any]:
 
 
 def main() -> None:
-    global _UVICORN_SERVER
     import uvicorn
 
     # 启动即校验运行环境：配置里的 python_path 必须指向真实存在的 Python，
@@ -13352,10 +11500,10 @@ def main() -> None:
         threading.Thread(target=_open_app_window, args=(url,), daemon=True).start()
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
     server = uvicorn.Server(config)
-    _UVICORN_SERVER = server
+    state._UVICORN_SERVER = server
     server.run()
-    if _EXIT_CODE_OVERRIDE:
-        sys.exit(_EXIT_CODE_OVERRIDE)
+    if state._EXIT_CODE_OVERRIDE:
+        sys.exit(state._EXIT_CODE_OVERRIDE)
 
 
 

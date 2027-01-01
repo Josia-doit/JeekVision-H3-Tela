@@ -12,21 +12,28 @@ import os
 import subprocess
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core.state import (
     DEFAULT_MODEL_DIR,
+    ROOT_DIR,
+)
+from jeekvision.core.config import (
+    load_config,
+    save_config,
+    set_persistent_env_models,
+)
+from jeekvision.core.engine import (
+    get_cached_doctor,
+    run_tela_doctor,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
     OFFICIAL_AUDIO_VAE_FILES,
     OFFICIAL_VIDEO_VAE_FILES,
-    ROOT_DIR,
     _custom_lora_entries,
     _installed_vae_files,
     _merge_model_scans,
     _normalize_model_dir,
     _scan_all_model_dirs,
-    get_cached_doctor,
-    load_config,
-    run_tela_doctor,
-    save_config,
-    set_persistent_env_models,
 )
 
 router = APIRouter()

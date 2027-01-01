@@ -13,14 +13,34 @@ import os
 import subprocess
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core.state import (
     CACHE_DIR,
     OUTPUT_DIR,
+)
+from jeekvision.core.config import (
+    load_config,
+)
+from jeekvision.core.tools import (
+    find_tool,
+)
+from jeekvision.core.engine import (
+    engine_supports,
+    get_cached_doctor,
+    run_tela_doctor,
+)
+from jeekvision.core.media import (
+    _probe_video_frames,
+    seconds_to_h3_frames,
+)
+from jeekvision.core.prompts import (
+    record_session_prompt,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
     TASKS,
     _check_video_vae_requirements,
     _compile_latent_decode_preview,
     _list_latent_files,
-    _probe_video_frames,
     _worker_decode_latents,
     _worker_gen_image,
     _worker_gen_swap,
@@ -31,13 +51,6 @@ from jeekvision.app import (
     compile_swap_plan,
     compile_upscale_plan,
     compile_video_plan,
-    engine_supports,
-    find_tool,
-    get_cached_doctor,
-    load_config,
-    record_session_prompt,
-    run_tela_doctor,
-    seconds_to_h3_frames,
 )
 
 router = APIRouter()

@@ -13,15 +13,20 @@ import requests
 import time
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core.state import (
     ROOT_DIR,
+)
+from jeekvision.core.config import (
+    load_config,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
     _extract_llm_content,
     _llm_chat_url,
     _llm_headers,
     _llm_is_local,
     _llm_models_url,
     _llm_preset_models,
-    load_config,
 )
 
 router = APIRouter()

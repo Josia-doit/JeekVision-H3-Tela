@@ -12,11 +12,18 @@ from typing import Any
 import os
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core.state import (
     APP_VERSION,
     BEST_TELA_VERSION,
     RECOMMENDED_TELA_VERSION,
     ROOT_DIR,
+)
+from jeekvision.core.config import (
+    load_config,
+    save_config,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
     TASKS,
     _build_update_local_meta,
     _enrich_update_check_response,
@@ -25,8 +32,6 @@ from jeekvision.app import (
     _worker_fix_cublas,
     _worker_fix_ffmpeg,
     _worker_prepare_update,
-    load_config,
-    save_config,
 )
 
 router = APIRouter()

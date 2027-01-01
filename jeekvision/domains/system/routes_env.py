@@ -17,7 +17,8 @@ import re
 import subprocess
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core import state
+from jeekvision.core.state import (
     APP_VERSION,
     BEST_TELA_VERSION,
     BIN_DIR,
@@ -25,36 +26,46 @@ from jeekvision.app import (
     ROOT_DIR,
     RUNTIME_DIR,
     TELA_CU12_ZIP,
-    TELA_EXE,
     TELA_LATEST_ZIP,
     TELA_PROXY_ZIP,
     TELA_RELEASES_URL,
     TELA_SM75_URL,
-    _DOCTOR_CACHE,
-    _download_with_fallback,
-    _engine_download_all_urls,
-    _engine_download_urls,
-    _engine_subprocess_env,
-    _resolve_comfy_models_dir,
     apply_tela_exe_path,
+)
+from jeekvision.core.config import (
+    load_config,
+    path_has_unsafe_chars,
+    resolve_python_exe,
+    save_config,
+    set_persistent_env_models,
+)
+from jeekvision.core.tools import (
     check_cuda_runtime_details,
+    ffmpeg_has_libx264,
+    find_tool,
+    inject_nvidia_cuda_paths,
+)
+from jeekvision.core.gpuenv import (
+    _engine_subprocess_env,
+)
+from jeekvision.core.engine import (
+    _DOCTOR_CACHE,
     detect_preview_endpoint,
     discover_local_tela_exes,
     effective_download_url,
     engine_profile,
-    ffmpeg_has_libx264,
-    find_tool,
     get_cached_doctor,
     get_engine_capabilities,
     get_tela_version,
-    inject_nvidia_cuda_paths,
-    load_config,
     parse_semver,
-    path_has_unsafe_chars,
-    resolve_python_exe,
     run_tela_doctor,
-    save_config,
-    set_persistent_env_models,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
+    _download_with_fallback,
+    _engine_download_all_urls,
+    _engine_download_urls,
+    _resolve_comfy_models_dir,
 )
 
 router = APIRouter()
@@ -83,18 +94,18 @@ def api_env_check() -> dict[str, Any]:
     doc = get_cached_doctor(models_dir, max_age=8.0)
     cuda = check_cuda_runtime_details()
     items = env_fix.check_items(
-        tela_exe=str(TELA_EXE), models_dir=models_dir,
+        tela_exe=str(state.TELA_EXE), models_dir=models_dir,
         python_exe=resolve_python_exe(cfg),
         doctor=doc, cuda=cuda,
         ffmpeg_ok=bool(find_tool("ffmpeg")), ffprobe_ok=bool(find_tool("ffprobe")),
         find_tool=find_tool,
     )
     engine_install = {
-        "missing": not TELA_EXE.is_file(),
-        "install_dir": str(TELA_EXE.parent.parent),
-        "exe": str(TELA_EXE),
-        "version": get_tela_version() if TELA_EXE.is_file() else "",
-        "unsafe_path": path_has_unsafe_chars(TELA_EXE),
+        "missing": not state.TELA_EXE.is_file(),
+        "install_dir": str(state.TELA_EXE.parent.parent),
+        "exe": str(state.TELA_EXE),
+        "version": get_tela_version() if state.TELA_EXE.is_file() else "",
+        "unsafe_path": path_has_unsafe_chars(state.TELA_EXE),
         "project_unsafe_path": path_has_unsafe_chars(ROOT_DIR),
         "candidates": discover_local_tela_exes(),
         "releases_url": TELA_RELEASES_URL,
@@ -130,7 +141,7 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
                     and find_tool("ffprobe"))
 
     started = env_fix.start_repair(
-        tela_exe=str(TELA_EXE), models_dir=models_dir, python_exe=py_exe,
+        tela_exe=str(state.TELA_EXE), models_dir=models_dir, python_exe=py_exe,
         runtime_dir=str(RUNTIME_DIR), items=req.items,
         download_ffmpeg=_download_ffmpeg, refresh_paths=inject_nvidia_cuda_paths,
     )
@@ -181,7 +192,7 @@ def api_env_engine_path(req: EnginePathReq) -> dict[str, Any]:
 @router.get("/api/env/engine/info")
 def api_env_engine_info() -> dict[str, Any]:
     cfg = load_config()
-    exe = TELA_EXE
+    exe = state.TELA_EXE
     ver = ""
     if exe.is_file():
         try:
@@ -224,7 +235,7 @@ def api_env_engine_rescan() -> dict[str, Any]:
     _DOCTOR_CACHE["ts"] = 0.0
     cfg = load_config()
     custom = str(cfg.get("tela_exe_path") or "").strip()
-    exe = TELA_EXE
+    exe = state.TELA_EXE
     ver = ""
     if exe.is_file():
         try:

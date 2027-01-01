@@ -14,10 +14,12 @@ import os
 import subprocess
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
-    TELA_EXE,
-    get_cached_doctor,
+from jeekvision.core import state
+from jeekvision.core.config import (
     load_config,
+)
+from jeekvision.core.engine import (
+    get_cached_doctor,
 )
 
 router = APIRouter()
@@ -58,7 +60,7 @@ def api_refmods_build(req: RefModBuildReq) -> dict[str, Any]:
         float(doc.get("vram_total_gb") or 0), float(doc.get("vram_free_gb") or 0)
     )
     started = refmod_tool.start(
-        tela_exe=str(TELA_EXE),
+        tela_exe=str(state.TELA_EXE),
         models_dir=str(cfg["models_dir"]),
         refs=refs,
         name=final_name,

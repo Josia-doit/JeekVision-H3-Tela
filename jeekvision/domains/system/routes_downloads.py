@@ -12,6 +12,16 @@ from pathlib import Path
 from typing import Any
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
+from jeekvision.core.config import (
+    load_config,
+    save_config,
+    set_persistent_env_models,
+)
+from jeekvision.core.engine import (
+    get_cached_doctor,
+    run_tela_doctor,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
 from jeekvision.app import (
     TASKS,
     _auto_quant_dst_name,
@@ -21,11 +31,6 @@ from jeekvision.app import (
     _partial_cache_dirs,
     _worker_download_models,
     _worker_quantize,
-    get_cached_doctor,
-    load_config,
-    run_tela_doctor,
-    save_config,
-    set_persistent_env_models,
 )
 
 router = APIRouter()

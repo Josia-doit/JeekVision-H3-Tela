@@ -20,24 +20,31 @@ import subprocess
 import uuid
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
-from jeekvision.app import (
+from jeekvision.core.state import (
     CACHE_DIR,
+    OUTPUT_DIR,
+)
+from jeekvision.core.tools import (
+    find_tool,
+)
+from jeekvision.core.media import (
     MEDIA_AUDIO_EXTS,
     MEDIA_ORDER_FILE,
     MEDIA_VIDEO_EXTS,
-    OUTPUT_DIR,
     _SEG_TMP_RE,
     _cleanup_legacy_prep_uploads,
     _find_duplicate_upload,
     _load_media_order,
     _media_file_fingerprint,
-    _media_type_for_filename,
     _probe_image_size,
     _probe_latent_file,
     _save_media_order,
     _save_prep_upload,
-    find_tool,
     probe_media_file,
+)
+# 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.app import (
+    _media_type_for_filename,
 )
 
 router = APIRouter()
