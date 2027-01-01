@@ -31,7 +31,7 @@
 
 **功能修改与体验优化**
 
-- 引擎升级至 tela 0.6.3；20 系显卡（sm75）引擎改名为「20 系显卡引擎（sm75）」，下载改为网盘页面，提供打开网盘页面、复制网盘链接与打开手动安装目录。
+- 引擎升级至 tela 0.6.3；20 系显卡（sm75）引擎提供基于官方 tela 0.6.3 / CUDA 13.4 编译的专用构建，改名为「20 系显卡引擎（sm75）」，下载改为网盘页面，提供打开网盘页面、复制网盘链接与打开手动安装目录。
 - AI 改写提示词改为只改写 `detailed_description` 段，其余五段始终沿用本地规范六段式，避免思考过程外泄、残句或格式不符破坏整份提示词，不合法时直接沿用本地提示词。预览提示词窗口在改写中显示等待动画、完成后自动刷新，AI 改写内容以紫色底纹标注，新增「↩️ 恢复默认」；改写进行中点开始生成只提示等待、不排队，关闭 AI 改写开关立即中止当前改写并恢复默认提示词。
 - 其他玩法（人物替换 / 动作迁移 / 数字人）页面改版：底部统一为「使用帮助 · 进度条 · 运行日志」，生成按钮运行中切换为「停止生成」；提示词框支持 `@` 快捷键与复制 / 剪切为纯文本。
 - 右侧栏（新手模式以外的页面）改版：「最后生成作品」显示生成时间 / 生成用时 / 视频时长 / 文件名；历史记录每条三行——文件名、生成日期、类型图标 + 视频时长 + 怀表 + 生成耗时（图像为图标 + img + 怀表 + 耗时）；图像生成页只显示图像作品。
@@ -234,7 +234,7 @@
 
 **Feature changes and experience improvements**
 
-- Upgraded to tela 0.6.3; the RTX 20-series (sm75) engine is renamed "RTX 20-series engine (sm75)" and now downloads from a cloud drive page, with buttons to open the page, copy the link and open the manual install folder.
+- Upgraded to tela 0.6.3; the RTX 20-series (sm75) engine provides a dedicated build compiled from official tela 0.6.3 / CUDA 13.4, is renamed "RTX 20-series engine (sm75)", and now downloads from a cloud drive page, with buttons to open the page, copy the link and open the manual install folder.
 - AI prompt rewriting now rewrites only the `detailed_description` section while the other five sections stay as the local standard six-section prompt, so leaked reasoning, truncated text or malformed output can no longer break the prompt; invalid output falls back to the local prompt. The prompt preview shows a waiting animation during rewriting and refreshes automatically, with the AI-written section highlighted in purple and a new "↩️ Restore default" action. Clicking generate during a rewrite only tells you to wait — it does not queue or auto-submit; turning AI Rewrite off cancels the rewrite immediately and restores the default prompt.
 - Face/person swap, motion transfer and avatar pages are redesigned: the bottom bar is now "Help · progress bar · run log" and the generate button switches to "Stop" while running; prompt boxes support `@` shortcuts and plain-text copy/cut.
 - Side panel (all pages except Beginner mode) redesigned: "Last output" now shows created time, elapsed time, video length and file name; each history entry has three lines — file name, date, and type icon + video length + watch icon + elapsed time (images use icon + img + watch + elapsed time); the Image generation page lists images only.
