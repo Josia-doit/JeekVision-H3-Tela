@@ -144,12 +144,16 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
                     and find_tool("ffprobe"))
 
     def _download_webview2() -> bool:
+        # 整合包内置 Evergreen 离线安装器时直接静默安装，无需联网；
+        # 纯净包没有内置安装器时才下载约 2MB 的引导程序。
         installer = RUNTIME_DIR / "MicrosoftEdgeWebView2RuntimeInstaller-X64.exe"
-        url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
-        ok = _download_file_stream(url, installer, installer.name, log_fn=env_fix.log,
-                                   progress_fn=env_fix.report_progress, cancel_cb=env_fix.is_cancelled)
-        if not ok:
-            return False
+        bundled = installer.is_file()
+        if not bundled:
+            url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+            ok = _download_file_stream(url, installer, installer.name, log_fn=env_fix.log,
+                                       progress_fn=env_fix.report_progress, cancel_cb=env_fix.is_cancelled)
+            if not ok:
+                return False
         try:
             proc = subprocess.Popen([str(installer), "/silent", "/install"],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -160,10 +164,11 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
             return False
         finally:
             env_fix.ACTIVE["proc"] = None
-            try:
-                installer.unlink(missing_ok=True)
-            except OSError:
-                pass
+            if not bundled:
+                try:
+                    installer.unlink(missing_ok=True)
+                except OSError:
+                    pass
         return _webview2_installed()
 
     started = env_fix.start_repair(
