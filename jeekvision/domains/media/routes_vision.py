@@ -20,18 +20,20 @@ from jeekvision.core.media import (
     _video_frames_to_data_uri,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
+from jeekvision.core.llm import (
     _extract_llm_content,
-    _extract_rewrite_section,
     _llm_chat_url,
     _llm_configured,
     _llm_headers,
     _llm_is_local,
     _parse_llm_json,
-    _rewrite_section_valid,
     _vision_error,
     _vision_model_candidates,
     _vision_model_hint,
+)
+from jeekvision.app import (
+    _extract_rewrite_section,
+    _rewrite_section_valid,
 )
 
 router = APIRouter()

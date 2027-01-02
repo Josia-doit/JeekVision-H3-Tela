@@ -28,8 +28,7 @@ from jeekvision.core.prompts import (
     _clean_model_output,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
-    _detect_requested_window_beats,
+from jeekvision.core.llm import (
     _extract_llm_content,
     _llm_chat_url,
     _llm_configured,
@@ -37,6 +36,9 @@ from jeekvision.app import (
     _looks_text_only_model,
     _vision_error,
     _vision_model_hint,
+)
+from jeekvision.app import (
+    _detect_requested_window_beats,
 )
 
 router = APIRouter()

@@ -26,7 +26,7 @@ from jeekvision.core.engine import (
     run_tela_doctor,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
+from jeekvision.core.modelscan import (
     OFFICIAL_AUDIO_VAE_FILES,
     OFFICIAL_VIDEO_VAE_FILES,
     _custom_lora_entries,

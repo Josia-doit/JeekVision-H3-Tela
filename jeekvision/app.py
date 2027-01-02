@@ -253,6 +253,45 @@ from jeekvision.core.prompts import (
     _clean_model_output,
 )
 
+from jeekvision.core.llm import (
+    _llm_is_local,
+    _llm_configured,
+    _llm_chat_url,
+    _llm_models_url,
+    _llm_preset_models,
+    _VISION_NAME_TOKENS,
+    _looks_vision_model,
+    _norm_llm_base,
+    _vision_model_candidates,
+    _resolve_vision_model,
+    _looks_text_only_model,
+    _vision_model_hint,
+    _llm_headers,
+    _extract_llm_content,
+    _parse_llm_json,
+    _VISION_MODEL_HINT,
+    _vision_error,
+)
+from jeekvision.core.modelscan import (
+    OFFICIAL_VIDEO_VAE_FILES,
+    OFFICIAL_VIDEO_VAE_FP16_FILE,
+    OFFICIAL_AUDIO_VAE_FILES,
+    _vae_scan_dirs,
+    _installed_vae_files,
+    _installed_vae_names,
+    _is_auto_vae_choice,
+    _resolve_selected_vae,
+    _taeh3_preview_installed,
+    _scan_all_model_dirs,
+    abs_model_path,
+    resolve_text_encoder,
+    _custom_lora_entries,
+    _effective_catalog,
+    _augment_scan_custom_loras,
+    _merge_model_scans,
+    _normalize_model_dir,
+)
+
 
 
 
@@ -2887,19 +2926,6 @@ def resolve_chain_upscaler_spec(
     return resolved + text[len(base):]
 
 
-def _taeh3_preview_installed(cfg: dict[str, Any] | None = None) -> bool:
-    """本机是否已装 TAEH3 神经预览解码器（引擎从 vae_approx/ 或 vae/ 找）。"""
-    mc = cfg if isinstance(cfg, dict) else load_config()
-    dirs = [str(p) for p in (mc.get("model_dirs") or [mc.get("models_dir", "")]) if str(p).strip()]
-    names = ("taeh3_decoder_int8.safetensors", "taeh3.safetensors")
-    for d in dirs:
-        for sub in ("vae_approx", "vae"):
-            for n in names:
-                if (Path(d) / sub / n).is_file():
-                    return True
-    return False
-
-
 def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = None) -> list[str]:
     """注入 --preview 模式（三选一），兼容旧请求只有 preview_enabled 的情况。
 
@@ -5063,64 +5089,6 @@ def _validate_l0_l2_l3_common(
         )
 
     return conflicts, valid_knots
-
-
-# ── VAE 模型可用性（视频页「VAE 模型」选择 + 生成前防呆）───────────────────────
-# tela 自动解析 VAE 只认官方固定文件名（从模型根 vae/ 查找）；要指定其它文件需
-# 通过隐藏 CLI 选项显式传绝对路径：render --video-vae-decode/--video-vae/--audio-vae，
-# decode --video-vae-decode/--audio-vae。
-OFFICIAL_VIDEO_VAE_FILES = (
-    "minimax_h3_video_vae_int8_convrot.safetensors",
-)
-OFFICIAL_VIDEO_VAE_FP16_FILE = "minimax_h3_video_vae_fp16.safetensors"
-OFFICIAL_AUDIO_VAE_FILES = (
-    "minimax_h3_audio_vae_fp32.safetensors",
-)
-
-
-def _vae_scan_dirs(cfg: dict[str, Any] | None) -> list[str]:
-    mc = cfg if isinstance(cfg, dict) else {}
-    dirs: list[str] = []
-    primary = str(mc.get("models_dir", "") or "").strip()
-    if primary:
-        dirs.append(primary)
-    for raw in (mc.get("model_dirs") or []):
-        text = str(raw or "").strip().strip('"')
-        if text and text not in dirs:
-            dirs.append(text)
-    return dirs
-
-
-def _installed_vae_files(cfg: dict[str, Any] | None) -> list[Path]:
-    """所有已配置模型目录下 vae/ 内的 safetensors（含子目录）。"""
-    out: list[Path] = []
-    seen: set[str] = set()
-    for base in _vae_scan_dirs(cfg):
-        for p in _vae_files_in(base):
-            key = str(p).lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            out.append(p)
-    return out
-
-
-def _installed_vae_names(cfg: dict[str, Any] | None) -> set[str]:
-    return {p.name.lower() for p in _installed_vae_files(cfg)}
-
-
-def _is_auto_vae_choice(value: str | None) -> bool:
-    v = str(value or "").strip().lower()
-    return (not v) or v in ("auto", "default")
-
-
-def _resolve_selected_vae(value: str | None, cfg: dict[str, Any] | None) -> tuple[str, str]:
-    """解析用户选择的 VAE（文件名或绝对路径）→ (绝对路径, 原始选择)。自动/空 → ("", "")。"""
-    raw = str(value or "").strip()
-    if _is_auto_vae_choice(raw):
-        return "", ""
-    abs_p = abs_model_path(raw, cfg or {}, "vae")
-    return str(abs_p or ""), raw
 
 
 def _check_video_vae_requirements(
@@ -7695,266 +7663,6 @@ def _engine_download_all_urls(variant: str) -> list[str]:
 
 
 
-def _scan_all_model_dirs(models_dir: str, gpu_cc: int = 0, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Scan every configured model directory as one view (model dirs are equivalent).
-
-    ``models_dir`` is the directory the caller would have used; load_config() may
-    carry additional directories added by the user. If there is only one directory
-    this is identical to a plain scan_models_directory call.
-    """
-    try:
-        mc = cfg if isinstance(cfg, dict) else load_config()
-    except Exception:
-        mc = {}
-    primary = str(models_dir or mc.get("models_dir", "") or "")
-    dirs: list[str] = []
-    for raw in (mc.get("model_dirs") or [primary]):
-        text = str(raw or "").strip().strip('"')
-        if text and text not in dirs:
-            dirs.append(text)
-    if len(dirs) <= 1:
-        return scan_models_directory(Path(dirs[0]) if dirs else None, gpu_cc=gpu_cc)
-    return _merge_model_scans(dirs, gpu_cc=gpu_cc)
-
-
-def abs_model_path(filename: str, cfg: dict[str, Any], *subdirs: str) -> str:
-    """Resolve a model filename to an absolute path across ALL configured dirs.
-
-    Every directory in ``model_dirs`` (including the primary ``models_dir``) is
-    equivalent from the engine's point of view: a model placed in any of them must
-    be usable. tela's ``--models`` only accepts one root, but its model arguments
-    (--checkpoint / --lora / --text-encoder / --image-vae / --dwd-adapter, etc.)
-    accept absolute paths and mark them ``[path]``. So instead of relying on the
-    single root, we hand the engine the exact file path found by scanning every
-    configured directory. Returns the original value unchanged when it is already
-    an absolute path, a special token (auto/none), or cannot be found, so callers
-    keep their previous behavior.
-    """
-    value = str(filename or "").strip()
-    if not value or value.lower() in ("auto", "none", "off"):
-        return value
-    # Already an absolute path (either separator style): trust it.
-    if os.path.isabs(value) and Path(value).exists():
-        return value
-    primary = str(cfg.get("models_dir", "") or "")
-    dirs: list[str] = []
-    # model_dirs 是权威顺序；只有它为空时才回退 models_dir。
-    # 不可再把 models_dir 强行插到首位：主目录里若有同名旧文件，会永远压过用户指定的附加目录。
-    for raw in (cfg.get("model_dirs") or [primary]):
-        text = str(raw or "").strip().strip('"')
-        if text and text not in dirs:
-            dirs.append(text)
-    sub_dirs = tuple(subdirs or ("diffusion_models", "loras", "text_encoders", "vae", "vae_approx",
-                                 "model_patches", "controlnet", "upscale_models", "latent_upscale_models",
-                                 "refmods", "dials", "plato_keys"))
-    # Fast path: direct child of each known category folder (standard layout).
-    for base in dirs:
-        for sub in sub_dirs:
-            candidate = Path(base) / sub / value
-            if candidate.is_file():
-                return str(candidate)
-    # Also try the bare directory root (covers custom/flat layouts).
-    for base in dirs:
-        candidate = Path(base) / value
-        if candidate.is_file():
-            return str(candidate)
-    # Penetration: ComfyUI users often nest models in custom subfolders
-    # (e.g. diffusion_models/my_collection/model.safetensors). Recurse only
-    # when direct lookups missed, so the common case stays cheap. Also pick
-    # up relative values such as "my_collection/model.safetensors".
-    needle = Path(value).name
-    for base in dirs:
-        for sub in sub_dirs:
-            root = Path(base) / sub
-            if not root.is_dir():
-                continue
-            try:
-                for p in root.rglob(needle):
-                    if p.is_file():
-                        return str(p)
-            except OSError:
-                pass
-    for base in dirs:
-        root = Path(base)
-        if not root.is_dir():
-            continue
-        try:
-            for p in root.rglob(needle):
-                if p.is_file():
-                    return str(p)
-        except OSError:
-            pass
-    return value
-
-
-def resolve_text_encoder(requested: str, cfg: dict[str, Any]) -> str:
-    """Resolve the text encoder to an absolute path across ALL configured dirs.
-
-    tela only resolves a bare ``--text-encoder`` filename against the single
-    ``--models`` root. When the primary root is empty but an encoder lives in an
-    attached directory, letting tela pick its built-in default fails with
-    "text encoder not found". When the selector is empty/auto, pick the best
-    installed encoder from the merged multi-dir scan (official INT8 first) and
-    hand tela an absolute path; an explicit user choice is always respected.
-    Returns "" when no encoder is installed so the engine keeps its own fallback.
-    """
-    value = str(requested or "").strip()
-    if value and value.lower() != "auto":
-        return abs_model_path(value, cfg, "text_encoders")
-    try:
-        scan = _scan_all_model_dirs(str(cfg.get("models_dir", "") or ""), cfg=cfg)
-    except Exception:
-        scan = {}
-    tes = [
-        t for t in (scan.get("available_text_encoders") or [])
-        if isinstance(t, dict) and str(t.get("filename", "")).strip()
-    ]
-    if not tes:
-        return ""
-    tes.sort(key=lambda t: (0 if t.get("is_official") else 1, str(t.get("filename", "")).lower()))
-    picked = str(tes[0]["filename"])
-    return abs_model_path(picked, cfg, "text_encoders") or picked
-
-
-def _custom_lora_entries(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """用户自定义 LoRA 下载源：与 MODEL_CATALOG 同结构，仅含 category=loras。"""
-    try:
-        cfg = cfg if isinstance(cfg, dict) else load_config()
-        raw = cfg.get("custom_loras") or []
-    except Exception:
-        return []
-    out: list[dict[str, Any]] = []
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        fn = str(item.get("filename") or "").strip()
-        if not fn or "/" in fn or "\\" in fn or fn in (".", "..") or not fn.lower().endswith(".safetensors"):
-            continue
-        entry = {
-            "id": str(item.get("id") or "").strip()
-            or ("custom_lora_" + hashlib.sha1(fn.encode("utf-8")).hexdigest()[:10]),
-            "name": str(item.get("name") or fn).strip(),
-            "filename": fn,
-            "category": "loras",
-            "group": "lora",
-            "size_gb": float(item.get("size_gb") or 0.5),
-            "desc": str(item.get("desc") or "").strip(),
-            "custom": True,
-        }
-        for k in ("ms_repo", "ms_path", "hf_repo", "hf_path", "hf_repo_type", "alt_filenames"):
-            v = item.get(k)
-            if v:
-                entry[k] = v
-        out.append(entry)
-    return out
-
-
-def _effective_catalog(cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """默认目录 + 用户自定义 LoRA 下载源，供下载列表、下载器与断点续传共用。"""
-    return list(MODEL_CATALOG) + _custom_lora_entries(cfg)
-
-
-def _augment_scan_custom_loras(scan: dict[str, Any], dirs: list[str]) -> dict[str, Any]:
-    """把自定义 LoRA 下载源并入 catalog，并按所有模型目录判定 installed。"""
-    custom = _custom_lora_entries()
-    if not custom:
-        return scan
-    installed_files: dict[str, str] = {}
-    for raw in dirs:
-        p = Path(str(raw or "").strip().strip('"'))
-        if not p.is_dir():
-            continue
-        for f in (p / "loras").rglob("*.safetensors"):
-            installed_files.setdefault(f.name.lower(), str(f))
-    for entry in custom:
-        row = dict(entry)
-        hit = installed_files.get(entry["filename"].lower())
-        row["installed"] = bool(hit)
-        row["matched_file"] = Path(hit).name if hit else ""
-        row["path"] = hit or ""
-        scan.setdefault("catalog", []).append(row)
-    return scan
-
-
-def _merge_model_scans(dirs: list[str], gpu_cc: int = 0) -> dict[str, Any]:
-    """Merge catalogs / file lists from several model directories into one view."""
-    merged: dict[str, Any] | None = None
-    seen_files: dict[str, set[str]] = {}
-    keys = ("available_dit", "incompatible_dit", "available_loras",
-            "available_dwd_adapters", "available_text_encoders", "available_image_vaes",
-            "available_upscalers", "available_upscaler_vaes", "available_latent_upscalers")
-    for raw in dirs:
-        p = Path(str(raw).strip().strip('"'))
-        if not p.is_dir():
-            continue
-        scan = scan_models_directory(p, gpu_cc=gpu_cc)
-        if merged is None:
-            merged = json.loads(json.dumps(scan, ensure_ascii=False))
-            for k in keys:
-                seen_files[k] = {str(x.get("filename", "")) for x in merged.get(k, []) if isinstance(x, dict)}
-            continue
-        for c in scan.get("catalog", []):
-            if not c.get("installed"):
-                continue
-            for mc in merged.get("catalog", []):
-                if mc.get("id") == c.get("id"):
-                    mc["installed"] = True
-                    mc["matched_file"] = c.get("matched_file") or mc.get("matched_file")
-                    mc["path"] = c.get("path") or mc.get("path", "")
-                    break
-        for k in keys:
-            for item in scan.get(k, []):
-                if not isinstance(item, dict):
-                    continue
-                fn = str(item.get("filename", ""))
-                if fn and fn in seen_files.setdefault(k, set()):
-                    continue
-                merged.setdefault(k, []).append(item)
-                if fn:
-                    seen_files[k].add(fn)
-        for flag in ("core_ready", "ready_for_image", "ready_for_video", "ready_for_swap",
-                     "has_h3_image_dit", "has_viggle_remake_swap", "has_viggle_remake_edit"):
-            merged[flag] = bool(merged.get(flag)) or bool(scan.get(flag))
-    if merged is None:
-        return _augment_scan_custom_loras(
-            scan_models_directory(Path(dirs[0]) if dirs else None, gpu_cc=gpu_cc), dirs
-        )
-    merged["models_dir"] = str(dirs[0]) if dirs else ""
-    # 所有就绪/可用 flags 必须按合并后的全目录结果重算：
-    # 单个目录各自可能缺 video/audio VAE 的一半，简单 OR 会把 core_ready 错判成 False，
-    # 导致前端把已装齐的模型拦下、误报「找不到模型」。
-    ups = merged.get("available_upscalers") or []
-    up_vaes = merged.get("available_upscaler_vaes") or []
-    dits = merged.get("available_dit") or []
-    cat_map = {c.get("id"): c.get("installed", False) for c in merged.get("catalog", [])}
-    qwen_ok = len(merged.get("available_text_encoders") or []) > 0
-    core_ready = qwen_ok and bool(cat_map.get("video_vae_int8")) and bool(cat_map.get("audio_vae_fp32"))
-    has_any_dit = len(dits) > 0
-    has_ref2va_dit = any(d.get("role") in ("ref2va", "general", "remake_swap", "remake_edit") for d in dits)
-    merged["core_ready"] = core_ready
-    merged["has_h3_image_dit"] = any(d.get("role") == "image" for d in dits)
-    merged["has_viggle_remake_swap"] = any(d.get("role") == "remake_swap" for d in dits)
-    merged["has_viggle_remake_edit"] = any(d.get("role") == "remake_edit" for d in dits)
-    merged["ready_for_image"] = core_ready and has_any_dit
-    merged["ready_for_video"] = core_ready and has_any_dit
-    merged["ready_for_swap"] = core_ready and has_ref2va_dit
-    merged["has_relayvsr_ckpt"] = any(u.get("family") == "relayvsr" for u in ups)
-    merged["has_relayvsr_vae"] = any(v.get("family") == "relayvsr" for v in up_vaes)
-    merged["has_seedvr2_3b_ckpt"] = any(u.get("family") == "seedvr2" and u.get("variant") == "3b" for u in ups)
-    merged["has_seedvr2_7b_ckpt"] = any(u.get("family") == "seedvr2" and u.get("variant") == "7b" for u in ups)
-    merged["has_seedvr2_vae"] = any(v.get("family") == "seedvr2" for v in up_vaes)
-    return _augment_scan_custom_loras(merged, dirs)
-
-
-
-
-def _normalize_model_dir(raw: str) -> Path:
-    value = raw.strip().strip('"')
-    if not value:
-        raise HTTPException(status_code=400, detail="目录路径不能为空")
-    return Path(os.path.expandvars(os.path.expanduser(value)))
-
-
 
 
 
@@ -8871,281 +8579,6 @@ def _resolve_generation_seed(req: Any) -> int:
         TASKS.log(f"🎲 本次随机种子：{s}（已写入命令与成品文件名，便于复现）")
         TASKS.set_run_meta({"seed": s})
     return s
-
-
-
-
-
-
-
-
-
-
-
-
-def _llm_is_local(base_url: str) -> bool:
-    try:
-        host = (urlparse(base_url.strip()).hostname or "").lower()
-    except Exception:
-        return False
-    return host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.endswith(".local")
-
-
-def _llm_configured(cfg: dict[str, Any]) -> bool:
-    base = (cfg.get("llm_api_base") or "").strip()
-    key = (cfg.get("llm_api_key") or "").strip()
-    return bool(base) and (bool(key) or _llm_is_local(base))
-
-
-def _llm_chat_url(base_url: str) -> str:
-    url = base_url.strip().rstrip("/")
-    if not url.endswith("/chat/completions"):
-        url = url + "/chat/completions"
-    return url
-
-
-def _llm_models_url(base_url: str) -> str:
-    url = base_url.strip().rstrip("/")
-    if url.endswith("/chat/completions"):
-        url = url[: -len("/chat/completions")]
-    if not url.endswith("/models"):
-        url = url + "/models"
-    return url
-
-
-def _llm_preset_models(base_url: str, provider_id: str = "") -> list[str]:
-    """预设服务商的常用模型，含接口列表之外的免费与视觉模型。"""
-    try:
-        data = json.loads((ROOT_DIR / "llm-providers.json").read_text(encoding="utf-8"))
-        providers = data.get("providers", [])
-    except Exception:
-        return []
-    base = base_url.strip().rstrip("/")
-    picked = None
-    for p in providers:
-        if not isinstance(p, dict):
-            continue
-        if provider_id and str(p.get("id") or "") == provider_id:
-            picked = p
-            break
-        if not provider_id and base and str(p.get("baseUrl") or "").strip().rstrip("/") == base:
-            picked = p
-            break
-    if not picked:
-        return []
-    return [str(m).strip() for m in (picked.get("extraModels") or []) if str(m).strip()]
-
-
-_VISION_NAME_TOKENS = (
-    "vl", "vision", "4v", "5v", "6v", "7v", "4o", "gpt-4.1", "claude", "gemini",
-    "qwen-vl", "vl-max", "vl-plus", "llava", "gemma3", "pixtral", "minicpm-v",
-)
-
-
-def _looks_vision_model(model: str) -> bool:
-    m = (model or "").strip().lower()
-    return bool(m) and any(t in m for t in _VISION_NAME_TOKENS)
-
-
-def _norm_llm_base(base_url: str) -> str:
-    return (base_url or "").strip().rstrip("/").lower().replace("://localhost:", "://127.0.0.1:")
-
-
-def _vision_model_candidates(cfg: dict[str, Any], model_name: str) -> list[str]:
-    """返回可用于看图识别的候选模型（优先免费 flash 视觉模型），不修改用户配置。"""
-    out: list[str] = []
-    is_local = _llm_is_local(str(cfg.get("llm_api_base") or ""))
-    def add(m: str) -> None:
-        m = str(m or "").strip()
-        if not m or m in out:
-            return
-        if not is_local and _looks_text_only_model(m):
-            return
-        out.append(m)
-    base = _norm_llm_base(str(cfg.get("llm_api_base") or ""))
-    prov = (cfg.get("llm_provider") or "").strip().lower()
-    cands: list[str] = []
-    try:
-        data = json.loads((ROOT_DIR / "llm-providers.json").read_text(encoding="utf-8"))
-        for item in data.get("providers", []):
-            if not isinstance(item, dict):
-                continue
-            iid = str(item.get("id") or "").strip().lower()
-            ibase = _norm_llm_base(str(item.get("baseUrl") or ""))
-            if (prov and iid == prov) or (base and ibase and base.startswith(ibase)):
-                cands = [str(x).strip() for x in (item.get("visionModels") or []) if str(x).strip()]
-                break
-    except Exception:
-        pass
-    cached = [str(x).strip() for x in (cfg.get("llm_cached_models") or []) if str(x).strip()]
-    cur = str(model_name or "").strip()
-    if cur and (is_local or not _looks_text_only_model(cur)):
-        add(cur)
-    if is_local:
-        # 本地接口先走服务商视觉预设，再按名字挑出缓存里的多模态模型，最后才兜底其余模型。
-        for m in cands:
-            add(m)
-        for m in cached:
-            if _looks_vision_model(m):
-                add(m)
-        for m in cached:
-            add(m)
-        return out
-    # 免费/低成本 flash 视觉模型优先，避免余额不足
-    for m in cands:
-        if "flash" in m.lower():
-            add(m)
-    # 优先顺序：直接看图、不带 thinking 的纯视觉 flash
-    for m in cands:
-        if "thinking" not in m.lower() and "flashx" not in m.lower() and "flash" not in m.lower():
-            add(m)
-    for m in cands:
-        add(m)
-    for m in cached:
-        add(m)
-    return out
-
-
-def _resolve_vision_model(cfg: dict[str, Any], model_name: str) -> str:
-    cs = _vision_model_candidates(cfg, model_name)
-    return cs[0] if cs else ""
-
-
-def _looks_text_only_model(model: str) -> bool:
-    """已知纯文本模型：收到图片消息会被供应商以 1210 / content.type 拒绝。"""
-    m = (model or "").strip().lower()
-    if not m:
-        return False
-    # 视觉模型通用标识
-    if any(t in m for t in _VISION_NAME_TOKENS):
-        return False
-    # 已知纯文本系列
-    return any(m.startswith(p) for p in (
-        "glm-4-flash", "glm-4.5", "glm-4.6", "glm-4.7", "glm-5", "deepseek", "moonshot",
-        "qwen-plus", "qwen-max", "qwen-turbo", "ernie", "baichuan", "step-", "hunyuan",
-        "minimax-text", "gpt-3.5", "gpt-4-", "gpt-4.1-mini", "o1", "o3",
-    ))
-
-
-def _vision_model_hint(provider: str = "") -> str:
-    """给出当前服务商可切换的视觉模型示例，取自 provider 清单。"""
-    p = (provider or "").strip().lower()
-    try:
-        data = json.loads((ROOT_DIR / "llm-providers.json").read_text(encoding="utf-8"))
-        for item in data.get("providers", []):
-            if isinstance(item, dict) and str(item.get("id") or "").lower() == p:
-                vm = [str(x).strip() for x in (item.get("visionModels") or []) if str(x).strip()]
-                if vm:
-                    return "请切到支持看图的模型，例如 " + " / ".join(vm[:2])
-                break
-    except Exception:
-        pass
-    if p == "deepseek":
-        return "DeepSeek 暂无看图模型，请换用智谱 glm-4.6v-flash 或阿里 qwen-vl-max"
-    return "请换成名称含 vl / vision / 4v / 6v 的看图模型"
-
-
-def _llm_headers(api_key: str) -> dict[str, str]:
-    headers = {"Content-Type": "application/json"}
-    k = api_key.strip()
-    if k:
-        headers["Authorization"] = f"Bearer {k}"
-    return headers
-
-
-def _extract_llm_content(data: dict[str, Any]) -> str:
-    choices = data.get("choices") or []
-    if not choices:
-        return ""
-    msg = choices[0].get("message") or {}
-    content = msg.get("content")
-    if isinstance(content, str):
-        return content.strip()
-    if isinstance(content, list):
-        parts = [str(p.get("text", "")) for p in content if isinstance(p, dict) and p.get("type") == "text"]
-        return "\n".join(parts).strip()
-    return ""
-
-
-def _parse_llm_json(raw: str) -> dict[str, Any]:
-    """从模型输出中取出 JSON 对象。推理模型把思考过程写进正文时，前面可能夹着花括号或整段分析，
-    这里逐个扫描平衡的 {...} 对象，返回第一个能解析成 dict 的。"""
-    txt = re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>", "", raw or "", flags=re.S | re.I).strip()
-
-    def _try(s: str) -> dict[str, Any] | None:
-        s = (s or "").strip()
-        if not s.startswith("{"):
-            return None
-        try:
-            obj = json.loads(s)
-        except Exception:
-            return None
-        return obj if isinstance(obj, dict) else None
-
-    whole = _try(txt)
-    if whole is not None:
-        return whole
-    for fence in re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", txt, flags=re.S | re.I):
-        obj = _try(fence)
-        if obj is not None:
-            return obj
-    starts = [m.start() for m in re.finditer(r"\{", txt)][:16]
-    for s_idx in starts:
-        depth = 0
-        in_str = False
-        esc = False
-        for i in range(s_idx, len(txt)):
-            ch = txt[i]
-            if in_str:
-                if esc:
-                    esc = False
-                elif ch == "\\":
-                    esc = True
-                elif ch == '"':
-                    in_str = False
-                continue
-            if ch == '"':
-                in_str = True
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    obj = _try(txt[s_idx : i + 1])
-                    if obj is not None:
-                        return obj
-                    break
-    raise ValueError("no valid JSON object found in model output")
-
-
-
-
-
-
-
-
-
-_VISION_MODEL_HINT = "请到右上角『设置』换成支持看图的模型（如 qwen-vl-max、glm-4.5v、gpt-4o-mini）。"
-
-
-def _vision_error(resp: requests.Response, model_name: str, provider: str = "") -> HTTPException:
-    snippet = resp.text[:200].strip()
-    if resp.status_code in (400, 404, 422):
-        if "1210" in snippet or "content.type" in snippet:
-            hint = _vision_model_hint(provider)
-            return HTTPException(
-                status_code=400,
-                detail=f"当前模型「{model_name}」是纯文本模型，不能看图（接口错误 1210）。{hint}。",
-            )
-        return HTTPException(
-            status_code=400,
-            detail=f"当前模型「{model_name}」不支持看图或名称有误。{_VISION_MODEL_HINT}（返回 {resp.status_code}：{snippet}）",
-        )
-    return HTTPException(status_code=502, detail=f"视觉模型返回错误 ({resp.status_code})：{snippet}")
-
-
-
-
 
 
 

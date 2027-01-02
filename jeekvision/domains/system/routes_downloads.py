@@ -22,12 +22,14 @@ from jeekvision.core.engine import (
     run_tela_doctor,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
+from jeekvision.core.modelscan import (
+    _effective_catalog,
+    _normalize_model_dir,
+)
 from jeekvision.app import (
     TASKS,
     _auto_quant_dst_name,
-    _effective_catalog,
     _is_valid_downloaded_model,
-    _normalize_model_dir,
     _partial_cache_dirs,
     _worker_download_models,
     _worker_quantize,
