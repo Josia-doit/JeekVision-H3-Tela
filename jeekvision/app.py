@@ -292,6 +292,78 @@ from jeekvision.core.modelscan import (
     _normalize_model_dir,
 )
 
+from jeekvision.core.conflicts import (
+    TRIAL_ALLOWED_CONFLICT_IDS,
+    _add_conflict,
+    _check_video_vae_requirements,
+    _add_upscale_conflict,
+)
+
+from jeekvision.core.validate_common import (
+    _validate_l0_l2_l3_common,
+)
+
+from jeekvision.core.vram import (
+    _resolve_ref_size,
+    sm75_active,
+    _mp_cap_for_repeat,
+    align32,
+    current_host_ram_gib,
+    cmd_decoded_frames_gib,
+    protective_ram_budget_flag,
+    _format_vram_budget_gb,
+    _compute_streaming_budget,
+    MAX_SAFE_SINGLE_PASS_SECONDS,
+    MAX_RECOMMENDED_WINDOW_FRAMES,
+    _SEG_TIER_TABLE,
+    _SEG_TIER_ABOVE,
+    _segment_target_seconds,
+    estimate_tela_single_pass_gb,
+    estimate_resident_weight_gb,
+    compute_safe_vram_gb,
+    tela_host_reserve_gib,
+    compute_vram_budget_flags,
+    compute_vram_budget_presets,
+)
+
+from jeekvision.core.windows import (
+    evaluate_vram_and_window,
+    compute_window_for_beats,
+    count_h3_windows,
+    count_prompt_window_beats,
+    snap_h3_window_frames,
+    snap_h3_window_overlap,
+    _ceil_h3_window_frames,
+    default_h3_overlap,
+    _latent_lift_size,
+)
+
+from jeekvision.core.loraopts import (
+    PIKA_6STEP_KNOTS,
+    VIGGLE_SWAP_KNOTS,
+    VIGGLE_EDIT_KNOTS,
+    infer_ckpt_precision,
+    infer_ckpt_role,
+    PIN_SKIP_TOKENS,
+    parse_and_validate_pins,
+    pins_list_to_csv,
+    infer_lora_family,
+    _ACCEL_LORA_FAMILIES,
+    _DISTILL_LORA_TOKENS,
+    is_accel_lora,
+    is_distill_accel_lora,
+    infer_lora_role,
+    validate_knots_csv,
+    _accel_lora_speed_rank,
+    pick_fastest_accel_lora,
+    resolve_auto_checkpoint_and_lora,
+    resolve_dwd_adapter,
+    _normalize_lora_gate,
+    _format_lora_spec,
+    _append_extra_loras,
+    resolve_effective_sampler_steps,
+)
+
 
 
 
@@ -465,39 +537,6 @@ def inspect_nvidia_driver(device: int | None = None) -> dict[str, Any]:
 
 
 
-def compute_vram_budget_flags(
-    vram_total_gb: float,
-    vram_policy: str,
-    explicit_budget: str = "",
-    disabled: bool = False,
-) -> list[str]:
-    """Computes exact --vram-budget and --qkv-chunk flags for 6GB~32GB+ GPUs."""
-    # 仅启用 --qkv-chunk auto；--preload-codecs 保持引擎 CLI 默认 off。
-    # 该选项要求 host RAM > 40GB(text=int4)/36GB(text=int8) 且显存预算 > 12GB；
-    # 8G 显存 + 32G 内存下开启会把 Qwen3-VL/VAE 挤进磁盘常驻、把 DiT resident 压到 0/50，
-    # 触发整块权重流式读盘（100% 硬盘活动、加载与文本编码显著变慢）。
-    tail = ["--qkv-chunk", "auto"]
-    # "Not set" mode: never inject a VRAM budget; let the engine decide by itself.
-    if disabled:
-        return tail
-    if explicit_budget:
-        return ["--vram-budget", explicit_budget, *tail]
-    if vram_policy == "low_vram":
-        cap = "4600mb" if 0 < vram_total_gb <= 7.0 else "6gb"
-        return ["--vram-budget", cap, *tail]
-    if vram_total_gb <= 0:
-        return tail
-    if vram_total_gb <= 7.0:
-        return ["--vram-budget", "4600mb", *tail]
-    if vram_total_gb <= 9.0:
-        return ["--vram-budget", "6gb", *tail]
-    if vram_total_gb <= 11.0:
-        return ["--vram-budget", "7gb", *tail]
-    if vram_total_gb <= 13.5:
-        return ["--vram-budget", "9gb", *tail]
-    if vram_total_gb <= 17.5:
-        return ["--vram-budget", "12gb", *tail]
-    return tail
 
 
 
@@ -534,8 +573,6 @@ def compute_vram_budget_flags(
 
 
 
-def sm75_active(gpu_cc: int | None = None) -> bool:
-    return engine_profile(gpu_cc)["sm75"]
 
 
 
@@ -592,27 +629,6 @@ def _serialize_log_params(obj: Any, _depth: int = 0) -> Any:
 
 
 
-def _resolve_ref_size(raw: Any, default: str) -> str:
-    """解析参考图 size 后缀：none=不缩放（裸路径）；auto/空沿用 default；否则规范化为 '<n>mp'（0.2~8mp 限幅）。
-    tela 0.5.20 新增 match/max：match 按生成像素面积缩放（等同 auto 默认行为），
-    max 将短边封顶 2048 且不放大；两者仅对图片参考生效。"""
-    s = str(raw or "").strip().lower()
-    if not s or s in ("auto", "default", "自动", "默认"):
-        return default
-    if s in ("match", "max"):
-        return s
-    if s in ("none", "off", "raw", "original", "不缩放", "原图"):
-        return "none"
-    m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*(?:mp)?", s)
-    if not m:
-        return default
-    try:
-        v = float(m.group(1))
-    except (TypeError, ValueError):
-        return default
-    if not (0.2 <= v <= 8.0):
-        return default
-    return f"{v:g}mp"
 
 
 def _ref_spec(path: str, size: str, prompt_only: bool = False) -> str:
@@ -639,13 +655,6 @@ def _ref_prompt_only(req: Any) -> bool:
     return bool(getattr(req, "ref_prompt_only", False)) and engine_supports("prompt_ref")
 
 
-def _mp_cap_for_repeat(value: str, raw: Any = None) -> str:
-    """镜像编译期参考图 size 规则，仅用于日志诊断：单/双图 0.92mp，多图 0.5mp。"""
-    try:
-        default = "0.92mp" if int(value or 0) <= 2 else "0.5mp"
-    except (TypeError, ValueError):
-        default = "0.92mp"
-    return _resolve_ref_size(raw, default)
 
 
 def _reference_diagnostics(req: Any) -> dict[str, Any]:
@@ -2311,86 +2320,10 @@ app.mount("/static", StaticFiles(directory=str(PACKAGE_DIR / "web")), name="stat
 
 
 
-def align32(val: int) -> int:
-    return max(256, int(round(val / 32.0)) * 32)
 
 
 
 
-def snap_h3_window_frames(raw_frames: int) -> int:
-    """Snaps context window frames onto MiniMax-H3's 17k+5 5-token phase grid (min 73 = 17*4+5)."""
-    k = max(4, int(round((int(raw_frames or 141) - 5) / 17.0)))
-    return 17 * k + 5
-
-
-def default_h3_overlap(window_frames: int) -> int:
-    """Pairs overlap with window frames on the 17k+5 grid: 141→39, 124/90/73→22, larger windows step up."""
-    k = max(4, (int(window_frames or 141) - 5) // 17)
-    j = 2 if k >= 8 else 1
-    if k >= 20:
-        j = 4
-    elif k >= 14:
-        j = 3
-    return 17 * j + 5
-
-
-def snap_h3_window_overlap(raw_overlap: int | None, window_frames: int) -> int:
-    """Snaps context window overlap onto MiniMax-H3's 17j+5 phase grid (min 22, stride = wf-wo = 17m >= 17)."""
-    max_j = max(1, (window_frames - 5) // 17 - 1)
-    base = int(raw_overlap) if raw_overlap else default_h3_overlap(window_frames)
-    j = max(1, min(max_j, int(round((base - 5) / 17.0))))
-    return 17 * j + 5
-
-
-def count_h3_windows(frames: int, window_frames: int, window_overlap: int) -> int:
-    """Exact MiniMax-H3 MultiDiffusion window count for (frames, wf, wo)."""
-    if frames <= window_frames:
-        return 1
-    stride = max(17, window_frames - window_overlap)
-    return 1 + int(math.ceil((frames - window_frames) / float(stride)))
-
-
-def _ceil_h3_window_frames(frames: int) -> int:
-    """Smallest valid MiniMax-H3 17k+5 window size >= frames, to lock a true single-pass render."""
-    k = max(4, int(math.ceil(max(0, int(frames) - 5) / 17.0)))
-    return 17 * k + 5
-
-
-def count_prompt_window_beats(prompt: str) -> int:
-    """Counts explicit Tela MultiDiffusion window beats separated by '||'."""
-    if not prompt or "||" not in prompt:
-        return 1
-    parts = [p.strip() for p in prompt.split("||") if p.strip()]
-    return max(1, len(parts))
-
-
-def compute_window_for_beats(frames: int, n_beats: int, default_overlap: int | None = None) -> tuple[int, int]:
-    """Computes MiniMax-H3 17k+5 (window_frames, window_overlap) so Tela creates exactly n_beats unbroken windows."""
-    if default_overlap is None:
-        default_overlap = default_h3_overlap(snap_h3_window_frames(max(73, frames)))
-    if n_beats <= 1 or frames <= 73:
-        wf = snap_h3_window_frames(max(73, frames))
-        return wf, snap_h3_window_overlap(default_overlap, wf)
-
-    total_k = max(4, (frames - 5) // 17)
-    pref_o = max(1, (snap_h3_window_overlap(default_overlap, frames) - 5) // 17)
-    o_candidates = [pref_o] + [o for o in (2, 1, 3) if o != pref_o]
-
-    for overlap_k in o_candidates:
-        w_start = max(4, overlap_k + 1, int(math.ceil((total_k + (n_beats - 1) * overlap_k) / float(n_beats))))
-        for win_k in (w_start, w_start - 1, w_start + 1):
-            if win_k < max(4, overlap_k + 1):
-                continue
-            wf = 17 * win_k + 5
-            wo = 17 * overlap_k + 5
-            if count_h3_windows(frames, wf, wo) == n_beats:
-                return wf, wo
-
-    overlap_k = 1
-    win_k = max(4, int(math.ceil((total_k + (n_beats - 1) * overlap_k) / float(n_beats))))
-    wf = 17 * win_k + 5
-    wo = snap_h3_window_overlap(17 * overlap_k + 5, wf)
-    return wf, wo
 
 
 _WIN_LABEL_RE = re.compile(
@@ -2420,125 +2353,10 @@ def _detect_requested_window_beats(text: str, seconds: float, explicit_beats: in
     return 1
 
 
-PIKA_6STEP_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
-CZX_15STEP_KNOTS = "1,0.99,0.975,0.95,0.915,0.87,0.81,0.735,0.645,0.545,0.435,0.325,0.22,0.13,0.055,0"
-VIGGLE_SWAP_KNOTS = "1.0,0.990476,0.965243,0.923077,0.8,0.631579,0.0"
-VIGGLE_EDIT_KNOTS = "1.0,0.983607,0.96,0.923077,0.857143,0.705882,0.0"
-
-
-def infer_ckpt_precision(ckpt: str) -> str:
-    low = (ckpt or "").lower()
-    if "nvfp4" in low:
-        return "nvfp4"
-    if "int4" in low or "w4a4" in low or "w4a8" in low:
-        return "int4"
-    if "bf16" in low:
-        return "bf16"
-    return "int8"
-
-
-def infer_ckpt_role(ckpt: str) -> str:
-    low = (ckpt or "").lower()
-    if "ideogram" in low:
-        return "ideogram"  # *0.5.24 Ideogram 4.6 底座：独立路线，不走 H3 采样自检
-    if "viggle" in low or "remake" in low:
-        return "remake_edit" if "edit" in low else "remake_swap"
-    if "image" in low:
-        return "image"
-    if "ref2va" in low or "ref2v" in low or "singularity" in low or "omniref" in low:
-        return "ref2va"
-    return "fl2va"
-
-
-PIN_SKIP_TOKENS = {"none", "off", "-", "x"}
-
-
-def parse_and_validate_pins(raw_pins: str) -> tuple[list[int], str]:
-    """Parses `--pins` CSV into frame indices; -1 marks a reference that stays unpinned."""
-    cleaned = (raw_pins or "").strip()
-    if not cleaned or cleaned.lower() == "off":
-        return [], ""
-    parts = [p.strip() for p in re.split(r"[\s,，]+", cleaned) if p.strip()]
-    vals: list[int] = []
-    seen: set[int] = set()
-    for p in parts:
-        if p.lower() in PIN_SKIP_TOKENS:
-            vals.append(-1)
-            continue
-        if not re.fullmatch(r"\d+", p):
-            return [], f"关键帧号 (--pins) 必须为非负整数或 none（例如 none,0,12），发现无效项：{p}"
-        n = int(p)
-        if n in seen:
-            return [], f"关键帧号 (--pins) 包含重复帧号：{n}"
-        seen.add(n)
-        vals.append(n)
-    return vals, ""
-
-
-def pins_list_to_csv(vals: list[int]) -> str:
-    """Round-trips the parsed list back to tela's `--pins` value."""
-    return ",".join("none" if v < 0 else str(v) for v in vals)
-
-
-def infer_lora_family(lora: str) -> str:
-    low = (lora or "").strip().lower()
-    if low in ("", "none", "auto"):
-        return low or "none"
-    if "codecopsd" in low:
-        return "codecopsd"
-    if "dwd" in low or "pi_h3" in low:
-        return "dwd"
-    if "fl2v_turbo_8step" in low or "lightx2v" in low:
-        return "lightx2v"
-    if "pika" in low:
-        return "pika_8step" if "8step" in low else "pika"
-    return "style"
-
-
-_ACCEL_LORA_FAMILIES = {"lightx2v", "pika", "pika_8step"}
 # 加速/蒸馏 LoRA 的文件名特征（含 4step/8step turbo）。用于红线拦截：
 # 凡是走蒸馏步数的加速 LoRA，都不允许挂在原生 H3-Image（内置 6 步 PDD）上。
 # 注意：不把裸 "turbo" 当特征——Z-Image-Turbo 等风格 LoRA 名字里也有 turbo。
 # 加速 LoRA 必带 4step/8step，或家族已是 lightx2v/pika，或 turbo 与 h3/fl2v/ref2v 同现。
-_DISTILL_LORA_TOKENS = ("4step", "4_step", "8step", "8_step")
-
-
-def is_accel_lora(name: str) -> bool:
-    """Only distilled/acceleration LoRAs may be auto-selected; style LoRAs are never auto-attached."""
-    return infer_lora_family(name) in _ACCEL_LORA_FAMILIES
-
-
-def is_distill_accel_lora(name: str) -> bool:
-    """True for any distilled/acceleration LoRA, including fl2v/ref2v turbo 4step.
-
-    Unlike ``infer_lora_family`` (which drives sampler/step inference and must keep
-    the 4step→4-step semantic), this is a permissive detector used only by guardrails:
-    a 4step turbo must never be attached to the native H3-Image base.
-    """
-    low = (name or "").strip().lower()
-    if low in ("", "none", "auto"):
-        return False
-    if infer_lora_family(low) in _ACCEL_LORA_FAMILIES:
-        return True
-    if any(t in low for t in _DISTILL_LORA_TOKENS):
-        return True
-    # turbo + H3 加速上下文（fl2v/ref2v/anyflow/h3），排除 Z-Image-Turbo 之类风格 LoRA。
-    return "turbo" in low and any(x in low for x in ("h3", "fl2v", "ref2v", "anyflow"))
-
-
-def infer_lora_role(lora: str) -> str:
-    low = (lora or "").strip().lower()
-    if low in ("", "none", "auto"):
-        return "any"
-    if "codecopsd" in low:
-        return "codecopsd"
-    if "dwd" in low or "pi_h3" in low:
-        return "dwd_adapter"
-    if "fl2v" in low:
-        return "fl2va"
-    if "ref2v" in low:
-        return "ref2va"
-    return "any"
 
 
 def resolve_video_size(aspect: str, mp: str, fallback_size: str = "") -> str:
@@ -2571,26 +2389,6 @@ def resolve_video_size(aspect: str, mp: str, fallback_size: str = "") -> str:
     return VIDEO_SIZE_MAP["0.98"]["16:9"]
 
 
-def validate_knots_csv(raw_knots: str) -> str:
-    """Validates strictly decreasing sigma knots in [0.0, 1.0] with >= 2 points."""
-    cleaned = (raw_knots or "").strip()
-    if not cleaned:
-        return ""
-    parts = [p.strip() for p in re.split(r"[\s,，]+", cleaned) if p.strip()]
-    if len(parts) < 2:
-        raise RuntimeError("手动 Sigmas (--knots) 至少需要 2 个递减数值（例如 1.0, 0.5, 0.0）。")
-    vals: list[float] = []
-    for p in parts:
-        try:
-            v = float(p)
-        except ValueError as exc:
-            raise RuntimeError(f"手动 Sigmas 包含无效数字：{p}") from exc
-        if v < 0.0 or v > 1.0:
-            raise RuntimeError(f"手动 Sigmas 数值必须在 [0, 1] 范围内，发现越界值：{v}")
-        if vals and v >= vals[-1]:
-            raise RuntimeError(f"手动 Sigmas 必须严格递减（{vals[-1]} 之后不能出现 {v}）。")
-        vals.append(v)
-    return ",".join(f"{v:g}" for v in vals)
 
 
 def parse_extra_cli_args(raw: str) -> list[str]:
@@ -2609,265 +2407,6 @@ def parse_extra_cli_args(raw: str) -> list[str]:
     return out
 
 
-def _accel_lora_speed_rank(name: str) -> int:
-    """0=4步最快，1=Pika 6步，2=8步/LightX2V，3=其它加速 LoRA。"""
-    low = (name or "").lower()
-    if "4step" in low or "4_step" in low:
-        return 0
-    fam = infer_lora_family(low)
-    if fam == "pika":
-        return 1
-    if "8step" in low or "8_step" in low or fam in ("lightx2v", "pika_8step"):
-        return 2
-    return 3
-
-
-def pick_fastest_accel_lora(loras: list[dict[str, Any]], ckpt_name: str = "", prefer_role: str = "", prefer_steps: int = 0) -> str:
-    """按已安装加速 LoRA 从最快到最慢逐级降级：4步 → 6步 → 8步，一个都没装则返回空串。
-
-    prefer_steps 指定步数偏好（4/6/8，新手模式画质/速度优先用）时：
-    先保证底座角色匹配，其次匹配偏好步数，最后按速度排序。
-    """
-    cands = []
-    for l in (loras or []):
-        fn = str(l.get("filename") or "").strip()
-        if not fn or not is_distill_accel_lora(fn):
-            continue
-        if infer_lora_role(fn) in ("codecopsd", "dwd_adapter"):
-            continue  # 码流适配器与 DWD 适配器不是步数加速 LoRA
-        cands.append(fn)
-    if not cands:
-        return ""
-    want = infer_ckpt_role(ckpt_name) or prefer_role or ""
-    step_pref = int(prefer_steps or 0)
-
-    def _step_hit(fn: str) -> bool:
-        r = _accel_lora_speed_rank(fn)
-        return (step_pref == 4 and r == 0) or (step_pref == 6 and r == 1) or (step_pref == 8 and r == 2)
-
-    if step_pref in (4, 6, 8):
-        return sorted(
-            cands,
-            key=lambda fn: (
-                0 if (want and infer_lora_role(fn) == want) else 1,
-                0 if _step_hit(fn) else 1,
-                _accel_lora_speed_rank(fn),
-                fn.lower(),
-            ),
-        )[0]
-    return sorted(
-        cands,
-        key=lambda fn: (_accel_lora_speed_rank(fn), 0 if (want and infer_lora_role(fn) == want) else 1, fn.lower()),
-    )[0]
-
-
-def resolve_auto_checkpoint_and_lora(
-    models_dir: str,
-    requested_ckpt: str,
-    requested_lora: str,
-    prefer_role: str,  # "ref2va" | "fl2va" | "image"
-    gpu_cc: int = 0,
-    *,
-    prefer_precision: str = "",
-    allow_missing_for_preview: bool = False,
-    auto_accel_ladder: bool = False,
-    force_accel: bool = False,
-    prefer_lora_steps: int = 0,
-) -> tuple[str, str]:
-    """Resolves 'auto' checkpoint/LoRA while 100% respecting any explicit user selection."""
-    scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
-    dits = scan.get("available_dit", [])
-    loras = scan.get("available_loras", [])
-
-    def _pick_dit(role: str) -> str:
-        cands = [d for d in dits if d["role"] == role]
-        # 列表按「未剪枝优先」展示，但自动选模仍优先剪枝版并按既有精度优先级挑，结果不受展示排序影响。
-        pruned = [d for d in cands if not d.get("unpruned")] or cands
-        if prefer_precision:
-            p_hit = next((d["filename"] for d in pruned if d.get("precision") == prefer_precision), "")
-            if not p_hit:
-                p_hit = next((d["filename"] for d in cands if d.get("precision") == prefer_precision), "")
-            if p_hit:
-                return p_hit
-        prec_order = ({"nvfp4": 0, "int4": 1, "int8": 2, "bf16": 3, "w4a8": 8}
-                      if gpu_cc >= 120 else {"int4": 0, "int8": 1, "bf16": 2, "nvfp4": 9, "w4a8": 8})
-        ordered = sorted(pruned, key=lambda d: (prec_order.get(d.get("precision"), 9), d["filename"].lower()))
-        return ordered[0]["filename"] if ordered else ""
-
-    if not requested_ckpt or requested_ckpt == "auto":
-        if prefer_role == "fl2va":
-            picked = _pick_dit("fl2va") or _pick_dit("ref2va")
-        elif prefer_role == "ref2va":
-            picked = _pick_dit("ref2va") or _pick_dit("fl2va")
-        elif prefer_role == "remake_swap":
-            picked = _pick_dit("remake_swap")
-        elif prefer_role == "remake_edit":
-            picked = _pick_dit("remake_edit")
-        else:
-            picked = _pick_dit("image") or _pick_dit("ref2va") or _pick_dit("fl2va") or (dits[0]["filename"] if dits else "")
-        final_ckpt = picked
-    else:
-        final_ckpt = requested_ckpt
-
-    if not final_ckpt:
-        if allow_missing_for_preview:
-            fallback_map = {
-                "fl2va": "minimax-h3-fl2va-nvfp4.safetensors" if gpu_cc >= 120 else "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-                "ref2va": "minimax-h3-ref2va-nvfp4.safetensors" if gpu_cc >= 120 else "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-                "remake_swap": "viggle_remake_swap_pruned_int8_convrot.safetensors",
-                "remake_edit": "viggle_remake_edit_pruned_int8_convrot.safetensors",
-                "image": "minimax-h3-image-nvfp4.safetensors" if gpu_cc >= 120 else "minimax-h3-image-int4.safetensors",
-            }
-            final_ckpt = fallback_map.get(prefer_role, fallback_map["fl2va"])
-        elif prefer_role in ("remake_swap", "remake_edit"):
-            need_name = "viggle_remake_edit_pruned_int8_convrot.safetensors" if prefer_role == "remake_edit" else "viggle_remake_swap_pruned_int8_convrot.safetensors"
-            raise RuntimeError(f"未检测到 Viggle Remake 底座 ({need_name})，请先在顶部『模型管理』下载 Viggle Remake 模型。")
-        else:
-            raise RuntimeError("未检测到可用的 MiniMax-H3 主模型，请先在顶部『模型管理』下载或关联 ComfyUI 目录。")
-
-    # 用户明确指定了底座时不再自动叠加加速 LoRA；只有底座仍是 auto（自动匹配最佳底座）才做自动匹配。
-    ckpt_explicit = bool((requested_ckpt or "").strip()) and requested_ckpt != "auto"
-    lora_auto = (not (requested_lora or "").strip()) or (requested_lora or "").strip() == "auto"
-    if ckpt_explicit and lora_auto:
-        return final_ckpt, "none"
-
-    req_lora = (requested_lora or "auto").strip()
-    if req_lora == "auto_lightx2v":
-        matched = next((l["filename"] for l in loras if "fl2v_turbo_8step" in l["filename"].lower()), "")
-        if not matched:
-            matched = next((l["filename"] for l in loras if l["role"] == "fl2va" and is_accel_lora(l["filename"])), "")
-        final_lora = matched or "none"
-    elif req_lora == "auto_pika":
-        role_want = "fl2va" if "fl2va" in final_ckpt.lower() else "ref2va"
-        matched = next(
-            (l["filename"] for l in loras if "pika" in l["filename"].lower() and l["role"] == role_want),
-            "",
-        )
-        if not matched:
-            matched = next((l["filename"] for l in loras if l["role"] == role_want and is_accel_lora(l["filename"])), "")
-        final_lora = matched or "none"
-    elif not req_lora or req_lora == "auto":
-        ckpt_low = final_ckpt.lower()
-        if "image" in ckpt_low:
-            final_lora = "none"
-        elif prefer_lora_steps in (4, 6, 8) and "image" not in ckpt_low:
-            # 新手模式画质/速度优先：按指定步数挑加速 LoRA（角色匹配优先，其次步数）。
-            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role, prefer_steps=int(prefer_lora_steps)) or "none"
-        elif auto_accel_ladder:
-            # 仅数字人自动选模启用速度阶梯：按已安装加速 LoRA 从 4 步 → 6 步 → 8 步逐级降级，
-            # 同档优先匹配底座角色；一个都没装时返回 none，由前端/日志给出提示。
-            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role) or "none"
-        elif "fl2va" in ckpt_low:
-            matched = next((l["filename"] for l in loras if "fl2v_turbo_8step" in l["filename"].lower()), "")
-            if not matched:
-                matched = next((l["filename"] for l in loras if l["role"] == "fl2va" and is_accel_lora(l["filename"])), "")
-            final_lora = matched or "none"
-        else:
-            if prefer_role == "fl2va":
-                final_lora = "none"
-            else:
-                matched = next((l["filename"] for l in loras if l["role"] == "ref2va" and is_accel_lora(l["filename"])), "")
-                final_lora = matched or "none"
-        # 新手模式兜底：跨角色自动选底座（如 16G+ 的 int8 Ref2VA 被 FL2VA 复用）时，
-        # 原逻辑会返回 none 导致 25 步整段直出；强制从已安装加速 LoRA 中按角色优先级挑选。
-        if force_accel and final_lora == "none" and "image" not in ckpt_low:
-            final_lora = pick_fastest_accel_lora(loras, final_ckpt, prefer_role) or "none"
-    else:
-        final_lora = req_lora
-
-    return final_ckpt, final_lora
-
-
-def resolve_dwd_adapter(models_dir: str, requested_dwd: str, gpu_cc: int = 0) -> str:
-    raw = (requested_dwd or "").strip()
-    if not raw or raw.lower() == "none":
-        return ""
-    if raw.lower() == "auto_pih3":
-        scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
-        dwds = scan.get("available_dwd_adapters", [])
-        return dwds[0]["filename"] if dwds else ""
-    return raw
-
-
-def _normalize_lora_gate(sigma_range: str = "", blocks_spec: str = "") -> tuple[str, str]:
-    """0.6.3 LoRA 门控归一化：:sigma=<lo>..<hi>（闭区间 [0,1]）与 :blocks=<spec>（如 0..41 / 0,5..12）。
-    非法或空字符串返回空串，保证老请求零影响。"""
-    s = (sigma_range or "").strip().lower().replace("：", ":")
-    if s.startswith(":sigma="):
-        s = s[7:]
-    elif s.startswith("sigma="):
-        s = s[6:]
-    sigma = ""
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*\.\.\s*(\d+(?:\.\d+)?)", s)
-    if m:
-        lo, hi = float(m.group(1)), float(m.group(2))
-        if 0.0 <= lo <= hi <= 1.0:
-            sigma = f":sigma={lo:g}..{hi:g}"
-    b = (blocks_spec or "").strip().lower().replace("：", ":")
-    if b.startswith(":blocks="):
-        b = b[8:]
-    elif b.startswith("blocks="):
-        b = b[7:]
-    b = b.replace(" ", "")
-    blocks = ""
-    if re.fullmatch(r"\d+(?:\.\.\d+)?(?:,\d+(?:\.\.\d+)?)*", b):
-        blocks = f":blocks={b}"
-    return sigma, blocks
-
-
-def _format_lora_spec(
-    lora_file: str, strength: float, lora_mode: str, is_lowbit_ckpt: bool,
-    sigma_range: str = "", blocks_spec: str = "",
-) -> str:
-    s = max(0.0, min(2.0, float(strength if strength is not None else 1.0)))
-    mode = (lora_mode or "auto").strip().lower()
-    # Hard engine rule (tela.dll): pre-quantized NVFP4/INT4 checkpoints NEVER support :fold
-    if is_lowbit_ckpt:
-        mode = "branch"
-    sigma, blocks = _normalize_lora_gate(sigma_range, blocks_spec) if engine_supports("lora_gating") else ("", "")
-    # 官方 0.6.3 约束：:sigma= 仅 :branch；:blocks= 仅 :fold/:branch（:ref 不支持）。
-    if sigma and mode == "ref":
-        sigma = ""
-    if sigma:
-        mode = "branch"
-    if blocks and mode == "ref":
-        blocks = ""
-    base = f"{lora_file}:{s:g}:{mode}" if mode in ("branch", "fold", "ref") else f"{lora_file}:{s:g}"
-    return f"{base}{sigma}{blocks}"
-
-
-def _append_extra_loras(
-    cmd: list[str], req: Any, is_lowbit_ckpt: bool, cfg: dict[str, Any] | None = None, limit: int = 6
-) -> None:
-    """Append stacked LoRAs beyond the built-in primary/secondary slots.
-
-    tela's --lora flag is repeatable. Existing `lora`/`lora2` fields stay intact
-    for backward compatibility; `loras` carries the full ordered stack.
-    Stacked LoRAs may live in any attached model dir, so resolve each to an
-    absolute path via abs_model_path before building the spec.
-    """
-    extra = getattr(req, "loras", None) or []
-    if not isinstance(extra, list):
-        return
-    mode = getattr(req, "lora_mode", "auto")
-    added = 0
-    primary = str(getattr(req, "lora", "") or "").strip().lower()
-    secondary = str(getattr(req, "lora2", "") or "").strip().lower()
-    cfg = cfg or {}
-    for item in extra[:limit]:
-        if not isinstance(item, dict):
-            continue
-        fname = str(item.get("file") or item.get("filename") or "").strip()
-        low = fname.lower()
-        if not fname or low in ("none", "auto", "") or low in (primary, secondary):
-            continue
-        if infer_lora_family(fname) in ("codecopsd", "dwd"):
-            continue
-        resolved = abs_model_path(fname, cfg, "loras")
-        spec = _format_lora_spec(resolved, float(item.get("strength", 1.0) or 1.0), mode, is_lowbit_ckpt)
-        cmd.extend(["--lora", spec])
-        added += 1
-    return None
 
 
 def resolve_chain_upscaler_spec(
@@ -2968,68 +2507,6 @@ def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = N
     return cmd
 
 
-def tela_host_reserve_gib(total_gib: float) -> float:
-    """tela 0.5.26 os.h: min(total/4, clamp(total/8, 0.5GiB, 4GiB))."""
-    if total_gib <= 0:
-        return 0.0
-    return min(total_gib / 4.0, max(0.5, min(total_gib / 8.0, 4.0)))
-
-
-def current_host_ram_gib() -> tuple[float, float]:
-    """Returns (available, total) GiB from Win32 GlobalMemoryStatusEx; (0, 0) if unavailable."""
-    if os.name != "nt":
-        return (0.0, 0.0)
-    try:
-        import ctypes
-
-        class _MemoryStatusEx(ctypes.Structure):
-            _fields_ = [
-                ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-            ]
-
-        st = _MemoryStatusEx()
-        st.dwLength = ctypes.sizeof(_MemoryStatusEx)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
-            gib = float(1 << 30)
-            return (st.ullAvailPhys / gib, st.ullTotalPhys / gib)
-    except Exception:
-        pass
-    return (0.0, 0.0)
-
-
-def cmd_decoded_frames_gib(cmd: list[str]) -> float:
-    """Estimates the RGB host RAM buffer that tela's decode precheck requires (GiB)."""
-    try:
-        frames = 0
-        w = h = 0
-        for i, tok in enumerate(cmd):
-            if tok == "--frames" and i + 1 < len(cmd):
-                frames = int(cmd[i + 1])
-            elif tok == "--size" and i + 1 < len(cmd) and "x" in str(cmd[i + 1]).lower():
-                a, b = str(cmd[i + 1]).lower().split("x", 1)
-                w, h = int(a), int(b)
-        if frames > 0 and w > 0 and h > 0:
-            return frames * w * h * 3.0 / float(1 << 30)
-    except (ValueError, TypeError, IndexError):
-        pass
-    return 0.52
-
-
-def protective_ram_budget_flag(total_gib: float) -> str:
-    """Lower-total host RAM budget that cuts tela's reserve when system RAM is tight.
-
-    `--ram-budget` is a hard cap on tela's view of host RAM (os/mem.cpp), NOT extra RAM:
-    setting it to ~0.6x physical lowers reserve (32G: 3.99 -> 2.38GiB) so the 0.5.26
-    decode precheck passes, at the cost of more paging. Never enable on healthy machines.
-    """
-    if total_gib <= 0:
-        return ""
-    gb = max(4, min(int(round(total_gib * 0.6)), 24))
-    return f"{gb}gb"
 
 
 def with_ram_budget(cmd: list[str], flag: str) -> list[str]:
@@ -3492,18 +2969,6 @@ _LATENT_UPSCALER_AUTO_CANDIDATES = {
 }
 
 
-def _latent_lift_size(canvas_wh: str, scale: float) -> str:
-    """画布尺寸（=一采）× 倍数 → 32 对齐的二采尺寸。四舍五入用 floor(x+0.5)，避开 Python 银行家舍入。"""
-    try:
-        w, h = [int(x) for x in str(canvas_wh).lower().replace("*", "x").split("x")]
-        s = float(scale)
-        if w <= 0 or h <= 0 or s <= 1:
-            return ""
-        lw = max(64, int(math.floor(w * s / 32 + 0.5)) * 32)
-        lh = max(64, int(math.floor(h * s / 32 + 0.5)) * 32)
-        return f"{lw}x{lh}"
-    except (ValueError, TypeError, IndexError):
-        return ""
 
 
 def resolve_latent_upscale_spec(req: Any, cfg: dict[str, Any], doc: dict[str, Any], conflicts: list[dict[str, Any]], *, canvas_size: str = "") -> tuple[str, str]:
@@ -3925,380 +3390,8 @@ def select_quant_and_lora_flags(
     return flags
 
 
-def estimate_resident_weight_gb(precision: str, dit_quant: str = "auto") -> float:
-    dq = (dit_quant or "auto").strip().lower()
-    eff = precision if dq in ("", "auto") else ("int4" if dq in ("w4a8", "w4a4", "int4") else ("nvfp4" if dq.startswith("nvfp4") else dq))
-    if eff == "bf16":
-        return 42.0
-    if eff == "int8":
-        return 24.2
-    if eff == "nvfp4":
-        return 13.8
-    return 12.8
 
 
-def _format_vram_budget_gb(gb: float) -> str:
-    """Formats a GiB budget into a valid Tela --vram-budget flag (e.g., 6gb, 4600mb, 24gb)."""
-    val = max(4.0, float(gb))
-    if abs(val - round(val)) < 0.05:
-        return f"{int(round(val))}gb"
-    mb = max(4096, int((val * 1024.0) // 100.0) * 100)
-    return f"{mb}mb"
-
-
-def compute_safe_vram_gb(vram_total_gb: float, vram_free_gb: float = 0.0) -> float:
-    """Computes realistic safe VRAM ceiling after Windows desktop reserve & safety cushion."""
-    if vram_total_gb <= 0:
-        return 0.0
-    if vram_total_gb >= 28.0:
-        idle_desktop_reserve, safety_pad = 3.2, 0.8
-    elif vram_total_gb >= 20.0:
-        idle_desktop_reserve, safety_pad = 2.8, 0.8
-    elif vram_total_gb >= 14.0:
-        idle_desktop_reserve, safety_pad = 2.2, 0.8
-    elif vram_total_gb >= 9.5:
-        idle_desktop_reserve, safety_pad = 1.8, 0.6
-    elif vram_total_gb > 7.0:
-        idle_desktop_reserve, safety_pad = 1.2, 0.5
-    else:
-        idle_desktop_reserve, safety_pad = 1.1, 0.4
-    idle_avail_gb = max(3.5, vram_total_gb - idle_desktop_reserve)
-    if vram_free_gb > 0 and vram_free_gb >= vram_total_gb * 0.45:
-        return round(max(3.5, min(idle_avail_gb, vram_free_gb) - safety_pad), 1)
-    return round(max(3.5, idle_avail_gb - safety_pad), 1)
-
-
-def compute_vram_budget_presets(vram_total_gb: float, vram_free_gb: float = 0.0) -> dict[str, Any]:
-    """Computes real-hardware Low / Recommended / High block-streaming safety lines for any GPU (6GB~96GB)."""
-    total = max(0.0, float(vram_total_gb or 0.0))
-    safe = compute_safe_vram_gb(total, vram_free_gb)
-    if total <= 0:
-        return {
-            "vram_total_gb": 0.0,
-            "safe_vram_gb": 0.0,
-            "low_gb": 6.0, "low_flag": "6gb",
-            "recommended_gb": 12.0, "recommended_flag": "12gb",
-            "high_gb": 16.0, "high_flag": "16gb",
-            "min_custom_gb": 4.0,
-            "max_custom_gb": 24.0,
-        }
-
-    if total <= 7.0:
-        rec_gb = 4.5 if safe >= 4.4 else (4.2 if safe >= 4.1 else 4.0)
-        low_gb = 4.0
-        high_gb = round(min(total - 0.8, 5.0), 1)
-    elif total <= 9.0:
-        rec_gb = 6.0 if safe >= 5.9 else 5.0
-        low_gb = 4.5
-        high_gb = round(min(total - 1.2, 6.8), 1)
-    elif total <= 11.0:
-        rec_gb = float(max(6, min(8, int(math.floor(safe))))) if safe > 0 else 7.0
-        low_gb = 5.5
-        high_gb = round(min(total - 1.5, 8.5), 1)
-    elif total <= 13.5:
-        rec_gb = float(max(7, min(9, int(math.floor(safe))))) if safe > 0 else 9.0
-        low_gb = 6.5
-        high_gb = round(min(total - 1.5, 10.5), 1)
-    elif total <= 17.5:
-        rec_gb = float(max(10, min(12, int(math.floor(safe - 0.5))))) if safe > 0 else 12.0
-        low_gb = 8.0
-        high_gb = round(min(total - 2.0, 14.0), 1)
-    elif total <= 27.5:
-        rec_gb = float(max(12, min(int(math.floor(safe - 2.0)), int(math.floor(total - 6.0)))))
-        low_gb = float(max(10, int(round(rec_gb * 0.67))))
-        high_gb = float(max(rec_gb + 1.0, int(math.floor(total - 3.0))))
-    else:
-        rec_gb = float(max(16, min(int(math.floor(safe - 3.0)), int(math.floor(total - 7.0)))))
-        low_gb = float(max(12, int(round(rec_gb * 0.75))))
-        high_gb = float(max(rec_gb + 2.0, int(math.floor(total - 4.5))))
-
-    low_gb = max(4.0, min(low_gb, rec_gb))
-    high_gb = max(rec_gb, high_gb)
-    max_custom_gb = round(max(high_gb, total - (0.5 if total <= 13.5 else 1.3)), 1)
-    return {
-        "vram_total_gb": round(total, 1),
-        "safe_vram_gb": safe,
-        "low_gb": round(low_gb, 1),
-        "low_flag": _format_vram_budget_gb(low_gb),
-        "recommended_gb": round(rec_gb, 1),
-        "recommended_flag": _format_vram_budget_gb(rec_gb),
-        "high_gb": round(high_gb, 1),
-        "high_flag": _format_vram_budget_gb(high_gb),
-        "min_custom_gb": 4.0,
-        "max_custom_gb": max_custom_gb,
-    }
-
-
-def _compute_streaming_budget(
-    vram_total_gb: float,
-    safe_vram_gb: float,
-    vram_policy: str,
-    est_active_gb: float,
-    *,
-    vram_free_gb: float = 0.0,
-    vram_budget_mode: str = "recommended",
-    vram_budget_custom_gb: float = 0.0,
-) -> tuple[str, float, bool, str]:
-    """Computes adaptive block-streaming --vram-budget across ALL GPU tiers (6GB~96GB), honoring manual safety lines.
-    Returns (budget_flag_str, budget_gb, anti_wddm_triggered, resolved_mode)."""
-    presets = compute_vram_budget_presets(vram_total_gb, vram_free_gb)
-    bmode = (vram_budget_mode or "recommended").strip().lower()
-    if bmode not in ("off", "recommended", "low", "high", "custom"):
-        bmode = "recommended"
-
-    # "Not set": skip the safety line entirely and let the engine choose.
-    if bmode == "off":
-        return "", 0.0, False, "off"
-
-    # Explicit user custom GB safety line (always enforced!)
-    if bmode == "custom" and float(vram_budget_custom_gb or 0.0) >= 4.0:
-        gb = float(vram_budget_custom_gb)
-        if vram_total_gb > 0:
-            gb = min(float(presets["max_custom_gb"]), max(4.0, round(gb, 1)))
-        else:
-            gb = max(4.0, round(gb, 1))
-        return _format_vram_budget_gb(gb), gb, False, "custom"
-
-    # Explicit "low" conservative safety line (always enforced to reserve headroom for desktop/multitasking)
-    if bmode == "low":
-        return presets["low_flag"], float(presets["low_gb"]), False, "low"
-
-    # Explicit low_vram policy
-    if vram_policy == "low_vram":
-        if 0 < vram_total_gb <= 7.0:
-            return "4600mb", 4.5, False, "low"
-        return "6gb", 6.0, False, "low"
-
-    if vram_total_gb <= 0:
-        return "", 0.0, False, bmode
-
-    # Explicit "high" aggressive safety line (pushes closer to physical VRAM ceiling for max resident blocks)
-    if bmode == "high":
-        hi_gb = float(presets["high_gb"])
-        if vram_total_gb <= 13.5:
-            return presets["high_flag"], hi_gb, False, "high"
-        if est_active_gb > hi_gb:
-            return presets["high_flag"], hi_gb, True, "high"
-        return "", 0.0, False, "high"
-
-    # Default "recommended" safety line
-    rec_gb = float(presets["recommended_gb"])
-    if vram_total_gb <= 13.5:
-        return presets["recommended_flag"], rec_gb, False, "recommended"
-    if safe_vram_gb <= 0 or est_active_gb > safe_vram_gb:
-        return presets["recommended_flag"], rec_gb, True, "recommended"
-    return "", 0.0, False, "recommended"
-
-
-def evaluate_vram_and_window(
-    *,
-    vram_total_gb: float,
-    vram_free_gb: float,
-    commit_avail_gb: float,
-    ckpt_precision: str,
-    dit_quant: str,
-    ram_total_gb: float = 0.0,
-    ram_avail_gb: float = 0.0,
-    width: int,
-    height: int,
-    frames: int,
-    is_image: bool,
-    is_swap: bool,
-    has_video_ref: bool,
-    ref_img_count: int,
-    cfg: float,
-    spark_off: bool,
-    spark_warmup: float | None,
-    has_dwd: bool,
-    window_mode: str,
-    window_frames: int,
-    window_overlap: int | None,
-    vram_policy: str,
-    te_file: str = "",
-    prompt_beats: int = 1,
-    vram_budget_mode: str = "recommended",
-    vram_budget_custom_gb: float = 0.0,
-) -> dict[str, Any]:
-    """L4 + L5 real-VRAM planner: single-pass by default across 6GB~96GB GPUs using adaptive 50-block streaming
-    (--vram-budget + --qkv-chunk auto + --preload-codecs off on <=13.5GB); supports manual Low/Recommended/High/Custom
-    safety lines. Context windowing for video generation ONLY activates via explicit '||' prompt beats or manual mode."""
-    mp_val = (max(256, width) * max(256, height)) / 1_000_000.0
-    dur = max(0.5, frames / 24.0) if not is_image else 1.0
-    resident_wt_gb = estimate_resident_weight_gb(ckpt_precision, dit_quant)
-    n_beats = max(1, int(prompt_beats or 1))
-
-    safe_vram_gb = compute_safe_vram_gb(vram_total_gb, vram_free_gb)
-
-    def _est_act_gb(seg_dur: float) -> float:
-        if is_image:
-            cfg_m = 1.55 if cfg > 1.0 else 1.0
-            ref_m = 1.25 if ref_img_count >= 3 else (1.10 if ref_img_count >= 1 else 1.0)
-            return round((0.8 + 0.25 * mp_val) * cfg_m * ref_m, 2)
-        mp_sec = mp_val * max(1.0, seg_dur)
-        dense_m = 1.45 if (spark_off or (spark_warmup is not None and spark_warmup >= 0.1 and mp_sec >= 5.0)) else 1.0
-        cfg_m = 1.65 if cfg > 1.0 else 1.0
-        ref_m = 1.25 if (is_swap or has_video_ref or ref_img_count >= 3) else (1.10 if ref_img_count >= 1 else 1.0)
-        return round((0.75 + 0.42 * mp_sec) * dense_m * cfg_m * ref_m, 2)
-
-    est_single_act_gb = _est_act_gb(dur)
-    est_single_pass_gb = round(resident_wt_gb + est_single_act_gb, 1)
-
-    wf = snap_h3_window_frames(window_frames)
-    wo = snap_h3_window_overlap(window_overlap, wf)
-
-    use_window = False
-    auto_windowed = False
-    single_pass_exceeds = bool(safe_vram_gb > 0 and est_single_pass_gb > safe_vram_gb)
-
-    if not is_image:
-        if window_mode == "manual":
-            use_window = True
-        elif window_mode == "auto":
-            if is_swap:
-                # 与视频生成共用同一套自动分段判据（predict_auto_beats 的显存档位/时长预测），
-                # 完整视频跑起来太长时按 beats 切窗；关掉胶囊开关则 window_mode=off 整段直出。
-                can_split = frames > wf and not has_dwd
-                if can_split and n_beats >= 2:
-                    wf, wo = compute_window_for_beats(frames, n_beats, wo)
-                    use_window = True
-                    auto_windowed = True
-            else:
-                # 智能模式：段数由 predict_auto_beats 按时长/显存预测后经 prompt_beats 传入；
-                # 预测 >=2 段才切窗，单段剧情一律整段一次直出（用户提示词里的 || 已被屏蔽，不参与决策）。
-                # 长视频靠 --vram-budget 按块流式护航，绝不主动切窗重复同一段剧情。
-                if n_beats >= 2 and not has_dwd and frames > 73:
-                    wf, wo = compute_window_for_beats(frames, n_beats, wo)
-                    use_window = True
-                    auto_windowed = True
-
-    actual_windows = count_h3_windows(frames, wf, wo) if use_window else 1
-    win_dur = wf / 24.0
-    est_window_act_gb = _est_act_gb(win_dur)
-    est_window_gb = round(resident_wt_gb + est_window_act_gb, 1)
-    est_active_gb = est_window_gb if use_window else est_single_pass_gb
-    est_active_act_gb = est_window_act_gb if use_window else est_single_act_gb
-
-    # L5 Adaptive Block-Streaming --vram-budget (honors Low / Recommended / High / Custom safety lines)
-    vram_budget, vram_budget_gb, anti_wddm_triggered, resolved_bmode = _compute_streaming_budget(
-        vram_total_gb,
-        safe_vram_gb,
-        vram_policy,
-        est_active_gb,
-        vram_free_gb=vram_free_gb,
-        vram_budget_mode=vram_budget_mode,
-        vram_budget_custom_gb=vram_budget_custom_gb,
-    )
-    custom_near_ceiling = bool(
-        resolved_bmode == "custom" and vram_total_gb > 0 and vram_budget_gb > 0 and vram_budget_gb >= vram_total_gb - 1.5
-    )
-
-    # 单段剧情长视频（无 '||' 且用户未主动切窗）不分段时，主动把整段帧数锁进一个窗口，
-    # 阻止 tela.exe 在 --vram-budget 下静默开启内部 MultiDiffusion 并把同一提示词套到每个
-    # 窗口重演（"using the full prompt for all N windows"）——这是前后半段剧情重复的根源。
-    # 仅长于 22f、且在安全直出时长内、且已注入显存预算时才锁；窗口帧数对齐 H3 17k+5 网格。
-    single_pass_lock_wf = 0
-    if (
-        not is_image
-        and not use_window
-        and n_beats <= 1
-        and frames > 22
-        and frames / 24.0 <= 22.0
-        and not is_swap
-        and not has_video_ref
-        and vram_budget_gb > 0
-    ):
-        single_pass_lock_wf = _ceil_h3_window_frames(frames)
-
-    # Non-streamable working floor (resident=0: keep_mib + 2-block ring + activations)
-    eff_prec = ckpt_precision
-    dq_low = (dit_quant or "auto").strip().lower()
-    if dq_low in ("w4a8", "w4a4", "int4"):
-        eff_prec = "int4"
-    elif dq_low.startswith("nvfp4"):
-        eff_prec = "nvfp4"
-    elif dq_low in ("int8", "bf16"):
-        eff_prec = dq_low
-    keep_ring_gb = 4.5 if eff_prec == "bf16" else (3.1 if eff_prec == "int8" else 2.2)
-    # 块流式底噪：低比特底座在 Spark 稀疏注意力下激活近似恒定（官方实测 0.966MP×8s
-    # 峰值仅 2.69~2.82GiB），不能沿用 bf16 的 0.42*MP*秒 上界系数，否则 0.97MP 会被
-    # 误判超预算。按精度分支取系数：INT4/NVFP4 → 实测档（低）；INT8 → 中间档；
-    # bf16 → 保留原保守上界。人物替换多参考仍叠加 ref_m，维持保守。
-    # 块流式底噪按「实际单段时长」估算：分段后每个窗口独立跑，底噪只跟单段相关，
-    # 绝不能拿整段 dur 估——否则 15s 分 3 段（每段约 5s）却按 15s 算出虚高底噪，
-    # 明明已分段还误报「超预算」。未分段时才用整段 dur。
-    _stream_seg_dur = win_dur if use_window else dur
-    _stream_coef = {"int4": 0.12, "nvfp4": 0.12, "int8": 0.22, "bf16": 0.42}.get(eff_prec, 0.42)
-    _stream_dense = bool(spark_off or (spark_warmup is not None and spark_warmup >= 0.1 and mp_val * max(1.0, _stream_seg_dur) >= 5.0))
-    if _stream_dense:  # Spark 关闭 / warmup 走稠密段 → 退回保守上界
-        _stream_coef = 0.42
-    _stream_ref_m = 1.25 if (is_swap or has_video_ref or ref_img_count >= 3) else (1.10 if ref_img_count >= 1 else 1.0)
-    est_stream_act_gb = round((0.45 + _stream_coef * mp_val * max(1.0, _stream_seg_dur)) * _stream_ref_m, 2)
-    est_stream_floor_gb = round(keep_ring_gb + est_stream_act_gb, 1)
-    stream_floor_tight = bool(
-        not is_image and vram_budget and vram_budget_gb > 0 and est_stream_floor_gb > vram_budget_gb + 0.3
-    )
-
-    mode_cn = {"off": "不设置", "low": "最低保守", "recommended": "推荐安全", "high": "最高激进", "custom": "手动自定义"}.get(resolved_bmode, "推荐安全")
-
-    if stream_floor_tight:
-        level = "warn"
-        summary = f"流式预算预警：当前安全线 ({mode_cn}) = {vram_budget}，单段工作底噪约 ~{est_stream_floor_gb}G 已超预算。可在「视频时长」卡片把分段帧数调小（多分几段），或降低分辨率档位；若显存实际富余，点「继续生成」即可。"
-    elif custom_near_ceiling:
-        level = "warn"
-        summary = f"自定义安全线偏高：已设定 --vram-budget {vram_budget}（接近 {vram_total_gb:.0f}G 物理上限，若开浏览器等可能触碰共享内存）。"
-    elif not is_image and not is_swap and auto_windowed:
-        level = "ok"
-        b_note = f" + 按块流式 --vram-budget {vram_budget}({mode_cn})" if vram_budget else ""
-        summary = f"智能自动分段：按时长与显存拆成 {actual_windows} 段（每段 {wf}f≈{win_dur:.1f}s，重叠 {wo}f）{b_note}。"
-    elif anti_wddm_triggered:
-        if not use_window and not is_swap and dur <= 22.0:
-            level = "ok"
-            summary = f"整段一次直出 + 按块流式护航：预计峰值 ~{est_active_gb}G，已按「{mode_cn}」注入 --vram-budget {vram_budget}（不分段、剧情不重复）。"
-        elif use_window:
-            level = "warn"
-            summary = f"防击穿流式保护：单段峰值约 {est_active_gb}G > 安全显存 {safe_vram_gb}G，已启用分段 ({wf}/{wo}帧·{actual_windows}段) + --vram-budget {vram_budget}。"
-        else:
-            level = "warn"
-            summary = f"防击穿流式保护：单次直出峰值约 {est_active_gb}G > 安全显存 {safe_vram_gb}G，已按「{mode_cn}」注入 --vram-budget {vram_budget}。"
-    elif auto_windowed:
-        level = "warn"
-        summary = f"长片自动分段：{mp_val:.2f}MP × {dur:.1f}s 整段预计 {est_single_pass_gb}G，已自动启用分段 ({wf}/{wo}帧·{actual_windows}段)，单段约 {est_window_gb}G。"
-    elif vram_budget:
-        level = "ok"
-        mode_lbl = f"{mp_val:.1f}MP 单帧" if is_image else (f"分段生成 ({actual_windows}段)" if use_window else "整段一次直出")
-        preload_note = " + 按需卸载编解码" if (vram_policy == "low_vram" or (0 < vram_total_gb <= 13.5)) else ""
-        summary = f"按块流式护航 ({mode_cn})：{vram_total_gb:.0f}G 显存 · 预算 {vram_budget}{preload_note} · 提交 {commit_avail_gb}G · {mode_lbl}。"
-    else:
-        level = "ok"
-        mode_lbl = f"{mp_val:.1f}MP 单帧直出" if is_image else (f"分段生成 ({actual_windows}段)" if use_window else "整段一次直出")
-        summary = f"显存充裕 · {vram_total_gb}G 显存 (安全可用 ~{safe_vram_gb}G · 预计峰值 ~{est_active_gb}G) · 提交 {commit_avail_gb}G · {mode_lbl}"
-
-    return {
-        "level": level,
-        "summary": summary,
-        "vram_total_gb": vram_total_gb,
-        "vram_free_gb": vram_free_gb,
-        "safe_budget_gb": safe_vram_gb,
-        "resident_weight_gb": resident_wt_gb,
-        "est_single_pass_gb": est_single_pass_gb,
-        "est_window_gb": est_window_gb,
-        "est_active_gb": est_active_gb,
-        "est_stream_floor_gb": est_stream_floor_gb,
-        "stream_floor_tight": stream_floor_tight,
-        "custom_near_ceiling": custom_near_ceiling,
-        "commit_avail_gb": commit_avail_gb,
-        "use_window": use_window,
-        "auto_windowed": auto_windowed,
-        "single_pass_lock_wf": single_pass_lock_wf,
-        "window_frames": wf,
-        "window_overlap": wo,
-        "prompt_beats": n_beats,
-        "actual_windows": actual_windows,
-        "vram_budget": vram_budget,
-        "vram_budget_gb": vram_budget_gb,
-        "vram_budget_mode": resolved_bmode,
-        "anti_wddm_triggered": anti_wddm_triggered,
-    }
 
 
 _GUARDED_CLI_FLAGS = {
@@ -4389,776 +3482,13 @@ def _format_cmd_display(cmd: list[str]) -> str:
     return " ".join(f'"{c}"' if (" " in c and not c.startswith('"')) else c for c in cmd)
 
 
-def resolve_effective_sampler_steps(
-    cmd: list[str],
-    *,
-    lora: str = "",
-    is_remake: bool = False,
-    remake_mode: str = "",
-) -> dict[str, Any]:
-    """Report the sampler and step count the engine will actually run.
-
-    The command is the single source of truth: auto sampling may be resolved into
-    explicit --sampler/--steps/--knots, or left out entirely when the engine owns
-    the default. In the latter case we mirror the inference rules used when the
-    command was built, so the task panel never shows a bare "auto/随模型".
-    """
-    sampler = ""
-    steps = 0
-    source = "cmd"
-    knots_steps = 0
-    for i, tok in enumerate(cmd):
-        if tok == "--sampler" and i + 1 < len(cmd):
-            sampler = str(cmd[i + 1]).strip()
-        elif tok == "--steps" and i + 1 < len(cmd):
-            try:
-                steps = int(cmd[i + 1])
-            except (ValueError, TypeError):
-                pass
-        elif tok == "--knots" and i + 1 < len(cmd):
-            vals = [v for v in str(cmd[i + 1]).split(",") if v.strip()]
-            knots_steps = max(0, len(vals) - 1)
-    if knots_steps:
-        steps = knots_steps
-    if not sampler or not steps:
-        source = "engine"
-        low = (lora or "").strip().lower()
-        fam = infer_lora_family(lora)
-        if is_remake:
-            sampler = sampler or "euler"
-        elif fam == "dwd":
-            sampler = sampler or "piflow"; steps = steps or 4
-        elif fam == "pika" or fam == "pika_8step":
-            sampler = sampler or "lcm"
-            steps = steps or (8 if fam == "pika_8step" else 6)
-        elif fam == "lightx2v":
-            sampler = sampler or "euler"; steps = steps or 8
-        elif "4step" in low or "4_step" in low:
-            steps = steps or 4
-        elif low in ("", "none", "auto"):
-            steps = steps or 25
-    label_sampler = (sampler or "引擎默认").upper() if sampler else "引擎默认"
-    label_steps = f"{steps} 步" if steps else "引擎默认"
-    if steps and source == "engine":
-        label_steps += "（自动）"
-    return {
-        "sampler": sampler,
-        "steps": steps,
-        "sampler_label": label_sampler,
-        "steps_label": label_steps,
-        "source": source,
-    }
 
 
 # 特殊玩法专用模型/适配器跨模式使用：只做友好提醒，允许用户尝试，绝不阻断生成。
-TRIAL_ALLOWED_CONFLICT_IDS = frozenset({
-    "remake_ckpt_wrong_task",       # Viggle Remake 底座用于普通视频/生图
-    "image_ckpt_in_video",          # H3-Image 生图底座用于视频/人物替换
-    "remake_requires_viggle_ckpt",  # Viggle Remake 模式选了普通 H3 底座
-    "ref2va_mode_with_remake_ckpt", # 人物替换 Ref2VA 模式选了 Viggle 底座
-    "video_lora_on_image_ckpt",     # 生图底座叠加视频加速 LoRA
-    "dwd_requires_fl2va_int8",      # DWD 适配器与底座路线/精度不匹配
-})
 
 
-def _add_conflict(
-    conflicts: list[dict[str, Any]],
-    *,
-    cid: str,
-    layer: str,
-    severity: str,
-    hard: bool,
-    message: str,
-    fix_label: str = "",
-    fix_patch: dict[str, Any] | None = None,
-    expert_override: bool = False,
-) -> None:
-    eff_sev = severity
-    eff_hard = hard
-    allow_try = cid in TRIAL_ALLOWED_CONFLICT_IDS
-    if allow_try:
-        eff_sev = "warn"
-        eff_hard = False
-    elif severity == "error" and not hard and expert_override:
-        eff_sev = "warn"
-    conflicts.append({
-        "id": cid,
-        "layer": layer,
-        "severity": eff_sev,
-        "hard": eff_hard,
-        "allow_try": allow_try,
-        "message": message,
-        "fix_label": fix_label,
-        "fix_patch": fix_patch or {},
-    })
 
 
-def _validate_l0_l2_l3_common(
-    *,
-    task_kind: str,  # "video" | "swap" | "image"
-    submode: str,
-    effective_ckpt: str,
-    effective_lora: str,
-    lora2_file: str,
-    lora_mode: str,
-    dwd_adapter: str,
-    dit_quant: str,
-    attn_quant: str = "auto",
-    vae_dec_quant: str = "int8",
-    ref_cache: str = "off",
-    swap_engine: str = "ref2va",
-    remake_mode: str = "",
-    sampler: str,
-    steps: int,
-    knots_raw: str,
-    shift: str,
-    cfg: float,
-    step_cache: str,
-    gpu_cc: int,
-    tela_version: str = "",
-    models_dir: str,
-    expert_override: bool,
-) -> tuple[list[dict[str, Any]], str]:
-    """Runs L0/L1/L2/L3 priority checks shared across Video, Swap, and Image."""
-    conflicts: list[dict[str, Any]] = []
-    ckpt_prec = infer_ckpt_precision(effective_ckpt)
-    ckpt_role = infer_ckpt_role(effective_ckpt)
-    lora_fam = infer_lora_family(effective_lora)
-    lora_role = infer_lora_role(effective_lora)
-    is_lowbit = ckpt_prec in ("nvfp4", "int4")
-    is_remake = remake_mode in ("viggle_swap", "viggle_edit") or (task_kind == "swap" and swap_engine in ("viggle_swap", "viggle_edit"))
-
-    # Validate knots syntax safely (L3 hard)
-    valid_knots = ""
-    knot_steps = 0
-    if (knots_raw or "").strip():
-        try:
-            valid_knots = validate_knots_csv(knots_raw)
-            knot_steps = len(valid_knots.split(",")) - 1
-        except RuntimeError as exc:
-            _add_conflict(
-                conflicts,
-                cid="invalid_knots",
-                layer="L3",
-                severity="error",
-                hard=True,
-                message=str(exc),
-                fix_label="清空无效 Sigmas",
-                fix_patch={"knots": ""},
-            )
-
-    # 🔴 采样优先级（用户约定）：自定义 Sigmas > 手动步数 > DWD > 自动步数。
-    # sigma 生效时 DWD 被忽略、加速 LoRA 保留生效，因此自检里 DWD 专属的采样/互斥规则要按
-    # effective_dwd(=False) 处理；原始 has_dwd 仅用于"三方同开"的蓝色说明。
-    sigma_active = bool(valid_knots)
-    has_dwd_requested = bool(dwd_adapter and dwd_adapter.strip().lower() not in ("", "none"))
-    has_dwd = has_dwd_requested and not sigma_active
-
-    # L0: GPU architecture & hardware quant gates
-    # 20 系 (sm_75) 用社区兼容引擎；官方引擎才对低架构硬拦截。
-    if gpu_cc > 0 and gpu_cc < 86 and not sm75_active(gpu_cc):
-        _add_conflict(
-            conflicts,
-            cid="gpu_unsupported",
-            layer="L0",
-            severity="error",
-            hard=True,
-            message=f"当前显卡架构 sm_{gpu_cc} 不受官方 Tela 支持（需 RTX 30/40/50 系 sm_86+）。在环境管理 → 下载引擎中切换「20 系显卡引擎（sm75）」可支持 20 系。",
-        )
-    dq = (dit_quant or "auto").strip().lower()
-    if (ckpt_prec == "nvfp4" or dq in ("nvfp4", "nvfp4a8")) and 0 < gpu_cc < 120:
-        _add_conflict(
-            conflicts,
-            cid="nvfp4_requires_blackwell",
-            layer="L0",
-            severity="error",
-            hard=True,
-            message=f"NVFP4 仅支持 RTX 50 系 Blackwell (sm_120+)，当前显卡为 sm_{gpu_cc}，请换用 INT4/INT8 底座。",
-            fix_label="切回自动底座与精度",
-            fix_patch={"checkpoint": "auto", "dit_quant": "auto"},
-        )
-    if dq == "w4a4" and gpu_cc >= 90:
-        _add_conflict(
-            conflicts,
-            cid="w4a4_removed_sm90",
-            layer="L0",
-            severity="error",
-            hard=True,
-            message=f"dit=w4a4 在 sm_{gpu_cc} (40/50 系) 已被硬件移除，请改用 dit=auto / w4a8 / nvfp4。",
-            fix_label="DiT 精度切回自动",
-            fix_patch={"dit_quant": "auto"},
-        )
-    aq_low = (attn_quant or "auto").strip().lower()
-    if aq_low == "fp4":
-        if 0 < gpu_cc < 120:
-            _add_conflict(
-                conflicts,
-                cid="attn_fp4_requires_blackwell",
-                layer="L0",
-                severity="error",
-                hard=True,
-                message=f"NVFP4 注意力 (`attn=fp4`) 仅支持 RTX 50 系 Blackwell (sm_120+)，当前显卡为 sm_{gpu_cc}。",
-                fix_label="注意力精度切回自动",
-                fix_patch={"attn_quant": "auto"},
-            )
-        elif not tela_version_at_least(tela_version, (0, 4, 11)):
-            _add_conflict(
-                conflicts,
-                cid="attn_fp4_requires_tela_0411",
-                layer="L0",
-                severity="error",
-                hard=True,
-                message=f"NVFP4 注意力 (`attn=fp4`) 需 tela v0.4.11+（当前本机为 tela {tela_version}），请升级 bin/tela.exe 或切回自动。",
-                fix_label="注意力精度切回自动",
-                fix_patch={"attn_quant": "auto"},
-            )
-
-    vdq_low = (vae_dec_quant or "").strip().lower()
-    if vdq_low == "int4" and gpu_cc >= 90:
-        _add_conflict(
-            conflicts,
-            cid="vae_dec_int4_sm90",
-            layer="L0",
-            severity="warn",
-            hard=False,
-            message=f"vae-video-dec=int4 在 sm_{gpu_cc} (40/50 系) 不可用，已自动回退为 int8。",
-            fix_label="VAE 解码切为 int8",
-            fix_patch={"vae_dec_quant": "int8"},
-        )
-    elif vdq_low == "int8:bf16" and not tela_version_at_least(tela_version, (0, 4, 16)):
-        _add_conflict(
-            conflicts,
-            cid="vae_dec_bf16_requires_tela_0416",
-            layer="L0",
-            severity="error",
-            hard=True,
-            message=f"`vae-video-dec=int8:bf16` 需 tela v0.4.16+（当前为 tela {tela_version}），请升级引擎或切回默认 int8。",
-            fix_label="VAE 解码切为 int8",
-            fix_patch={"vae_dec_quant": "int8"},
-        )
-
-    rc_low = (ref_cache or "off").strip().lower()
-    if rc_low not in ("", "off") and not tela_version_at_least(tela_version, (0, 4, 9)):
-        _add_conflict(
-            conflicts,
-            cid="ref_cache_requires_tela_049",
-            layer="L0",
-            severity="error",
-            hard=True,
-            message=f"DnA 参考缓存 (`--ref-cache`) 需 tela v0.4.9+（当前为 tela {tela_version}），请升级引擎或关闭参考缓存。",
-            fix_label="关闭参考缓存",
-            fix_patch={"ref_cache": "off"},
-        )
-
-    if is_remake and not tela_version_at_least(tela_version, (0, 4, 19)):
-        _add_conflict(
-            conflicts,
-            cid="viggle_remake_requires_tela_0419",
-            layer="L0",
-            severity="error",
-            hard=True,
-            message=f"Viggle Remake 模式 (`--remake` / `--pins`) 需 tela v0.4.19+（当前为 tela {tela_version}），请升级至 tela v0.4.21。",
-            fix_label="切回 Ref2VA 人物替换",
-            fix_patch={"swap_engine": "ref2va", "checkpoint": "auto"},
-        )
-
-    # L1: Task modality <-> Checkpoint role
-    if task_kind == "video" and ckpt_role in ("remake_swap", "remake_edit"):
-        if not is_remake:
-            _add_conflict(
-                conflicts,
-                cid="remake_ckpt_wrong_task",
-                layer="L1",
-                severity="warn",
-                hard=False,
-                message=f"主模型 `{effective_ckpt}` 是 Viggle Remake 专用底座；在视频页「引擎高级参数」开启人物替换模式（Viggle Remake）并配关键帧钉帧，即可发挥完整能力。",
-                fix_label="切回自动底座",
-                fix_patch={"checkpoint": "auto"},
-            )
-    elif task_kind == "image" and ckpt_role in ("remake_swap", "remake_edit"):
-        _add_conflict(
-            conflicts,
-            cid="remake_ckpt_wrong_task",
-            layer="L1",
-            severity="error",
-            hard=True,
-            message=f"主模型 `{effective_ckpt}` 是 Viggle Remake 视频专用底座，生图模式不可使用。",
-            fix_label="切回自动生图底座",
-            fix_patch={"checkpoint": "auto"},
-        )
-    elif task_kind in ("video", "swap") and ckpt_role == "image":
-        _add_conflict(
-            conflicts,
-            cid="image_ckpt_in_video",
-            layer="L1",
-            severity="error",
-            hard=True,
-            message=f"主模型 `{effective_ckpt}` 是 H3-Image 生图底座，在视频/人物替换模式下可能没有音频/视频流；仍可直接尝试，若出片异常建议切回自动视频底座。",
-            fix_label="切回自动视频底座",
-            fix_patch={"checkpoint": "auto"},
-        )
-    elif task_kind == "video" and submode == "fl2va" and ckpt_role == "ref2va":
-        _add_conflict(
-            conflicts,
-            cid="fl2va_submode_ref_ckpt",
-            layer="L1",
-            severity="warn",
-            hard=False,
-            message="当前处于「首尾帧 (FL2VA)」子模式，但主模型为 Ref2VA 底座，首尾帧锁定效果会明显下降。",
-            fix_label="自动匹配 FL2VA 底座",
-            fix_patch={"checkpoint": "auto"},
-        )
-    elif task_kind == "video" and submode == "multiref" and ckpt_role == "fl2va":
-        _add_conflict(
-            conflicts,
-            cid="multiref_submode_fl2va_ckpt",
-            layer="L1",
-            severity="warn",
-            hard=False,
-            message="当前处于「多参合拍」子模式，但主模型为 FL2VA 底座，建议改用 Ref2VA 底座以保持多图一致性。",
-            fix_label="自动匹配 Ref2VA 底座",
-            fix_patch={"checkpoint": "auto"},
-        )
-    elif task_kind == "swap" and is_remake:
-        if ckpt_role not in ("remake_swap", "remake_edit"):
-            _add_conflict(
-                conflicts,
-                cid="remake_requires_viggle_ckpt",
-                layer="L1",
-                severity="error",
-                hard=True,
-                message=f"Viggle Remake 模式推荐搭配 Viggle Remake 底座（自动配置 6 步曲线与 `--remake on`），当前所选 `{effective_ckpt}` 为普通 H3 底座；仍可直接尝试，若画面异常建议自动匹配。",
-                fix_label="自动匹配 Viggle 底座",
-                fix_patch={"checkpoint": "auto"},
-            )
-        elif swap_engine == "viggle_swap" and ckpt_role == "remake_edit":
-            _add_conflict(
-                conflicts,
-                cid="remake_swap_edit_mismatch",
-                layer="L1",
-                severity="warn",
-                hard=False,
-                message="当前处于「Viggle 人物替换」模式，但底座选择了 `viggle_remake_edit`（视频编辑专用），建议切至「Viggle 视频编辑」或换回 swap 底座。",
-                fix_label="切至 Viggle 视频编辑",
-                fix_patch={"swap_engine": "viggle_edit"},
-            )
-        elif swap_engine == "viggle_edit" and ckpt_role == "remake_swap":
-            _add_conflict(
-                conflicts,
-                cid="remake_edit_swap_mismatch",
-                layer="L1",
-                severity="warn",
-                hard=False,
-                message="当前处于「Viggle 视频编辑」模式，但底座选择了 `viggle_remake_swap`（人物替换专用），建议切至「Viggle 人物替换」或换回 edit 底座。",
-                fix_label="切至 Viggle 人物替换",
-                fix_patch={"swap_engine": "viggle_swap"},
-            )
-    elif task_kind == "swap" and not is_remake and ckpt_role in ("remake_swap", "remake_edit"):
-        target_eng = "viggle_edit" if ckpt_role == "remake_edit" else "viggle_swap"
-        _add_conflict(
-            conflicts,
-            cid="ref2va_mode_with_remake_ckpt",
-            layer="L1",
-            severity="error",
-            hard=False,
-            message=f"所选 `{effective_ckpt}` 是 Viggle Remake 专用底座，当前为 Ref2VA 人物替换模式，仍可直接尝试；若要启用 6 步曲线与 `--remake on`，建议切至 Viggle Remake 模式。",
-            fix_label="切换至 Viggle Remake 模式",
-            fix_patch={"swap_engine": target_eng},
-            expert_override=expert_override,
-        )
-    elif task_kind == "swap" and not is_remake and ckpt_role == "fl2va":
-        _add_conflict(
-            conflicts,
-            cid="swap_fl2va_ckpt",
-            layer="L1",
-            severity="warn",
-            hard=False,
-            message="视频人物替换应使用 Ref2VA / Singularity 底座，当前所选为 FL2VA 底座。",
-            fix_label="自动匹配 Ref2VA 底座",
-            fix_patch={"checkpoint": "auto"},
-        )
-
-    # L2: Checkpoint file format <-> dit_quant <-> lora_mode <-> DWD
-    if dq not in ("", "auto"):
-        if ckpt_prec == "nvfp4" and dq not in ("nvfp4", "nvfp4a8"):
-            _add_conflict(
-                conflicts,
-                cid="quant_mismatch_nvfp4",
-                layer="L2",
-                severity="error",
-                hard=True,
-                message=f"所选底座为预量化 NVFP4 文件，但 DiT 精度设为 `{dq}`，引擎仅接受 `nvfp4` / `nvfp4a8`。",
-                fix_label="DiT 精度切回自动",
-                fix_patch={"dit_quant": "auto"},
-            )
-        elif ckpt_prec == "int4" and dq not in ("w4a8", "w4a4", "int4"):
-            _add_conflict(
-                conflicts,
-                cid="quant_mismatch_int4",
-                layer="L2",
-                severity="error",
-                hard=True,
-                message=f"所选底座为预量化 INT4 文件，但 DiT 精度设为 `{dq}`，引擎仅接受 `w4a8`。",
-                fix_label="DiT 精度切回自动",
-                fix_patch={"dit_quant": "auto"},
-            )
-        elif ckpt_prec == "int8" and dq in ("nvfp4", "nvfp4a8", "w4a8", "w4a4", "int4"):
-            _add_conflict(
-                conflicts,
-                cid="quant_mismatch_int8",
-                layer="L2",
-                severity="error",
-                hard=True,
-                message=f"所选底座为 INT8 文件，不能直接以 `{dq}` 运行（需在模型管理先量化导出 NVFP4/INT4 文件）。",
-                fix_label="DiT 精度切回自动",
-                fix_patch={"dit_quant": "auto"},
-            )
-
-    has_any_lora = (effective_lora or "none").strip().lower() not in ("", "none") or bool((lora2_file or "").strip())
-    if is_lowbit and has_any_lora and (lora_mode or "auto").strip().lower() == "fold":
-        _add_conflict(
-            conflicts,
-            cid="lowbit_lora_fold",
-            layer="L2",
-            severity="error",
-            hard=True,
-            message="NVFP4 / INT4 预量化底座不支持 `:fold` 融合挂载 LoRA，必须使用 `:branch` 模式。",
-            fix_label="LoRA 模式切为 branch",
-            fix_patch={"lora_mode": "branch"},
-        )
-
-    # 🔴 三方同开（加速 LoRA + DWD + 自定义 Sigmas）蓝色说明：sigma 最高优先，
-    # 本次忽略 DWD，加速 LoRA 与自定义 Sigmas 仍生效，任务可正常生成。仅提示、不阻断。
-    if has_dwd_requested and sigma_active and has_any_lora and not is_remake:
-        _add_conflict(
-            conflicts,
-            cid="sigma_overrides_dwd_lora",
-            layer="L2",
-            severity="info",
-            hard=False,
-            message=(
-                f"已同时开启加速 LoRA + DWD + 自定义 Sigmas（{knot_steps} 步）。"
-                "自定义 Sigmas 优先级最高：本次将忽略 DWD，仍使用加速 LoRA 与自定义 Sigmas 生成，可正常运行。"
-            ),
-        )
-
-    if has_dwd:
-        if is_lowbit or ckpt_role != "fl2va":
-            scan = _scan_all_model_dirs(models_dir, gpu_cc=gpu_cc)
-            fl2va_int8 = next(
-                (d["filename"] for d in scan.get("available_dit", []) if d["role"] == "fl2va" and d["precision"] == "int8"),
-                "",
-            )
-            fix_p = {"checkpoint": fl2va_int8} if fl2va_int8 else {"dwd_adapter": ""}
-            fix_l = "切至 FL2VA INT8 底座" if fl2va_int8 else "关闭 DWD 适配器"
-            _add_conflict(
-                conflicts,
-                cid="dwd_requires_fl2va_int8",
-                layer="L2",
-                severity="error",
-                hard=True,
-                message="pi-H3 1.5 DWD 适配器推荐搭配非低比特 FL2VA INT8/BF16 底座（与 NVFP4/INT4 或 Ref2VA 混用可能异常）；仍可直接尝试，若报错建议换底座或关闭 DWD。",
-                fix_label=fix_l,
-                fix_patch=fix_p,
-            )
-        if has_any_lora:
-            _add_conflict(
-                conflicts,
-                cid="dwd_with_lora",
-                layer="L2",
-                severity="warn",
-                hard=False,
-                message="加速 LoRA 与 DWD 加速不能同时使用。继续生成将只使用 DWD 加速，自动忽略已选的加速 LoRA（若想用 LoRA，请返回修改并关闭 DWD）。",
-                fix_label="关闭 DWD 改用 LoRA",
-                fix_patch={"dwd_adapter": ""},
-                expert_override=expert_override,
-            )
-        samp_low = (sampler or "auto").strip().lower()
-        if samp_low not in ("", "auto", "piflow") or valid_knots or (steps > 0 and steps != 4) or cfg > 1.0:
-            _add_conflict(
-                conflicts,
-                cid="dwd_sampling_mismatch",
-                layer="L3",
-                severity="warn",
-                hard=False,
-                message="pi-H3 DWD 需配合 `piflow` 采样器 + `4 步` + `CFG=1.0`（且留空手动 Sigmas）。",
-                fix_label="套用 pi-H3 4步标准采样",
-                fix_patch={"sampler": "piflow", "steps": 4, "knots": "", "shift": "", "cfg": 1.0, "step_cache": "off"},
-                expert_override=expert_override,
-            )
-
-    # L3: Pipeline / LoRA <-> Sampler / Knots / Shift / CFG / TeaCache
-    samp_low = (sampler or "auto").strip().lower()
-    sc_low = (step_cache or "off").strip().lower()
-
-    if is_remake:
-        _add_conflict(
-            conflicts,
-            cid="remake_builtin_6step_no_lora",
-            layer="L3",
-            severity="info",
-            hard=False,
-            message="Viggle Remake 底座已内置 6 步加速曲线：默认使用 euler + CFG 1.0 + 官方 6 步曲线、不挂 LoRA；手动显式选择的 LoRA / 采样参数会按你的设置原样下发，供自由搭配测试。",
-        )
-
-    if task_kind == "image" and ckpt_role == "image" and (
-        lora_fam in ("pika", "pika_8step", "lightx2v", "codecopsd", "dwd")
-        or is_distill_accel_lora(effective_lora)
-    ):
-        _add_conflict(
-            conflicts,
-            cid="video_lora_on_image_ckpt",
-            layer="L3",
-            severity="error",
-            hard=False,
-            message=f"原生 H3-Image 生图底座已内置 6 步 PDD，与视频加速 LoRA (`{effective_lora}`) 叠加可能冲突；仍可直接尝试，若异常建议不使用 LoRA。",
-            fix_label="切为不使用 LoRA",
-            fix_patch={"lora": "none"},
-            expert_override=expert_override,
-        )
-
-    special_lora = ""
-    if task_kind in ("video", "swap", "image"):
-        if lora_fam in ("codecopsd", "dwd"):
-            special_lora = effective_lora
-        elif infer_lora_family(lora2_file) in ("codecopsd", "dwd"):
-            special_lora = lora2_file
-    if special_lora:
-        fix_p = {"lora": "auto"} if lora_fam in ("codecopsd", "dwd") else {"lora2": "none"}
-        _add_conflict(
-            conflicts,
-            cid="special_adapter_as_main_lora",
-            layer="L3",
-            severity="error",
-            hard=True,
-            message=f"`{special_lora}` 是专用适配器（CodecOPSD / DWD），引擎要求 `:fold` 与 INT8/BF16 底座，挂在 LoRA 槽位会直接报错；请使用「DWD 适配器」开关，或点击一键修复切回自动。",
-            fix_label="LoRA 切回自动",
-            fix_patch=fix_p,
-        )
-    elif task_kind in ("video", "swap") and lora_role in ("fl2va", "ref2va") and ckpt_role in ("fl2va", "ref2va") and lora_role != ckpt_role:
-        # 部分加速 LoRA 允许跨线使用；这里只做提醒，不阻断生成。用户已确认继续即按原样尝试。
-        _add_conflict(
-            conflicts,
-            cid="lora_ckpt_role_mismatch",
-            layer="L3",
-            severity="warn",
-            hard=False,
-            message=f"提醒：底座是 {ckpt_role.upper()}，主 LoRA `{effective_lora}` 属于 {lora_role.upper()} 路线。部分 LoRA 支持跨线使用，可继续尝试；若画面异常建议换用同线 LoRA。",
-            fix_label="自动匹配同线 LoRA",
-            fix_patch={"lora": "auto"},
-            expert_override=expert_override,
-        )
-
-    if task_kind in ("video", "swap") and not has_dwd and not is_remake:
-        if lora_fam == "pika":
-            # 🔴 手动步数>0 或自定义 Sigmas 优先，不因"偏离官方6步"报错；仅自动模式采样器错配才提示。
-            manual_override = sigma_active or (steps > 0)
-            if not manual_override and (samp_low in ("euler", "piflow")):
-                _add_conflict(
-                    conflicts,
-                    cid="pika_sampling_conflict",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message=f"Pika Flex 6 步蒸馏 LoRA 与当前采样参数冲突（采样器={samp_low or 'auto'}，Sigmas={knot_steps or steps}步），会严重拖慢且过采样发糊。",
-                    fix_label="一键对齐 Pika 6步配置",
-                    fix_patch={
-                        "sampler": "lcm",
-                        "steps": 0,
-                        "knots": PIKA_6STEP_KNOTS,
-                        "shift": "",
-                        "cfg": 1.0,
-                        "step_cache": "off",
-                        "spark_tau": None,
-                        "spark_warmup": None,
-                        "spark_min_rows": None,
-                    },
-                    expert_override=expert_override,
-                )
-            if cfg > 1.0:
-                _add_conflict(
-                    conflicts,
-                    cid="distill_cfg_gt_1",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message="Pika 6 步蒸馏 LoRA 在 CFG=1.0 下训练，拉高 CFG 可能导致画面过曝/畸变且耗时翻倍（你可自行决定是否继续）。",
-                    fix_label="CFG 归 1.0",
-                    fix_patch={"cfg": 1.0},
-                    expert_override=expert_override,
-                )
-            if sc_low != "off":
-                _add_conflict(
-                    conflicts,
-                    cid="teacache_on_short_steps",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message="6 步蒸馏流开启 TeaCache 跳步极易丢细节或闪烁，建议关闭。",
-                    fix_label="关闭 TeaCache",
-                    fix_patch={"step_cache": "off"},
-                )
-        elif lora_fam == "lightx2v":
-            # 🔴 手动步数>0 或自定义 Sigmas 优先，不报"残留 Sigmas 吞掉 Shift"错误。
-            manual_override = sigma_active or (steps > 0)
-            if not manual_override and samp_low in ("lcm", "piflow"):
-                _add_conflict(
-                    conflicts,
-                    cid="lightx2v_sampling_conflict",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message="LightX2V 8 步 LoRA 需配合 `euler + 8 步 + Shift 6/3`（残留手动 Sigmas 会吞掉 Shift 并错配步数）。",
-                    fix_label="一键对齐 LightX2V 8步",
-                    fix_patch={
-                        "sampler": "euler",
-                        "steps": 8,
-                        "knots": "",
-                        "shift": "6/3",
-                        "cfg": 1.0,
-                        "step_cache": "off",
-                        "spark_tau": None,
-                        "spark_warmup": None,
-                        "spark_min_rows": None,
-                    },
-                    expert_override=expert_override,
-                )
-            if cfg > 1.0:
-                _add_conflict(
-                    conflicts,
-                    cid="distill_cfg_gt_1",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message="LightX2V 8 步蒸馏 LoRA 建议在 CFG=1.0 下运行，拉高 CFG 可能导致画质下降且耗时翻倍（你可自行决定是否继续）。",
-                    fix_label="CFG 归 1.0",
-                    fix_patch={"cfg": 1.0},
-                    expert_override=expert_override,
-                )
-            if sc_low != "off":
-                _add_conflict(
-                    conflicts,
-                    cid="teacache_on_short_steps",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message="8 步蒸馏流不建议叠加 TeaCache 跳步，易产生闪烁残影。",
-                    fix_label="关闭 TeaCache",
-                    fix_patch={"step_cache": "off"},
-                )
-        elif lora_fam == "none":
-            if samp_low in ("lcm", "piflow"):
-                _add_conflict(
-                    conflicts,
-                    cid="native_wrong_sampler",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message=f"未挂载蒸馏 LoRA / DWD 适配器，不能使用 `{samp_low}` 采样器，请切回 `euler`。",
-                    fix_label="切回 euler 采样器",
-                    fix_patch={"sampler": "euler"},
-                    expert_override=expert_override,
-                )
-            # 🔴 未选 LoRA（auto / none）且步数<10 或填了任意自定义 Sigmas：黄色警告，不阻断生成。
-            # 用户明确要求保留其手动输入，仅在自检里提醒"原生少步可能不收敛"，并给一键修复按钮。
-            if sigma_active or (0 < steps < 10):
-                _add_conflict(
-                    conflicts,
-                    cid="native_too_few_steps",
-                    layer="L3",
-                    severity="warn",
-                    hard=False,
-                    message=(
-                        f"未使用加速 LoRA 的原生去噪当前设为 {knot_steps or steps} 步"
-                        + ("（自定义 Sigmas）" if sigma_active else "")
-                        + "：步数偏少可能无法充分收敛、画面细节不足。这不会阻断生成；如需稳妥质量可一键切为原生 25步 + TeaCache。"
-                    ),
-                    fix_label="切为原生 25步 + TeaCache",
-                    fix_patch={"sampler": "euler", "knots": "", "steps": 25, "step_cache": "tea", "cfg": 1.0},
-                    expert_override=expert_override,
-                )
-
-    if valid_knots and steps > 0:
-        _add_conflict(
-            conflicts,
-            cid="knots_overrides_steps",
-            layer="L3",
-            severity="info",
-            hard=False,
-            message=f"已填写自定义 Sigmas（{knot_steps} 步）：优先级最高，本次以 Sigmas 为准；步数框保留的 {steps} 步已忽略（数值为你保留，未改动）。",
-        )
-
-    return conflicts, valid_knots
-
-
-def _check_video_vae_requirements(
-    req: Any,
-    cfg: dict[str, Any] | None,
-    conflicts: list[dict[str, Any]] | None = None,
-) -> tuple[str, str]:
-    """生成前 VAE 防呆：缺少视频/音频 VAE 时登记硬错误（阻断生成）。
-
-    返回 (video_vae_arg, audio_vae_arg) —— 用户显式选择且文件存在时的绝对路径，否则 ""。
-    """
-    names = _installed_vae_names(cfg)
-    video_arg, video_raw = _resolve_selected_vae(getattr(req, "video_vae", ""), cfg)
-    audio_arg, audio_raw = _resolve_selected_vae(getattr(req, "audio_vae", ""), cfg)
-    video_ok = bool(video_arg and Path(video_arg).is_file())
-    audio_ok = bool(audio_arg and Path(audio_arg).is_file())
-    add = conflicts if isinstance(conflicts, list) else None
-
-    if video_raw:
-        if not video_ok:
-            if add is not None:
-                _add_conflict(
-                    add,
-                    cid="selected_video_vae_missing",
-                    layer="L1",
-                    severity="error",
-                    hard=True,
-                    message=f"所选的视频 VAE 文件不存在：{video_raw}。请在「VAE 模型」中重新选择，或改回「自动」。",
-                )
-            video_arg = ""
-    elif not (
-        any(n in names for n in OFFICIAL_VIDEO_VAE_FILES)
-        or (
-            OFFICIAL_VIDEO_VAE_FP16_FILE in names
-            and str(getattr(req, "vae_dec_quant", "") or "auto").strip().lower() == "fp16"
-        )
-    ):
-        if add is not None:
-            _add_conflict(
-                add,
-                cid="missing_video_vae",
-                layer="L1",
-                severity="error",
-                hard=True,
-                message="未检测到视频 VAE 模型（缺少 minimax_h3_video_vae_int8_convrot.safetensors）。请先到「模型管理」下载安装视频 VAE，否则生成会失败。",
-            )
-
-    if audio_raw:
-        if not audio_ok:
-            if add is not None:
-                _add_conflict(
-                    add,
-                    cid="selected_audio_vae_missing",
-                    layer="L1",
-                    severity="error",
-                    hard=True,
-                    message=f"所选的音频 VAE 文件不存在：{audio_raw}。请在「VAE 模型」中重新选择，或改回「自动」。",
-                )
-            audio_arg = ""
-    elif not any(n in names for n in OFFICIAL_AUDIO_VAE_FILES):
-        if add is not None:
-            _add_conflict(
-                add,
-                cid="missing_audio_vae",
-                layer="L1",
-                severity="error",
-                hard=True,
-                message="未检测到音频 VAE 模型（缺少 minimax_h3_audio_vae_fp32.safetensors）。请先到「模型管理」下载安装音频 VAE，否则生成会失败。",
-            )
-    return (video_arg if video_ok else ""), (audio_arg if audio_ok else "")
 
 
 def compile_video_plan(
@@ -6708,14 +5038,6 @@ def compile_image_plan(
 # ==============================================================================
 # Native Upscaler (RelayVSR / SeedVR2) — standalone upscale task
 # ==============================================================================
-def _add_upscale_conflict(
-    conflicts: list[dict[str, Any]], cid: str, severity: str, message: str,
-    *, hard: bool = False, fix_label: str = "", fix_patch: dict[str, Any] | None = None,
-) -> None:
-    conflicts.append({
-        "id": cid, "layer": "L0", "severity": severity, "hard": hard,
-        "message": message, "fix_label": fix_label, "fix_patch": fix_patch,
-    })
 
 
 def build_upscale_spec(
@@ -8645,51 +6967,12 @@ def _rewrite_section_valid(text: str) -> bool:
 
 
 # ---- 生成时自动节拍编排（用户只写一段提示词；系统按显存/时长自动拆成递进 || 节拍）----
-MAX_SAFE_SINGLE_PASS_SECONDS = 22.0  # 仅作显存未知时的兜底上限；有显存数据时改用下方档位表
-MAX_RECOMMENDED_WINDOW_FRAMES = 209  # 17*12 + 5 (~8.7s / window)
 
 # 显存档位 → 每段目标秒数。低显存保守优先：宁可多分，也别让低配首次生成就卡死/爆显存/等太久。
 # 每项 = (显存上限 GiB, 低比特每段秒, 高精度每段秒)。
 # 低比特 = int4 / w4a4 / w4a8 / nvfp4 / auto（引擎会选省显存路径）；高精度 = int8 / bf16 / fp16。
 # v0.1.7 B36：8G 档从 5s 放宽到 6s —— 5 秒(124帧≈5.17s)整段直出、15 秒(362帧)分 3 段。
 # 段数只由「时长/档位目标」决定，不再用 est/safe 放大（档位表本身已按显存分级，显存影响已体现）。
-_SEG_TIER_TABLE = (
-    (6.0, 4.0, 3.0),
-    (8.0, 6.0, 5.0),   # B36: 5→6s（低比特）/ 4→5s（高精度），避免 5 秒短视频被误切
-    (12.0, 8.0, 7.0),
-    (16.0, 10.0, 8.5),
-    (20.0, 12.0, 10.0),
-    (24.0, 16.0, 14.0),
-)
-_SEG_TIER_ABOVE = (24.0, 22.0, 20.0)  # >24G 大幅放宽：低比特 22s / 高精度 20s
-
-
-def _segment_target_seconds(vram_total_gb: float, dit_quant: str = "") -> tuple[float, str]:
-    """按显存档位 + DiT 精度返回 (每段目标秒数, 档位说明)。低显存保守，高显存放宽。"""
-    v = float(vram_total_gb or 0.0)
-    q = (dit_quant or "").strip().lower()
-    heavy = q in ("int8", "w8a8", "bf16", "fp16", "f16")
-    q_label = "INT8/高精度" if heavy else "低比特/INT4"
-    if v > 0:
-        for cap, low_s, heavy_s in _SEG_TIER_TABLE:
-            if v <= cap:
-                sec = heavy_s if heavy else low_s
-                return sec, f"{v:.0f}G显存·{q_label}·保守档 每段{sec:g}s"
-        sec = _SEG_TIER_ABOVE[2] if heavy else _SEG_TIER_ABOVE[1]
-        return sec, f"{v:.0f}G显存·{q_label}·宽松档 每段{sec:g}s"
-    return MAX_SAFE_SINGLE_PASS_SECONDS, "显存未知·默认档"
-
-
-def estimate_tela_single_pass_gb(mp_val: float, frames: int, ref_img_count: int = 0, has_video_ref: bool = False) -> float:
-    """Mirrors tela.exe's internal context-window threshold estimate (GiB)."""
-    patch_per_step = max(16.0, float(mp_val or 0.98) * 977.0)
-    t_chunks = max(4, (max(73, int(frames)) - 5) // 17)
-    total_t = 5 * t_chunks + 2
-    vid_tok = (total_t + 1) * patch_per_step
-    rcnt = max(0, int(ref_img_count or 0))
-    ref_tok = rcnt * (760 if rcnt <= 1 else 620) + (320 if has_video_ref else 0) + 256
-    eff_tok = vid_tok + 3.0 * ref_tok
-    return round(2.91 + (eff_tok * 79_872.0) / (1024.0 ** 3), 1)
 
 
 def recommend_long_video_beats(seconds: float, frames: int) -> int:
