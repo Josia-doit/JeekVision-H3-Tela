@@ -139,14 +139,11 @@ def api_update_rollback(req: UpdateRollbackReq) -> dict[str, Any]:
 
 @router.post("/api/app/quit")
 def api_app_quit() -> dict[str, Any]:
-    """主窗口"退出程序"：无运行中任务时干净关闭服务。
+    """主窗口"退出程序"：干净关闭服务，不因任务运行阻断。
 
     退出码 0 不等于 supervisor 的更新重启码 42，因此 run_jeekvision.py 的监管循环
-    不会拉起新 worker，整个程序（含黑色终端）随之结束。有任务在跑时返回 409，
-    避免生成中途被掐断。
+    不会拉起新 worker，整个程序（含黑色终端）随之结束。用户可主动强制退出卡住的任务。
     """
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再退出。")
     _schedule_server_exit(0, delay_sec=0.3)
     return {"ok": True, "message": "吉客视界正在退出…"}
 
@@ -155,10 +152,8 @@ def api_app_quit() -> dict[str, Any]:
 def api_app_close() -> dict[str, Any]:
     """设置页「关闭程序」：退出码 0（supervisor 不重启，整个 cmd 结束），并精确关闭本程序
     的前端窗口。_close_app_window 按 WebView2 宿主标记或专用 --user-data-dir 匹配，
-    只关本程序窗口，不会杀掉用户自己的浏览器。有任务在跑时返回 409，避免生成中途被掐断。
+    只关本程序窗口，不会杀掉用户自己的浏览器。不因任务运行阻断，允许强制退出卡住的任务。
     """
-    if TASKS.running:
-        raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再关闭程序。")
     _schedule_server_exit(0, delay_sec=0.3, close_window=True)
     return {"ok": True, "message": "吉客视界正在关闭…"}
 

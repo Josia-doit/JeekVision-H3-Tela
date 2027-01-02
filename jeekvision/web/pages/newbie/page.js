@@ -1168,7 +1168,8 @@ function jvNbCatalog() {
   const a = appStatus?.models?.catalog || [];
   const b = (typeof mgrScan !== 'undefined' && mgrScan?.catalog) ? mgrScan.catalog : [];
   const map = new Map();
-  a.concat(b).forEach(c => { if (c?.id) map.set(c.id, c); });
+  // /api/status 的 catalog 总是最新扫描结果，优先于模型管理页可能滞后的 mgrScan。
+  b.concat(a).forEach(c => { if (c?.id) map.set(c.id, c); });
   return [...map.values()];
 }
 function jvNbCatalogIdFor(name) {
@@ -1843,5 +1844,10 @@ function jvNbInit() {
     if (!ev.target?.closest?.('#jvNbPromptRich') && !ev.target?.closest?.('#jvNbAtPop')) jvNbCloseAtPop();
   });
   setTimeout(() => { jvNbDetectHw(); jvNbSchedulePlan(); }, 1500);
+  // 模型下载/删除后后端状态刷新会派发 jvStatusUpdated：
+  // 无需切页即可重算「缺失模型」与「获取模型」按钮（含 VAE / CLIP / LoRA）。
+  window.addEventListener('jvStatusUpdated', () => {
+    if (document.getElementById('stPageNewbie')?.classList.contains('active')) jvNbSchedulePlan();
+  });
 }
 jvNbInit();

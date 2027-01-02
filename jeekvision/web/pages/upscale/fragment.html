@@ -126,13 +126,15 @@
 <!-- 超分放大首次启动提示：每次程序启动只弹一次，点确定后本次会话不再显示。
      蒙版只覆盖超分页内容区（.up-main），顶部 banner / 左侧标签栏 / 右侧历史栏不遮挡 -->
 <div class="jv-page-notice" id="upNoticeModal">
-  <div class="modal" style="max-width:460px;">
-    <div class="modal-h"><div style="font-size:16px;font-weight:700;" data-i18n-key="up.noticeTitle">关于超分放大</div></div>
-    <div class="modal-b" style="gap:10px;">
-      <div style="font-size:13px;line-height:1.75;color:var(--ink-2);" data-i18n-key="up.noticeBody">超分放大功能尚处于早期开发阶段，部分特性可能未臻完善，运行稳定性亦有提升空间。如遇异常，建议查阅运行日志以定位问题。</div>
-      <div style="display:flex;justify-content:flex-end;margin-top:6px;">
-        <button type="button" class="btn btn-primary" onclick="stCloseUpNotice()" data-i18n-key="up.noticeOk">我知道了</button>
-      </div>
+  <div class="jv-notice-card">
+    <div class="jv-notice-accent"></div>
+    <div class="jv-notice-hd">
+      <div class="jv-brand-mark"><svg viewBox="0 0 1792 1792" aria-hidden="true"><path fill="#111116" d="M336 0h1120q139 0 237.5 98.5T1792 336v1120q0 139-98.5 237.5T1456 1792H336q-139 0-237.5-98.5T0 1456V336Q0 197 98.5 98.5T336 0z"/><path fill="#ffffff" d="M898 1221q-103 0-155.5-40T690 1051v-84q0-31-22-53t-53-22H466q-31 0-53 22t-22 53v48q0 58 16.5 120t55.5 127t95 115.5t144.5 83T898 1493t195.5-32.5t144.5-83t94.5-115.5t55-127t16.5-120V374q0-31-21.5-53t-52.5-22h-149q-31 0-53 22t-22 53v677q0 90-52.5 130T898 1221z"/></svg></div>
+      <div class="jv-notice-title" data-i18n-key="up.noticeTitle">关于超分放大</div>
+    </div>
+    <div class="jv-notice-body" data-i18n-key="up.noticeBody">超分放大功能尚处于早期开发阶段，部分特性可能未臻完善，运行稳定性亦有提升空间。如遇异常，建议查阅运行日志以定位问题。</div>
+    <div class="jv-notice-ft">
+      <button type="button" class="btn btn-primary" onclick="stCloseUpNotice()" data-i18n-key="up.noticeOk">我知道了</button>
     </div>
   </div>
 </div>
@@ -140,13 +142,15 @@
 <!-- 图像生成首次进入提示：每次程序启动只弹一次，点确定后本次会话不再显示。
      蒙版只覆盖图像页内容区（#stPageImage），顶部 banner / 左侧标签栏 / 右侧历史栏不遮挡 -->
 <div class="jv-page-notice" id="imgNoticeModal">
-  <div class="modal" style="max-width:460px;">
-    <div class="modal-h"><div style="font-size:16px;font-weight:700;" data-i18n-key="img.noticeTitle">关于图像生成</div></div>
-    <div class="modal-b" style="gap:10px;">
-      <div style="font-size:13px;line-height:1.75;color:var(--ink-2);" data-i18n-key="img.noticeBody">图像生成相关功能尚未开发完成，使用过程中可能遇到功能受限、参数不生效或运行不稳定等情况。Ideogram 4.6 生图 / 图像编辑等新底座仍处于适配阶段，如遇异常，建议查阅运行日志以定位问题。</div>
-      <div style="display:flex;justify-content:flex-end;margin-top:6px;">
-        <button type="button" class="btn btn-primary" onclick="stCloseImgNotice()" data-i18n-key="img.noticeOk">我知道了</button>
-      </div>
+  <div class="jv-notice-card">
+    <div class="jv-notice-accent"></div>
+    <div class="jv-notice-hd">
+      <div class="jv-brand-mark"><svg viewBox="0 0 1792 1792" aria-hidden="true"><path fill="#111116" d="M336 0h1120q139 0 237.5 98.5T1792 336v1120q0 139-98.5 237.5T1456 1792H336q-139 0-237.5-98.5T0 1456V336Q0 197 98.5 98.5T336 0z"/><path fill="#ffffff" d="M898 1221q-103 0-155.5-40T690 1051v-84q0-31-22-53t-53-22H466q-31 0-53 22t-22 53v48q0 58 16.5 120t55.5 127t95 115.5t144.5 83T898 1493t195.5-32.5t144.5-83t94.5-115.5t55-127t16.5-120V374q0-31-21.5-53t-52.5-22h-149q-31 0-53 22t-22 53v677q0 90-52.5 130T898 1221z"/></svg></div>
+      <div class="jv-notice-title" data-i18n-key="img.noticeTitle">关于图像生成</div>
+    </div>
+    <div class="jv-notice-body" data-i18n-key="img.noticeBody">图像生成相关功能尚未开发完成，使用过程中可能遇到功能受限、参数不生效或运行不稳定等情况。Ideogram 4.6 生图 / 图像编辑等新底座仍处于适配阶段，如遇异常，建议查阅运行日志以定位问题。</div>
+    <div class="jv-notice-ft">
+      <button type="button" class="btn btn-primary" onclick="stCloseImgNotice()" data-i18n-key="img.noticeOk">我知道了</button>
     </div>
   </div>
 </div>

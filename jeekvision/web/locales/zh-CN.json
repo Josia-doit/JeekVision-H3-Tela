@@ -2310,7 +2310,7 @@
   "sys.restart": "重启程序",
   "sys.close": "关闭程序",
   "sys.restartTip": "重启后自动打开新窗口",
-  "sys.closeTip": "关闭终端与窗口，仅关本程序",
+  "sys.closeTip": "关闭后端与窗口，将停止所有任务",
   "mgr.pause": "暂停下载",
   "mgr.resume": "恢复下载",
   "mgr.terminate": "终止下载",

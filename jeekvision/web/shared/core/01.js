@@ -309,8 +309,10 @@ function closeModal(id) {
     const wasNewbie = document.getElementById('stPageNewbie')?.classList.contains('active');
     // 返回主 UI 时重读状态，确保模型下拉反映最新的模型目录（增删目录、设主目录、下载后）。
     Promise.resolve(loadStatus()).then(() => {
-      if (wasNewbie && !document.getElementById('stPageNewbie')?.classList.contains('active')
-          && typeof stSwitchPage === 'function') stSwitchPage('newbie');
+      if (typeof loadMgrScan === 'function') loadMgrScan();
+      const onNewbie = document.getElementById('stPageNewbie')?.classList.contains('active');
+      if (onNewbie && typeof jvNbSchedulePlan === 'function') jvNbSchedulePlan();
+      if (wasNewbie && !onNewbie && typeof stSwitchPage === 'function') stSwitchPage('newbie');
     });
   }
 }

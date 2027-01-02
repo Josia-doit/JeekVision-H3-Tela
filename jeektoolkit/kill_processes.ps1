@@ -17,12 +17,17 @@ $all = @(Get-CimInstance Win32_Process)
 $pythonTargets = @($all | Where-Object {
     $selfChain -notcontains [int]$_.ProcessId -and
     $_.Name -in @('python.exe', 'pythonw.exe') -and
-    ([string]$_.CommandLine) -match 'run_jeekvision\.py|jeekvision\.app'
+    ([string]$_.CommandLine) -match 'run_jeekvision\.py|jeekvision\.app|webview2[\\/]host\.py'
 })
 $browserTargets = @($all | Where-Object {
     $selfChain -notcontains [int]$_.ProcessId -and
-    $_.Name -in @('msedge.exe', 'chrome.exe') -and
-    ([string]$_.CommandLine) -like '*app-window-profile*'
+    $_.Name -in @('msedge.exe', 'chrome.exe', 'msedgewebview2.exe') -and
+    ([string]$_.CommandLine) -match 'app-window-profile|jv-wv2-host'
+})
+$launcherTargets = @($all | Where-Object {
+    $selfChain -notcontains [int]$_.ProcessId -and
+    $_.Name -in @('JeekVision.exe', 'JeekVisionWindow.exe') -and
+    (([string]$_.ExecutablePath) -like "*$root*" -or [string]::IsNullOrWhiteSpace([string]$_.ExecutablePath))
 })
 $engineTargets = @($all | Where-Object {
     $selfChain -notcontains [int]$_.ProcessId -and
@@ -57,7 +62,26 @@ foreach ($port in @($ports | Select-Object -Unique)) {
     }
 }
 
-$targets = @($engineTargets) + @($browserTargets) + @($pythonTargets) + @($bootTargets) + @($portTargets)
+# 递归收集目标进程的后代（如 WebView2 的渲染/GPU 子进程），避免只杀宿主留下孤儿子进程
+$queue = New-Object System.Collections.Generic.Queue[int]
+$visited = @{}
+foreach ($p in @($engineTargets) + @($browserTargets) + @($pythonTargets) + @($bootTargets) + @($launcherTargets) + @($portTargets)) {
+    $id = [int]$p.ProcessId
+    if (-not $visited.ContainsKey($id)) { $visited[$id] = $true; $queue.Enqueue($id) }
+}
+$descendants = @()
+while ($queue.Count -gt 0) {
+    $curId = $queue.Dequeue()
+    foreach ($p in $all) {
+        $cid = [int]$p.ProcessId
+        if (-not $visited.ContainsKey($cid) -and [int]$p.ParentProcessId -eq $curId -and $selfChain -notcontains $cid) {
+            $visited[$cid] = $true
+            $descendants += $p
+            $queue.Enqueue($cid)
+        }
+    }
+}
+$targets = @($engineTargets) + @($browserTargets) + @($pythonTargets) + @($bootTargets) + @($launcherTargets) + @($portTargets) + @($descendants)
 $seen = @{}
 $ordered = @()
 foreach ($p in $targets) {

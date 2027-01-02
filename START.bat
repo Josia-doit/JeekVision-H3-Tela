@@ -19,6 +19,11 @@ echo ---------------------------------------------------------------------
 echo → 前往吉客AI B站首页观看更多AI教程
 echo https://space.bilibili.com/3706973113551694
 echo =====================================================================
+echo ^>^> 检查是否已有实例在运行 ...
+if exist "%~dp0python_embeded\python.exe" (
+    "%~dp0python_embeded\python.exe" "%~dp0run_jeekvision.py" --check-single
+    if errorlevel 1 exit /b 1
+)
 echo ^>^> 正在清理残留进程，释放 17890 端口 ...
 echo ^>^> Cleaning up leftover processes to free port 17890 ...
 if exist "%~dp0jeektoolkit\kill_processes.ps1" (

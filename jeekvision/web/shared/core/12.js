@@ -2,12 +2,19 @@ function renderDeviceMonitor(d) {
   renderSpecCard(d);
   const cpu = d.cpu || {}, mem = d.memory || {}, disk = d.disk || {}, gpu = d.gpu || {};
   const tempPct = t => Math.min(100, Math.max(0, Number(t) || 0));
-  const cpuItems = getDevMetrics('cpu').map(() => ({ name: 'CPU', val: `${(cpu.usage ?? 0).toFixed(0)}%`, pct: cpu.usage ?? 0, w: PCT_PROBE }));
+  const cpuItems = getDevMetrics('cpu').map(() => ({ name: 'CPU', val: `${(cpu.usage ?? 0).toFixed(0)}%`, pct: cpu.usage ?? 0, w: PCT_PROBE, title: ML('CPU 占用率') }));
   paintDevGroup('cpu', 'CPU', cpuItems);
 
-  const memItems = getDevMetrics('memory').map(m => {
-    if (m === 'used') return { name: ML('用量'), val: `${(mem.used_gb ?? 0).toFixed(1)} GB`, pct: mem.usage ?? 0, w: GB_PROBE };
-    return { name: ML('内存'), val: `${(mem.usage ?? 0).toFixed(0)}%`, pct: mem.usage ?? 0, w: PCT_PROBE };
+  const memOpts = getDevMetrics('memory'), pfOpts = getDevMetrics('pagefile'), virtualOn = pfOpts.includes('virtualmem'), spillOn = pfOpts.includes('spill');
+  const virtualmemItem = () => { const used = Number(mem.pagefile_used_gb) || 0, total = Number(mem.pagefile_gb) || 0;
+    return { name: ML('虚拟内存'), val: `${fmtGb(used)}/${fmtGb(total)} GB`, pct: total ? Math.min(100, used / total * 100) : 0,
+             w: fracGbProbe(total), compact: true, dev: 'memory', title: ML('Windows 系统页面文件已用/设定，物理内存不足时的系统级兜底；Tela 换页目录不计入') }; };
+  const spillItem = () => { const used = Number(mem.spill_used_gb) || 0, pool = (Number(gpu.vram_total_gb) || 0) + (Number(mem.total_gb) || 0);
+    return { name: ML('换页文件'), val: `${used.toFixed(1)} GB`, pct: pool ? Math.min(100, used / pool * 100) : 0,
+             w: GB_PROBE, compact: true, dev: 'memory', title: ML('显存和内存装不下时，引擎把模型权重切片暂存到 --spill-dir；占用即内存缺口，走磁盘所以会变慢') }; };
+  const memItems = memOpts.map(m => {
+    if (m === 'used') return { name: ML('内存用量'), val: `${(mem.used_gb ?? 0).toFixed(1)} GB`, pct: mem.usage ?? 0, w: GB_PROBE, title: ML('已用物理内存') };
+    return { name: ML('内存'), val: `${(mem.usage ?? 0).toFixed(0)}%`, pct: mem.usage ?? 0, w: PCT_PROBE, title: ML('物理内存占用率') };
   });
   paintDevGroup('memory', ML('内存'), memItems);
 
@@ -19,42 +26,43 @@ function renderDeviceMonitor(d) {
   const diskOpts = getDevMetrics('disk');
   const diskItems = [];
   if (diskOpts.includes('active')) {
-    diskItems.push({ name: dLabel, val: `${(disk.active ?? 0).toFixed(0)}%`, pct: disk.active ?? 0, w: PCT_PROBE });
+    diskItems.push({ name: dLabel, val: `${(disk.active ?? 0).toFixed(0)}%`, pct: disk.active ?? 0, w: PCT_PROBE, title: ML('磁盘忙碌时间占比') });
   }
   if (diskOpts.includes('rw')) {
-    diskItems.push({ name: ML('读'), val: formatDiskSpeed(disk.read_mbps ?? 0), w: SPEED_PROBE, gold: true });
-    diskItems.push({ name: ML('写'), val: formatDiskSpeed(disk.write_mbps ?? 0), w: SPEED_PROBE, gold: true });
+    diskItems.push({ name: ML('读'), val: formatDiskSpeed(disk.read_mbps ?? 0), w: SPEED_PROBE, gold: true, compact: true, title: ML('磁盘读取速度') });
+    diskItems.push({ name: ML('写'), val: formatDiskSpeed(disk.write_mbps ?? 0), w: SPEED_PROBE, gold: true, compact: true, title: ML('磁盘写入速度') });
   }
   paintDevGroup('disk', dLabel, diskItems);
 
+  const tail = [...(spillOn ? [spillItem()] : []), ...(virtualOn ? [virtualmemItem()] : [])];
   if (!gpu.ok && !gpu.name) {
-    paintDevGroup('gpu', 'GPU', [{ name: 'GPU', val: ML('未检测到'), pct: 0 }]);
-    layoutDevStrip();
-    return;
+    paintDevGroup('gpu', 'GPU', [{ name: 'GPU', val: ML('未检测到'), pct: 0, title: ML('未检测到可用显卡') }, ...tail]); layoutDevStrip(); return;
   }
   const gpuItems = getDevMetrics('gpu').map(m => {
     if (m === 'vram') {
       const used = Number(gpu.vram_used_gb) || 0, total = Number(gpu.vram_total_gb) || 0;
       const pct = total ? (used / total * 100) : 0;
-      return { name: ML('显存'), val: `${fmtGb(used)}/${fmtGb(total)} GB`, pct, w: fracGbProbe(total) };
+      return { name: ML('显存用量'), val: `${fmtGb(used)}/${fmtGb(total)} GB`, pct,
+               w: fracGbProbe(total), compact: true, title: ML('显存已用/总量') };
     }
     if (m === 'totalmem') {
       const vUsed = Number(gpu.vram_used_gb) || 0, vTotal = Number(gpu.vram_total_gb) || 0;
       const mUsed = Number(mem.used_gb) || 0, mTotal = Number(mem.total_gb) || 0;
       const used = vUsed + mUsed, total = vTotal + mTotal;
       const pct = total ? (used / total * 100) : 0;
-      return { name: ML('综合内存'), val: `${fmtGb(used)}/${fmtGb(total)} GB`, pct, w: fracGbProbe(total), title: ML('显存+内存合计') };
+      return { name: ML('综合内存用量'), val: `${fmtGb(used)}/${fmtGb(total)} GB`, pct, w: fracGbProbe(total), title: ML('显存 + 物理内存合计') };
     }
     if (m === 'temp') {
       const t = Number(gpu.temp_c ?? 0);
-      return { name: ML('温度'), val: t > 0 ? `${t.toFixed(0)}°C` : '—', pct: tempPct(t), w: TEMP_PROBE };
+      return { name: ML('温度'), val: t > 0 ? `${t.toFixed(0)}°C` : '—', pct: tempPct(t), w: TEMP_PROBE, title: ML('显卡温度') };
     }
     if (m === 'cuda') {
       const cu = Number(gpu.cuda_usage ?? 0) || 0;
-      return { name: 'CUDA', val: `${cu.toFixed(0)}%`, pct: cu, w: PCT_PROBE, title: 'CUDA' };
+      return { name: 'CUDA', val: `${cu.toFixed(0)}%`, pct: cu, w: PCT_PROBE, title: ML('CUDA 核心占用率') };
     }
-    return { name: 'GPU', val: `${(gpu.usage ?? 0).toFixed(0)}%`, pct: gpu.usage ?? 0, w: PCT_PROBE };
+    return { name: 'GPU', val: `${(gpu.usage ?? 0).toFixed(0)}%`, pct: gpu.usage ?? 0, w: PCT_PROBE, title: ML('显卡占用率') };
   });
+  if (tail.length) { const at = gpuItems.findIndex(x => x.name === ML('综合内存用量')); gpuItems.splice(at >= 0 ? at + 1 : gpuItems.length, 0, ...tail); }
   paintDevGroup('gpu', 'GPU', gpuItems);
   layoutDevStrip();
 }

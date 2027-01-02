@@ -3042,7 +3042,7 @@
   "sys.restart": "Restart app",
   "sys.close": "Close app",
   "sys.restartTip": "Opens a new window after restart",
-  "sys.closeTip": "Closes terminal & window, this app only",
+  "sys.closeTip": "Closes backend & window, stops all running tasks",
   "重启程序": "Restart app",
   "关闭程序": "Close app",
   "正在重启程序…": "Restarting app…",

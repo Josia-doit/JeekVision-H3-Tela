@@ -10,6 +10,7 @@ verified staged update (or rollback) and restarts on the exact same local port.
 
 from __future__ import annotations
 
+import ctypes
 import os
 from pathlib import Path
 import runpy
@@ -23,6 +24,8 @@ UPDATE_RESTART_EXIT_CODE = 42
 # 纯重启（不应用更新）：worker 以该码退出后 supervisor 直接重新拉起 worker，
 # 不走 _apply_staged_update。设置页「重启程序」按钮使用，达到"重新运行 cmd + 页面刷新"的效果。
 PLAIN_RESTART_EXIT_CODE = 43
+SINGLE_MUTEX_NAME = "JeekVisionMainInstance"
+_running_mutex = None
 
 
 def _ensure_root_path() -> None:
@@ -60,6 +63,42 @@ def _apply_staged_update() -> int:
     cmd = [sys.executable, str(updater_py), "--apply", "--root", ROOT]
     proc = subprocess.run(cmd, cwd=ROOT)
     return int(proc.returncode)
+
+
+def _acquire_single_instance() -> bool:
+    """Windows 命名互斥体：主程序只允许一个 supervisor 实例。"""
+    global _running_mutex
+    if os.name != "nt":
+        return True
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        handle = k32.CreateMutexW(None, False, SINGLE_MUTEX_NAME)
+        if not handle:
+            return True
+        _running_mutex = handle  # 进程存活期间保持句柄
+        return ctypes.get_last_error() != 183  # ERROR_ALREADY_EXISTS
+    except Exception:
+        return True
+
+
+def _show_already_running_dialog() -> None:
+    if os.name != "nt":
+        return
+    try:
+        user32 = ctypes.windll.user32
+        user32.MessageBoxW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint]
+        user32.MessageBoxW.restype = ctypes.c_int
+        # MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST
+        user32.MessageBoxW(
+            None,
+            "吉客视界已经在运行，请勿重复启动。\n请先关闭已打开的窗口后再试。",
+            "吉客视界",
+            0x0000 | 0x0040 | 0x00010000 | 0x00040000,
+        )
+    except Exception:
+        pass
 
 
 def _run_supervisor(extra_args: list[str]) -> int:
@@ -114,6 +153,14 @@ def main(argv: list[str] | None = None) -> int:
     if "--worker" in args:
         _run_worker()
         return 0
+    if "--check-single" in args:
+        if _acquire_single_instance():
+            return 0
+        _show_already_running_dialog()
+        return 1
+    if not _acquire_single_instance():
+        _show_already_running_dialog()
+        return 1
     return _run_supervisor(args)
 
 

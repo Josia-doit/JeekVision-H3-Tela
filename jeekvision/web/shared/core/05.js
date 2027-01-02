@@ -172,10 +172,13 @@ function stPageNoticePosition(modalId, anchor) {
   if (!ov || !ov.classList.contains('open') || !anchor) return;
   const r = anchor.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return;
-  ov.style.top = r.top + 'px';
-  ov.style.left = r.left + 'px';
-  ov.style.width = r.width + 'px';
-  ov.style.height = r.height + 'px';
+  // 钳制在视口内，避免锚元素高度超出屏幕时卡片被推到窗口下方
+  const top = Math.max(0, Math.min(r.top, window.innerHeight - 60));
+  const left = Math.max(0, Math.min(r.left, window.innerWidth - 60));
+  ov.style.top = top + 'px';
+  ov.style.left = left + 'px';
+  ov.style.width = Math.min(r.width, window.innerWidth - left) + 'px';
+  ov.style.height = Math.min(r.height, window.innerHeight - top) + 'px';
 }
 function stUpNoticeReposition() {
   stPageNoticePosition('upNoticeModal', document.querySelector('#upscaleView .up-main'));

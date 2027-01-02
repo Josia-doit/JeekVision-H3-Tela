@@ -334,7 +334,7 @@
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.8v8.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M6.3 6.6a8.5 8.5 0 1 0 11.4 0" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
           </button>
           <div class="jv-sys-confirm hidden" id="sysCloseConfirm">
-            <span class="jv-sys-tip" data-i18n-key="sys.closeTip">关闭终端与窗口，仅关本程序</span>
+            <span class="jv-sys-tip" data-i18n-key="sys.closeTip">关闭后端与窗口，将停止所有任务</span>
             <button type="button" class="jv-sys-mini" onclick="jvSysToggle('close')" data-i18n-key="取消">取消</button>
             <button type="button" class="jv-sys-mini go danger" onclick="jvSysExec('close')" data-i18n-key="确认">确认</button>
           </div>
@@ -639,6 +639,7 @@
 <!-- Fullscreen Restart Overlay -->
 <div class="restart-overlay hidden" id="restartOverlay">
   <div class="restart-card">
+    <div class="jv-brand-mark"><svg viewBox="0 0 1792 1792" aria-hidden="true"><path fill="#111116" d="M336 0h1120q139 0 237.5 98.5T1792 336v1120q0 139-98.5 237.5T1456 1792H336q-139 0-237.5-98.5T0 1456V336Q0 197 98.5 98.5T336 0z"/><path fill="#ffffff" d="M898 1221q-103 0-155.5-40T690 1051v-84q0-31-22-53t-53-22H466q-31 0-53 22t-22 53v48q0 58 16.5 120t55.5 127t95 115.5t144.5 83T898 1493t195.5-32.5t144.5-83t94.5-115.5t55-127t16.5-120V374q0-31-21.5-53t-52.5-22h-149q-31 0-53 22t-22 53v677q0 90-52.5 130T898 1221z"/></svg></div>
     <div class="spinner" id="restartSpin" style="width:28px;height:28px;border-width:3px;"></div>
     <strong style="font-size:15.5px;" id="restartTitle">正在应用更新并重启 吉客视界...</strong>
     <div class="sub" style="font-size:12.5px;line-height:1.6;" id="restartDesc">请勿关闭黑色终端窗口，新版本就绪后页面将自动刷新。</div>

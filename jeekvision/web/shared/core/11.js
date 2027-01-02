@@ -275,6 +275,16 @@ const MON_LABELS_EN = {
   '点击设置系统监控显示项': 'Click to configure system monitor metrics',
   'CUDA 利用率': 'CUDA usage', 'CUDA 引擎占用率': 'CUDA engine utilization', '综合内存': 'Unified RAM',
   '显存+内存合计': 'VRAM + RAM combined',
+  '内存用量': 'RAM used', '显存用量': 'VRAM used', '综合内存用量': 'Unified RAM used',
+  '页面文件': 'Page file', '换页文件': 'Spill file', '虚拟内存': 'Virtual memory',
+  'CPU 占用率': 'CPU usage', '物理内存占用率': 'RAM usage', '已用物理内存': 'RAM used',
+  '显卡占用率': 'GPU usage', 'CUDA 核心占用率': 'CUDA core utilization', '显存已用/总量': 'VRAM used / total',
+  '显存 + 物理内存合计': 'VRAM + RAM combined', '显卡温度': 'GPU temperature',
+  '磁盘忙碌时间占比': 'Disk busy time', '磁盘读取速度': 'Disk read speed', '磁盘写入速度': 'Disk write speed',
+  '未检测到可用显卡': 'No GPU detected',
+  '显存和内存装不下时，引擎把模型权重切片暂存到 --spill-dir；占用即内存缺口，走磁盘所以会变慢': 'When VRAM+RAM run short, the engine stages model weight slices into --spill-dir; the size is the memory shortfall, and disk I/O makes it slower',
+  'Windows 系统页面文件已用/设定，物理内存不足时的系统级兜底；Tela 换页目录不计入': 'Windows system pagefile used / configured, the OS-level fallback when RAM runs low; Tela spill dir excluded',
+  '点击打开系统监控显示项面板': 'Click to configure system monitor metrics',
   '关闭': 'Close'
 };
 function ML(s) {
@@ -284,8 +294,9 @@ function ML(s) {
 const DEV_CFG_KEY = 'jv_dev_monitor_cfg_v2';
 const DEV_OPTIONS = {
   cpu: [['usage', '利用率']],
-  memory: [['usage', '占比'], ['used', '用量']],
+  memory: [['usage', '占比'], ['used', '内存用量']],
   gpu: [['usage', '利用率'], ['cuda', 'CUDA 利用率'], ['vram', '显存'], ['totalmem', '综合内存'], ['temp', '温度']],
+  pagefile: [['spill', '换页文件'], ['virtualmem', '虚拟内存']],
   disk: [['active', '活动时间'], ['rw', '读写速度']]
 };
 const DEV_REQUIRED = { cpu: 'usage', memory: 'usage', gpu: 'usage', disk: 'active' };
@@ -293,6 +304,7 @@ const devCfgDefault = {
   cpu: ['usage'],
   memory: ['usage', 'used'],
   gpu: ['usage', 'cuda', 'vram', 'totalmem', 'temp'],
+  pagefile: ['spill'],
   disk: ['active', 'rw'],
   diskDrive: 'disk2'
 };
@@ -343,6 +355,12 @@ try {
     }
     localStorage.setItem('jv_dev_cuda_seeded', '1');
   }
+  // 虚拟内存默认关闭：老配置里曾被默认开启，一次性迁移关掉；用户之后手动开启不会再被重置。
+  if (!localStorage.getItem('jv_dev_virtualmem_off_v1')) {
+    devCfg.pagefile = devCfg.pagefile.filter(x => x !== 'virtualmem');
+    if (!devCfg.pagefile.length) devCfg.pagefile = [...devCfgDefault.pagefile];
+    localStorage.setItem('jv_dev_virtualmem_off_v1', '1');
+  }
   localStorage.setItem(DEV_CFG_KEY, JSON.stringify(devCfg));
 } catch (e) {
   devCfg = normalizeDevCfg(null);
@@ -368,7 +386,7 @@ function saveDevCfg() {
 function openDevConfig() {
   const panel = document.getElementById('devCfgPanel');
   if (panel.classList.contains('open')) { closeDevConfig(); return; }
-  const groupNames = { cpu: 'CPU', memory: ML('内存'), gpu: 'GPU', disk: ML('磁盘') };
+  const groupNames = { cpu: 'CPU', memory: ML('内存'), gpu: 'GPU', disk: ML('磁盘'), pagefile: ML('页面文件') };
   let body = '';
   Object.keys(DEV_OPTIONS).forEach(kind => {
     const selected = getDevMetrics(kind);
@@ -496,13 +514,14 @@ let _devProbe = null;
 function devCardMinWidth(kind, it) {
   const wide = s => String(s ?? '').replace(/\d/g, '8');
   const probeVal = it.w || wide(it.val);
-  const sig = [kind, it.name, it.gold ? 'g' : 'b', probeVal].join('|');
+  const sig = [kind, it.name, it.gold ? 'g' : 'b', it.compact ? 'c' : '', probeVal].join('|');
   if (DEV_W_CACHE.has(sig)) return DEV_W_CACHE.get(sig);
   if (!_devProbe) {
     _devProbe = document.createElement('div');
     _devProbe.className = 'dev-card dev-measure';
     document.body.appendChild(_devProbe);
   }
+  _devProbe.className = 'dev-card dev-measure' + (it.compact ? ' dev-compact' : '');
   const meter = it.gold ? '' : '<span class="dev-meter"><i style="--pct:50%"></i></span>';
   const metric = `<span class="dev-metric"><span class="dev-val mono">${esc(probeVal)}</span>${it.sub ? `<span class="dev-sm">${esc(wide(it.sub))}</span>` : ''}</span>`;
   _devProbe.innerHTML = meter + `<span class="dev-text"><span class="dev-name">${esc(it.name)}</span><span class="dev-metrics">${metric}</span></span>`;
@@ -519,9 +538,11 @@ function paintDevGroup(kind, groupName, items) {
     const pct = Math.max(0, Math.min(100, Number(it.pct) || 0));
     const meter = it.gold ? '' : `<span class="dev-meter"><i style="--pct:${pct.toFixed(1)}%"></i></span>`;
     const metric = `<span class="dev-metric"><span class="dev-val mono">${esc(String(it.val))}</span>${it.sub ? `<span class="dev-sm">${esc(String(it.sub))}</span>` : ''}</span>`;
-    const baseW = devCardMinWidth(kind, it);
-    const tip = (it.title && !group.closest('.no-tip-strip')) ? ` title="${esc(String(it.title))}"` : '';
-    return `<div class="dev-card ${it.gold ? 'dev-gold' : ''}" data-dev="${kind}" data-base-w="${baseW}"${tip} style="min-width:${baseW}px">${meter}<span class="dev-text"><span class="dev-name">${esc(it.name)}</span><span class="dev-metrics">${metric}</span></span></div>`;
+    const devKind = it.dev || kind;
+    const baseW = devCardMinWidth(devKind, it);
+    const tip = !group.closest('.no-tip-strip')
+      ? ` title="${it.title ? esc(String(it.title)) + '\n' : ''}${esc(ML('点击打开系统监控显示项面板'))}"` : '';
+    return `<div class="dev-card ${it.gold ? 'dev-gold' : ''}${it.compact ? ' dev-compact' : ''}" data-dev="${devKind}" data-base-w="${baseW}"${tip} style="min-width:${baseW}px">${meter}<span class="dev-text"><span class="dev-name">${esc(it.name)}</span><span class="dev-metrics">${metric}</span></span></div>`;
   }).join('');
   });
 }

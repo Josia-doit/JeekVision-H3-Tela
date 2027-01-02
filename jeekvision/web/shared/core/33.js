@@ -38,8 +38,7 @@ function stInstallTooltipEngine() {
     tip.style.top = y + 'px';
   };
   document.addEventListener('mouseover', (e) => {
-    // 系统信息监控条（主界面 / 生成窗口 banner）不弹 tooltip：数值一直在变，悬浮提示只会挡视线。
-    if (e.target.closest?.('.dev-strip')) { clearTimeout(timer); tip.classList.remove('show'); return; }
+    // 系统监控条内各卡片保留自身 tooltip（含点击打开显示项面板的提示）
     // 拖动滑块期间一律不弹（气泡遮挡滑块上方数值）
     if (dragRange) { clearTimeout(timer); tip.classList.remove('show'); return; }
     const el = e.target.closest?.('[data-tip], [title]');
@@ -147,12 +146,6 @@ async function jvSysExec(kind) {
     const resp = await fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
-    if (resp.status === 409) {
-      window.__jvAllowUnload = false;
-      const detail = await resp.json().catch(() => ({}));
-      toast(detail.detail || T('有任务正在运行，请先停止任务'));
-      return;
-    }
     if (!resp.ok) throw new Error('sys action failed: ' + resp.status);
     const data = await resp.json().catch(() => ({}));
     if (kind === 'restart') {
@@ -164,7 +157,7 @@ async function jvSysExec(kind) {
       }
       jvSysOverlay(T('正在重启程序…'), T('正在关闭当前窗口，程序重启后会自动打开新窗口，请勿关闭黑色终端窗口。'), true);
     } else {
-      document.body.innerHTML = '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:var(--bg);color:var(--ink);font-size:15px;z-index:9999"><div style="font-size:17px;font-weight:600">👋 ' + T('吉客视界正在关闭…') + '</div><div style="color:var(--ink-2);font-size:12px">' + T('终端与窗口将一并关闭') + '</div></div>';
+      jvSysOverlay(T('吉客视界正在关闭…'), T('终端与窗口将一并关闭'), false);
     }
   } catch (err) {
     window.__jvAllowUnload = false;
@@ -173,7 +166,7 @@ async function jvSysExec(kind) {
 }
 
 /* 退出程序：统一风格确认，确认后干净关闭服务。主窗口是 Edge --app 模式，脚本关不掉窗口，
-   只能让后端退出；放行 beforeunload 避免二次弹原生框。任务运行中后端返回 409，提示先停任务。 */
+   只能让后端退出；放行 beforeunload 避免二次弹原生框。允许强制退出卡住的任务。 */
 function stManualReload() {
   window.__jvAllowUnload = true; // 用户主动点刷新，属预期重载，不弹关闭确认
   window.location.reload();
@@ -190,14 +183,8 @@ async function stQuitApp() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: '{}',
     });
-    if (resp.status === 409) {
-      window.__jvAllowUnload = false;
-      const detail = await resp.json().catch(() => ({}));
-      toast(detail.detail || T('有任务正在运行，请先停止任务再退出'));
-      return;
-    }
     if (!resp.ok) throw new Error('quit failed: ' + resp.status);
-    document.body.innerHTML = '<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:var(--bg);color:var(--ink);font-size:15px;z-index:9999"><div style="font-size:17px;font-weight:600">👋 ' + T('吉客视界正在退出…') + '</div><div style="color:var(--ink-2);font-size:12px">' + T('稍后可关闭此窗口') + '</div></div>';
+    jvSysOverlay(T('吉客视界正在退出…'), T('稍后可关闭此窗口'), false);
   } catch (err) {
     window.__jvAllowUnload = false;
     toast(T('退出请求失败，请手动关闭窗口'));

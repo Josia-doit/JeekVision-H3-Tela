@@ -58,6 +58,52 @@ _CPU_EXTRA_LOCK = threading.Lock()
 _CPU_EXTRA_BUSY = False
 _CPU_EXTRA_TTL = 3.0
 
+# Paging File(_Total)\% Usage is read directly via PDH (no subprocess, instant).
+_PDH_PF: dict[str, Any] = {"query": None, "counter": None, "ts": 0.0, "pct": 0.0, "ok": False}
+_PDH_PF_TTL = 1.0
+
+
+class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
+    _fields_ = [
+        ("CStatus", wintypes.DWORD),
+        ("_pad", wintypes.DWORD),
+        ("DoubleValue", ctypes.c_double),
+    ]
+
+
+def _pagefile_pct() -> float:
+    """Windows pagefile utilization percentage via PDH; 0 if unavailable."""
+    if os.name != "nt":
+        return 0.0
+    now = time.monotonic()
+    if _PDH_PF["ok"] and now - float(_PDH_PF["ts"]) < _PDH_PF_TTL:
+        return float(_PDH_PF["pct"])
+    try:
+        pdh = ctypes.windll.pdh
+        if _PDH_PF["query"] is None:
+            q = ctypes.c_void_p()
+            c = ctypes.c_void_p()
+            if pdh.PdhOpenQueryW(None, None, ctypes.byref(q)) != 0:
+                return float(_PDH_PF["pct"])
+            if pdh.PdhAddEnglishCounterW(
+                q, r"\Paging File(_Total)\% Usage", None, ctypes.byref(c)
+            ) != 0:
+                pdh.PdhCloseQuery(q)
+                return float(_PDH_PF["pct"])
+            _PDH_PF["query"], _PDH_PF["counter"] = q, c
+        if pdh.PdhCollectQueryData(_PDH_PF["query"]) != 0:
+            return float(_PDH_PF["pct"])
+        val = _PDH_FMT_COUNTERVALUE()
+        if pdh.PdhGetFormattedCounterValue(
+            _PDH_PF["counter"], 0x00000200, None, ctypes.byref(val)
+        ) == 0 and val.CStatus == 0:
+            _PDH_PF["pct"] = round(max(0.0, min(100.0, float(val.DoubleValue))), 1)
+            _PDH_PF["ok"] = True
+            _PDH_PF["ts"] = now
+    except Exception:
+        pass
+    return float(_PDH_PF["pct"])
+
 # Physical disks are sampled via IOCTL_DISK_PERFORMANCE on a background thread.
 # The layout below matches Windows' 88-byte DISK_PERFORMANCE record.
 _PHYS_IO: dict[int, dict[str, float]] = {}
@@ -274,10 +320,40 @@ def _refresh_cpu_extra() -> None:
     threading.Thread(target=worker, name="jeek-cpu-extra", daemon=True).start()
 
 
+_SPILL_CACHE: dict[str, Any] = {"ts": 0.0, "gb": 0.0}
+_SPILL_TTL = 1.0
+
+
+def spill_used_gb() -> float:
+    """Tela's own --spill-dir weight-swap usage in GB (not Windows pagefile)."""
+    now = time.monotonic()
+    if now - float(_SPILL_CACHE["ts"]) < _SPILL_TTL:
+        return float(_SPILL_CACHE["gb"])
+    try:
+        from jeekvision.core.config import load_config
+        from jeekvision.core.state import DEFAULT_SPILL_DIR
+        raw = str((load_config() or {}).get("spill_dir") or "").strip()
+        root = Path(raw) if raw else DEFAULT_SPILL_DIR
+        total = 0
+        if root.is_dir():
+            for dirpath, _dirs, files in os.walk(root):
+                for fn in files:
+                    try:
+                        total += os.stat(os.path.join(dirpath, fn)).st_size
+                    except OSError:
+                        pass
+        gb = round(total / 1024**3, 2)
+    except Exception:
+        gb = 0.0
+    _SPILL_CACHE.update(ts=now, gb=gb)
+    return gb
+
+
 def memory_info() -> dict[str, Any]:
     out: dict[str, Any] = {
         "total_gb": 0.0, "avail_gb": 0.0, "used_gb": 0.0, "usage": 0.0,
         "commit_total_gb": 0.0, "commit_avail_gb": 0.0,
+        "pagefile_gb": 0.0, "pagefile_used_gb": 0.0, "pagefile_used_pct": 0.0,
     }
     if os.name != "nt":
         try:
@@ -299,6 +375,13 @@ def memory_info() -> dict[str, Any]:
             out["usage"] = round(st.dwMemoryLoad / 100.0, 3) * 100.0
             out["commit_total_gb"] = round(st.ullTotalPageFile / 1024**3, 1)
             out["commit_avail_gb"] = round(st.ullAvailPageFile / 1024**3, 1)
+            # ullTotalPageFile - ullTotalPhys is the configured Windows pagefile
+            # size; Tela's --spill-dir swap folder is separate and not included.
+            pf_gb = max(0.0, (st.ullTotalPageFile - st.ullTotalPhys) / 1024**3)
+            out["pagefile_gb"] = round(pf_gb, 1)
+            pf_pct = _pagefile_pct()
+            out["pagefile_used_pct"] = round(pf_pct, 1)
+            out["pagefile_used_gb"] = round(pf_gb * pf_pct / 100.0, 1)
     except Exception:
         pass
     return out
@@ -767,7 +850,7 @@ def snapshot(disk: str = "") -> dict[str, Any]:
         "ts": int(time.time() * 1000),
         "disk_drive": sel or "C:",
         "cpu": {"usage": _cpu_usage(), "cores": os.cpu_count() or 0, "name": cpu_name(), **cpu_extra},
-        "memory": memory_info(),
+        "memory": {**memory_info(), "spill_used_gb": spill_used_gb()},
         "disk": disk_view,
         "disks": disk_rows,
         "gpu": gpu_info(),

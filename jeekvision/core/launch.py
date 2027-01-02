@@ -24,6 +24,24 @@ import webbrowser
 _WV2_HOST_DIR = ROOT_DIR / "jeekvision" / "webview2"
 _WV2_PROFILE = ROOT_DIR / "data" / "app-window-profile-wv2"
 _WV2_MARKER = "--jv-wv2-host"
+_WINDOW_READY_FLAG = ROOT_DIR / "data" / "window_ready.txt"
+
+
+def _clear_window_ready() -> None:
+    """开窗前清除就绪标记，避免启动器 Splash 命中上一次的残留标记。"""
+    try:
+        _WINDOW_READY_FLAG.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _mark_window_ready() -> None:
+    """真实窗口已显示时落标记，供启动器 Splash 精确收尾。"""
+    try:
+        _WINDOW_READY_FLAG.parent.mkdir(parents=True, exist_ok=True)
+        _WINDOW_READY_FLAG.write_text(str(int(time.time())), encoding="ascii")
+    except OSError:
+        pass
 
 
 def _webview2_installed() -> bool:
@@ -150,8 +168,46 @@ def _exe_file_version(exe: Path) -> tuple[int, ...]:
 _MIN_BROWSER_MAJOR = 100  # Chromium 内核 100 以下（尤其 EdgeHTML）对新版 CSS/JS 支持不全，窗口易异常
 
 
+def _wait_server_ready(url: str, timeout: float = 6.0) -> None:
+    """等本地后端真正监听就绪再开窗；替代固定 sleep，正常可省下约 1 秒。"""
+    import urllib.request
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with opener.open(url + "/api/status", timeout=0.5) as r:
+                if r.status == 200:
+                    return
+        except Exception:
+            time.sleep(0.08)
+
+
+def _live_app_window() -> bool:
+    """检测本程序前端窗口是否仍在运行，防止重复启动开出第二个窗口。"""
+    if os.name != "nt":
+        return False
+    ps = (
+        "$r=@(Get-CimInstance Win32_Process | Where-Object { "
+        f"($_.Name -like 'python*' -and $_.CommandLine -like '*{_WV2_MARKER}*') -or "
+        "($_.Name -in @('msedge.exe','chrome.exe') -and $_.CommandLine -like '*app-window-profile*')"
+        "}); if($r.Count){'yes'}else{'no'}"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True, text=True, timeout=10,
+            creationflags=(subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0),
+        )
+        return (proc.stdout or "").strip() == "yes"
+    except Exception:
+        return False
+
+
 def _open_app_window(url: str) -> None:
-    time.sleep(1.2)
+    if _live_app_window():
+        return
+    _clear_window_ready()
+    _wait_server_ready(url)
     if os.name == "nt" and _webview2_installed() and _webview2_host_ready():
         if _open_webview2_window(url):
             return
@@ -214,10 +270,12 @@ def _open_app_window(url: str) -> None:
                         f"--user-data-dir={profile_dir}",
                         "--disk-cache-size=1",
                     ])
+                    _mark_window_ready()
                     return
                 except Exception:
                     pass
     webbrowser.open(url)
+    _mark_window_ready()
 
 
 def _close_app_window() -> bool:
