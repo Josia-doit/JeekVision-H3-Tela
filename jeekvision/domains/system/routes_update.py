@@ -154,8 +154,8 @@ def api_app_quit() -> dict[str, Any]:
 @router.post("/api/app/close")
 def api_app_close() -> dict[str, Any]:
     """设置页「关闭程序」：退出码 0（supervisor 不重启，整个 cmd 结束），并精确关闭本程序
-    的 --app 前端窗口。_close_app_window 按专用 --user-data-dir 匹配，只关本程序窗口，
-    不会杀掉用户自己的浏览器。有任务在跑时返回 409，避免生成中途被掐断。
+    的前端窗口。_close_app_window 按 WebView2 宿主标记或专用 --user-data-dir 匹配，
+    只关本程序窗口，不会杀掉用户自己的浏览器。有任务在跑时返回 409，避免生成中途被掐断。
     """
     if TASKS.running:
         raise HTTPException(status_code=409, detail="有任务正在运行，请先停止任务再关闭程序。")

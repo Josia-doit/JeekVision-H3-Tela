@@ -5728,5 +5728,12 @@
   "复制夸克网盘分享链接到剪贴板": "Copy the Quark pan share link to the clipboard",
   "当前为 20 系显卡引擎（sm75，基于官方 tela v0.6.3 / CUDA 13.4 编译），适用于 RTX 20 系显卡；官方预编译包未编入 sm_75 内核，需驱动 R580+。": "Currently the RTX 20-series engine (sm75, built from official tela v0.6.3 / CUDA 13.4) for RTX 20-series GPUs; official prebuilt packages omit the sm_75 kernel, driver R580+ required.",
   "引擎版本信息未知。20 系显卡需用 20 系显卡引擎（sm75，官方包未编 sm_75 内核）；30~50 系按驱动选 CUDA 13.4（R580+）或 CUDA 12.8（R570+）。": "Engine version unknown. RTX 20-series needs the RTX 20-series engine (sm75, official builds omit the sm_75 kernel); 30-50-series pick CUDA 13.4 (R580+) or CUDA 12.8 (R570+) by driver.",
-  "↩️ 恢复默认": "↩️ Reset to default"
+  "↩️ 恢复默认": "↩️ Reset to default",
+  "envCheck.optional": " (optional)",
+  "envCheck.fixRequired": "Install required deps",
+  "envCheck.fixAll": "Install all deps",
+  "envCheck.gotIt": "Got it",
+  "envCheck.statusRequired": "⚠ Environment check complete: {n} required dependencies are not ready. Click Install required deps below to install them automatically before use.",
+  "envCheck.statusBoth": "⚠ Environment check complete: {r} required and {o} optional dependencies are not ready. Choose Install required deps or Install all deps below.",
+  "envCheck.statusOptional": "✅ Required deps are ready; {n} optional dependency is not installed (browser window is used automatically when missing)."
 }

@@ -18,6 +18,7 @@ import subprocess
 
 # 共享实现仍由 app.py 提供（后续逐步沉到 core/）
 from jeekvision.core import state
+from jeekvision.core.launch import _webview2_installed
 from jeekvision.core.state import (
     APP_VERSION,
     BEST_TELA_VERSION,
@@ -63,6 +64,7 @@ from jeekvision.core.engine import (
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
 from jeekvision.core.modelscan import _resolve_comfy_models_dir
 from jeekvision.domains.system.envops import (
+    _download_file_stream,
     _download_with_fallback,
     _engine_download_all_urls,
     _engine_download_urls,
@@ -98,6 +100,7 @@ def api_env_check() -> dict[str, Any]:
         python_exe=resolve_python_exe(cfg),
         doctor=doc, cuda=cuda,
         ffmpeg_ok=bool(find_tool("ffmpeg")), ffprobe_ok=bool(find_tool("ffprobe")),
+        webview2_ok=_webview2_installed(),
         find_tool=find_tool,
     )
     engine_install = {
@@ -140,10 +143,34 @@ def api_env_repair_start(req: EnvRepairReq) -> dict[str, Any]:
         return bool(ok and find_tool("ffmpeg") and ffmpeg_has_libx264(find_tool("ffmpeg"))
                     and find_tool("ffprobe"))
 
+    def _download_webview2() -> bool:
+        installer = RUNTIME_DIR / "MicrosoftEdgeWebView2RuntimeInstaller-X64.exe"
+        url = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
+        ok = _download_file_stream(url, installer, installer.name, log_fn=env_fix.log,
+                                   progress_fn=env_fix.report_progress, cancel_cb=env_fix.is_cancelled)
+        if not ok:
+            return False
+        try:
+            proc = subprocess.Popen([str(installer), "/silent", "/install"],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            env_fix.ACTIVE["proc"] = proc
+            proc.wait(timeout=300)
+        except Exception:
+            return False
+        finally:
+            env_fix.ACTIVE["proc"] = None
+            try:
+                installer.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return _webview2_installed()
+
     started = env_fix.start_repair(
         tela_exe=str(state.TELA_EXE), models_dir=models_dir, python_exe=py_exe,
         runtime_dir=str(RUNTIME_DIR), items=req.items,
         download_ffmpeg=_download_ffmpeg, refresh_paths=inject_nvidia_cuda_paths,
+        download_webview2=_download_webview2,
     )
     if not started:
         raise HTTPException(status_code=409, detail="已有补齐任务在进行中")

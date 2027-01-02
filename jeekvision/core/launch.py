@@ -14,10 +14,85 @@ import socket
 
 import subprocess
 
+import sys
+
 import time
 
 import webbrowser
 
+
+_WV2_HOST_DIR = ROOT_DIR / "jeekvision" / "webview2"
+_WV2_PROFILE = ROOT_DIR / "data" / "app-window-profile-wv2"
+_WV2_MARKER = "--jv-wv2-host"
+
+
+def _webview2_installed() -> bool:
+    """只检测 WebView2 Runtime 是否已安装，不触发下载。"""
+    if os.name != "nt":
+        return False
+    import winreg
+    subs = (
+        r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    )
+    for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        for sub in subs:
+            try:
+                with winreg.OpenKey(root, sub) as h:
+                    if winreg.QueryValueEx(h, "pv")[0]:
+                        return True
+            except OSError:
+                pass
+    for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", "")):
+        if base and (Path(base) / r"Microsoft\EdgeWebView\Application\msedgewebview2.exe").is_file():
+            return True
+    return False
+
+
+def _webview2_host_ready() -> bool:
+    d = _WV2_HOST_DIR
+    return all((d / f).is_file() for f in (
+        "host.py", "clr.py", "lib/Microsoft.Web.WebView2.Core.dll",
+        "lib/Microsoft.Web.WebView2.WinForms.dll", "lib/WebView2Loader.dll",
+        "pythonnet/runtime/Python.Runtime.dll",
+    ))
+
+
+def _open_webview2_window(url: str) -> bool:
+    try:
+        subprocess.Popen([
+            sys.executable, str(_WV2_HOST_DIR / "host.py"),
+            "--url=" + url,
+            "--storage=" + str(_WV2_PROFILE),
+            _WV2_MARKER,
+        ], cwd=str(ROOT_DIR))
+        print(f"[吉客视界] 窗口内核: WebView2 薄壳（{_WV2_PROFILE}）")
+        return True
+    except Exception:
+        return False
+
+
+def _close_webview2_host() -> bool:
+    """按宿主标记精确杀宿主及其 WebView2 后代进程树，不碰用户自己的浏览器。"""
+    ps = (
+        "$rows=@(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine); "
+        f"$roots=@($rows | Where-Object {{ $_.CommandLine -like '*{_WV2_MARKER}*' -and $_.Name -like 'python*' }} | ForEach-Object {{ [int]$_.ProcessId }}); "
+        "$t=New-Object 'System.Collections.Generic.HashSet[int]'; "
+        "foreach($r in $roots){[void]$t.Add($r)}; "
+        "$ch=$true; while($ch){$ch=$false; foreach($p in $rows){$i=[int]$p.ProcessId; $par=[int]$p.ParentProcessId; "
+        "if(-not $t.Contains($i) -and $t.Contains($par)){[void]$t.Add($i); $ch=$true}}}; "
+        "foreach($i in ($t | Sort-Object -Descending)){Stop-Process -Id $i -Force -ErrorAction SilentlyContinue}; "
+        "if($t.Count){'closed '+$t.Count}else{'none'}"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+            capture_output=True, text=True, timeout=15,
+            creationflags=(subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0),
+        )
+        return (proc.stdout or "").strip().startswith("closed")
+    except Exception:
+        return False
 
 
 def _find_free_port(preferred: int = 17890) -> int:
@@ -76,6 +151,9 @@ _MIN_BROWSER_MAJOR = 100  # Chromium 内核 100 以下（尤其 EdgeHTML）对�
 
 def _open_app_window(url: str) -> None:
     time.sleep(1.2)
+    if os.name == "nt" and _webview2_installed() and _webview2_host_ready():
+        if _open_webview2_window(url):
+            return
     if os.name == "nt":
         browser_candidates = [
             Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / r"Microsoft\Edge\Application\msedge.exe",
@@ -142,14 +220,15 @@ def _open_app_window(url: str) -> None:
 
 
 def _close_app_window() -> bool:
-    """更新重启时关闭本程序自己打开的前端 --app 窗口。
+    """更新重启时关闭本程序自己打开的前端窗口（WebView2 薄壳优先，浏览器兜底）。
 
-    按专用 --user-data-dir 路径精确匹配 msedge/chrome 进程，只停这批进程树，
-    不碰用户自己的浏览器窗口。由后端在进程退出前调用（前端 JS 已拿到响应）。
-    返回是否命中并关闭了窗口。
+    两条路径都按本程序专用标记精确匹配进程树，不碰用户自己的浏览器窗口。
+    由后端在进程退出前调用（前端 JS 已拿到响应）。返回是否命中并关闭了窗口。
     """
     if os.name != "nt":
         return False
+    if _close_webview2_host():
+        return True
     profile_dir = ROOT_DIR / "data" / "app-window-profile"
     marker = str(profile_dir).replace("'", "''")
     ps = (

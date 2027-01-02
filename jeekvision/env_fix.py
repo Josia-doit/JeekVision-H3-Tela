@@ -140,7 +140,7 @@ def _set(**kwargs: Any) -> None:
 
 def check_items(*, tela_exe: str, models_dir: str, python_exe: str = "",
                 doctor: dict[str, Any] | None = None, cuda: dict[str, Any] | None = None,
-                ffmpeg_ok: bool = False, ffprobe_ok: bool = False,
+                ffmpeg_ok: bool = False, ffprobe_ok: bool = False, webview2_ok: bool = False,
                 find_tool: Callable[[str], str] | None = None) -> list[dict[str, Any]]:
     """逐项体检；每项 {key,name,name_en,ok,detail,detail_en,fixable}。
     由 app.py 传入已有探测结果，避免重复起子进程。"""
@@ -222,6 +222,14 @@ def check_items(*, tela_exe: str, models_dir: str, python_exe: str = "",
                   "ok": ok, "detail": str(mp) if ok else L(f"不存在：{mp}", f"Does not exist: {mp}"),
                   "fixable": False})
 
+    # 可选依赖：缺失时启动自动回退浏览器窗口，不阻塞首次启动流程。
+    items.append({"key": "webview2", "name": L("WebView2 窗口内核（可选）", "WebView2 runtime (optional)"),
+                  "ok": bool(webview2_ok),
+                  "detail": L("已就绪，启动使用嵌入式窗口", "Ready; embedded window used at startup") if webview2_ok
+                  else L("未安装，启动时自动使用浏览器窗口；可按需补齐",
+                         "Not installed; browser window is used at startup; optional install available"),
+                  "fixable": True, "optional": True})
+
     # 把 (中文, English) 展开为 name / name_en、detail / detail_en，前端按语言取用。
     for it in items:
         for k in ("name", "detail"):
@@ -274,7 +282,8 @@ def _pip_install(python_exe: str, pkgs: list[str]) -> bool:
 
 def start_repair(*, tela_exe: str, models_dir: str, python_exe: str, runtime_dir: str,
                  items: list[dict[str, Any]], download_ffmpeg: Callable[[], bool],
-                 refresh_paths: Callable[[], list[Path]]) -> bool:
+                 refresh_paths: Callable[[], list[Path]],
+                 download_webview2: Callable[[], bool] | None = None) -> bool:
     """按体检结果补齐缺失项。返回 False 表示已有任务在跑。"""
     global _RUNTIME_DIR
     _RUNTIME_DIR = runtime_dir
@@ -332,6 +341,20 @@ def start_repair(*, tela_exe: str, models_dir: str, python_exe: str, runtime_dir
                 elif not _CANCEL.is_set():
                     log(L("✗ FFmpeg 自动下载失败，可换网络重试或手动放到 runtime 目录",
                           "FFmpeg auto-download failed; retry with another network or place files in the runtime folder"), "ERROR")
+                else:
+                    raise KeyboardInterrupt()
+
+            if _CANCEL.is_set():
+                raise KeyboardInterrupt()
+
+            if "webview2" in bad and download_webview2:
+                _set(phase=L("补齐 WebView2 运行时（可选）", "Installing WebView2 runtime (optional)"))
+                if download_webview2():
+                    log(L("✓ WebView2 运行时已安装，重启程序后启用嵌入式窗口",
+                          "WebView2 runtime installed; restart the app to use the embedded window"))
+                elif not _CANCEL.is_set():
+                    log(L("✗ WebView2 运行时安装失败，程序仍可用浏览器窗口启动",
+                          "WebView2 install failed; browser window fallback still works"), "WARN")
                 else:
                     raise KeyboardInterrupt()
 

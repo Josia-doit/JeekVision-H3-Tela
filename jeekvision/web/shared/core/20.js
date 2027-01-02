@@ -217,22 +217,21 @@ async function envRunCheck() {
       const en = window.I18n?.language === 'en';
       list.innerHTML = envCheckItems.map(x =>
         `<div class="env-check-row"><span class="ecr-ico">${x.ok ? '✅' : '❎'}</span>` +
-        `<span><span class="ecr-name">${escHtml(en && x.name_en ? x.name_en : x.name)}</span>：<span class="ecr-detail">${escHtml(en && x.detail_en ? x.detail_en : x.detail)}${x.fixable && !x.ok ? EV('（可自动补齐）', ' (auto-fixable)') : ''}</span></span></div>`
+        `<span><span class="ecr-name">${escHtml(en && x.name_en ? x.name_en : x.name)}</span>：<span class="ecr-detail">${escHtml(en && x.detail_en ? x.detail_en : x.detail)}${x.optional ? I18n.t('envCheck.optional') : ''}${x.fixable && !x.ok ? EV('（可自动补齐）', ' (auto-fixable)') : ''}</span></span></div>`
       ).join('');
     }
-    // 可补齐的缺失项才需要「一键补齐」；引擎/显卡等 fixable=false 的项不阻塞进主界面
+    // 可补齐的缺失项才需要补齐；optional 项（WebView2）不阻塞首次启动流程
     const fixableMissing = envCheckItems.filter(x => x.fixable && !x.ok);
-    envRenderCheckResult(fixableMissing.length);
+    envRenderCheckResult(fixableMissing.filter(x => !x.optional).length,
+                         fixableMissing.filter(x => x.optional).length);
   } catch (e) {
     if (status) { status.className = 'env-check-status missing'; status.textContent = EV('检测失败：', 'Check failed: ') + e.message; }
   }
   await envRefreshEngineCard();
 }
 
-/* 按缺失数量渲染面板状态文案与按钮（每个状态只留一个主按钮）
-   missing=0 → 环境完整：给「我知道了」按钮（引擎识别触发时自动弹恭喜窗）
-   missing>0 → 使用前还需补全缺失依赖，给「一键补齐缺失依赖」按钮 */
-function envRenderCheckResult(missingCount) {
+/* 按必备/可选缺失数量渲染面板状态文案与按钮；可选缺失不阻塞进主界面 */
+function envRenderCheckResult(missingCount, optionalMissing = 0) {
   const status = document.getElementById('envCheckStatus');
   const actions = document.getElementById('envCheckActions');
   // 补齐任务还在跑（下载依赖未完成）：即使此刻检测显示齐全，也不能弹「环境已准备好」。
@@ -246,14 +245,20 @@ function envRenderCheckResult(missingCount) {
       `<button class="btn btn-sm" onclick="closeEnvCheckModal()">${EV('稍后再说', 'Later')}</button>`;
     return;
   }
-  if (missingCount > 0) {
+  if (missingCount > 0 || optionalMissing > 0) {
     if (status) {
-      status.className = 'env-check-status missing';
-      status.textContent = EV(`⚠ 环境检测完成：还有 ${missingCount} 项依赖未就绪。使用前还需补全缺失依赖程序，点击下方「一键补齐缺失依赖」自动安装。`,
-                              `⚠ Environment check complete: ${missingCount} dependencies are not ready. Click "Install missing dependencies" below to install them automatically before use.`);
+      status.className = missingCount > 0 ? 'env-check-status missing' : 'env-check-status complete';
+      status.textContent = missingCount > 0
+        ? (optionalMissing > 0
+            ? I18n.t('envCheck.statusBoth', { r: missingCount, o: optionalMissing })
+            : I18n.t('envCheck.statusRequired', { n: missingCount }))
+        : I18n.t('envCheck.statusOptional', { n: optionalMissing });
     }
-    if (actions) actions.innerHTML =
-      `<button class="btn btn-primary btn-sm" onclick="envRepairFromCheck()">🔧 ${EV('一键补齐缺失依赖', 'Install missing dependencies')}</button>`;
+    if (actions) actions.innerHTML = envCheckRepairButtons(missingCount, optionalMissing);
+    if (missingCount === 0) {
+      envMarkReady();
+      if (envCheckFromEngine) setTimeout(() => envEnterFromCheck(), 350);
+    }
   } else {
     if (status) {
       status.className = 'env-check-status complete';
@@ -273,11 +278,11 @@ function envEnterFromCheck() {
   envShowSuccessModal({ version: (envInfo?.engine_version || '') });
 }
 
-/* 面板里点「一键补齐缺失依赖」：关闭面板 → 后台补齐 → 日志刷进度 → 成功后回面板显示完整并弹恭喜窗 */
-async function envRepairFromCheck() {
+/* 面板里点补齐按钮：关闭面板 → 后台补齐 → 日志刷进度 → 成功后回面板显示完整并弹恭喜窗 */
+async function envRepairFromCheck(includeOptional = false) {
   envRepairAfterCheck = true;
   closeEnvCheckModal();
-  await envRunRepair();
+  await envRunRepair(includeOptional);
 }
 
 function envShowEngineDownloads() {
@@ -558,7 +563,7 @@ async function envPollEngineDl() {
   } catch (e) { /* keep polling */ }
 }
 
-async function envRunRepair() {
+async function envRunRepair(includeOptional = false) {
   if (!envCheckItems.length) {
     const box = document.getElementById('envLog');
     if (box) box.textContent = '';
@@ -570,7 +575,7 @@ async function envRunRepair() {
     } catch (e) { return toast(e.message); }
   }
   try {
-    await apiJson('/api/env/repair/start', { method: 'POST', body: JSON.stringify({ items: envCheckItems }) });
+    await apiJson('/api/env/repair/start', { method: 'POST', body: JSON.stringify({ items: envCheckRepairItems(includeOptional) }) });
     envRepairRunning = true;
     envRepairCursor = 0;
     document.getElementById('envRepairStop')?.classList.remove('hidden');

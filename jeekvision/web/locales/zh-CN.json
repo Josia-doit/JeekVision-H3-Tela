@@ -3297,5 +3297,12 @@
   "stVae.warnVideo": "缺少视频 VAE",
   "stVae.warnAudio": "缺少音频 VAE",
   "stVae.warnSuffix": "请先到「模型管理」下载安装缺失的 VAE；补齐前生成会被阻断。",
-  "↩️ 恢复默认": "↩️ 恢复默认"
+  "↩️ 恢复默认": "↩️ 恢复默认",
+  "envCheck.optional": "（可选）",
+  "envCheck.fixRequired": "一键补齐必备依赖",
+  "envCheck.fixAll": "一键补齐所有依赖",
+  "envCheck.gotIt": "我知道了",
+  "envCheck.statusRequired": "⚠ 环境检测完成：还有 {n} 项必备依赖未就绪。使用前还需补全缺失依赖程序，点击下方「一键补齐必备依赖」自动安装。",
+  "envCheck.statusBoth": "⚠ 环境检测完成：还有 {r} 项必备依赖、{o} 项可选依赖未就绪。可点击下方按钮补齐必备依赖或全部依赖。",
+  "envCheck.statusOptional": "✅ 必备依赖已就绪，另有 {n} 项可选依赖未安装（缺失时启动自动使用浏览器窗口）。"
 }
