@@ -20,6 +20,9 @@ from jeekvision.core.gpuenv import (
     get_host_memory_info,
 )
 
+from jeekvision.core.gpuenv import _GPU_LIST_CACHE
+from jeekvision.core.gpuenv import _GPU_LIST_CACHE_LOCK
+
 
 def effective_download_url(url: str) -> str:
     """全局 GitHub 下载加速：开关打开时给 github.com 直链套前缀。"""
@@ -511,3 +514,13 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
         _DOCTOR_CACHE["device"] = dev
         _DOCTOR_CACHE["data"] = dict(info)
     return info
+
+
+
+def _invalidate_gpu_caches() -> None:
+    with _DOCTOR_CACHE_LOCK:
+        _DOCTOR_CACHE["ts"] = 0.0
+        _DOCTOR_CACHE["data"] = None
+    with _GPU_LIST_CACHE_LOCK:
+        _GPU_LIST_CACHE["ts"] = 0.0
+        _GPU_LIST_CACHE["gpus"] = None

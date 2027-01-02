@@ -37,9 +37,7 @@ from jeekvision.core.llm import (
     _vision_error,
     _vision_model_hint,
 )
-from jeekvision.app import (
-    _detect_requested_window_beats,
-)
+from jeekvision.core.windows import _detect_requested_window_beats
 
 router = APIRouter()
 

@@ -471,3 +471,52 @@ def _device_cli_flags(doc: dict[str, Any], cfg: dict[str, Any]) -> list[str]:
     if dev > 0 or cnt > 1:
         return ["--device", str(max(0, dev))]
     return []
+
+
+
+def inspect_nvidia_driver(device: int | None = None) -> dict[str, Any]:
+    res: dict[str, Any] = {
+        "has_gpu": False,
+        "gpu_name": "",
+        "driver_version": "",
+        "vram_total_gb": 0.0,
+        "gpu_count": 0,
+        "driver_ok": True,
+        "driver_warn": "",
+        "message": "待检测",
+    }
+    if os.name != "nt":
+        return res
+    if not _find_nvidia_smi():
+        res["driver_ok"] = False
+        res["message"] = "未检测到 NVIDIA 显卡驱动（请先安装 NVIDIA 官方驱动 572+）"
+        return res
+    try:
+        gpus = enumerate_nvidia_gpus()
+        res["gpu_count"] = len(gpus)
+        if gpus:
+            idx = get_active_gpu_device(gpus=gpus) if device is None else max(0, min(len(gpus) - 1, int(device)))
+            g = gpus[idx]
+            res["has_gpu"] = True
+            res["gpu_name"] = g["name"]
+            res["driver_version"] = g.get("driver_version", "")
+            res["vram_total_gb"] = g["vram_total_gb"]
+            ver_str = res["driver_version"]
+            if ver_str and ver_str.split(".")[0].isdigit():
+                major = int(ver_str.split(".")[0])
+                if major < 570:
+                    res["driver_ok"] = False
+                    res["driver_warn"] = f"当前驱动 {ver_str} 低于 CUDA 12.8 要求，请升级至 NVIDIA 572+ 驱动"
+                    res["message"] = res["driver_warn"]
+                elif major < 572:
+                    res["driver_ok"] = True
+                    res["driver_warn"] = f"当前驱动 {ver_str} 建议升级至 572+ 以获得完整 CUDA 12.8 支持"
+                    res["message"] = f"{g['name']} ({g['vram_total_gb']:.0f}GB) · 驱动 {ver_str}"
+                else:
+                    res["driver_ok"] = True
+                    res["message"] = f"{g['name']} ({g['vram_total_gb']:.0f}GB) · 驱动 {ver_str}"
+            else:
+                res["message"] = f"{g['name']} ({g['vram_total_gb']:.0f}GB)"
+    except Exception as exc:
+        res["message"] = f"驱动读取提示: {exc}"
+    return res

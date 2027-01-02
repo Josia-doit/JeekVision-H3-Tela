@@ -346,3 +346,15 @@ def _normalize_model_dir(raw: str) -> Path:
     if not value:
         raise HTTPException(status_code=400, detail="目录路径不能为空")
     return Path(os.path.expandvars(os.path.expanduser(value)))
+
+
+
+def _resolve_comfy_models_dir(raw_path: str) -> Path:
+    p = Path(raw_path.strip().strip('"'))
+    if (p / "diffusion_models").is_dir() or (p / "vae").is_dir() or p.name.lower() == "models":
+        return p
+    if (p / "models").is_dir():
+        return p / "models"
+    if (p / "ComfyUI" / "models").is_dir():
+        return p / "ComfyUI" / "models"
+    return p

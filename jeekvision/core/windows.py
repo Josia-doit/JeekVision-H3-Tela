@@ -3,6 +3,7 @@
 
 依赖 core.vram 的估算函数；编译器与配置页分段预告共用。"""
 from __future__ import annotations
+import re
 
 import math
 from typing import Any
@@ -316,3 +317,32 @@ def evaluate_vram_and_window(
         "vram_budget_mode": resolved_bmode,
         "anti_wddm_triggered": anti_wddm_triggered,
     }
+
+
+_WIN_LABEL_RE = re.compile(
+    r"(?:第\s*[一二三四五六七八九十\d]+\s*窗|窗口\s*[一二三四五六七八九十\d]+|window\s*\d+)",
+    re.IGNORECASE,
+)
+
+
+_SHOT_LABEL_RE = re.compile(
+    r"(?:第\s*[一二三四五六七八九十\d]+\s*[镜幕段]|镜头\s*[一二三四五六七八九十\d]+|shot\s*\d+)",
+    re.IGNORECASE,
+)
+
+
+def _detect_requested_window_beats(text: str, seconds: float, explicit_beats: int = 1) -> int:
+    """Determines whether the user explicitly asked for multi-window || splits in AI prompt writing."""
+    if int(explicit_beats or 1) >= 2:
+        return int(explicit_beats)
+    s = (text or "").strip()
+    if "||" in s:
+        return count_prompt_window_beats(s)
+    win_hits = {m.group(0).lower().replace(" ", "") for m in _WIN_LABEL_RE.finditer(s)}
+    if len(win_hits) >= 2:
+        return len(win_hits)
+    if float(seconds or 5.0) > 15.0:
+        shot_hits = {m.group(0).lower().replace(" ", "") for m in _SHOT_LABEL_RE.finditer(s)}
+        if len(shot_hits) >= 2:
+            return len(shot_hits)
+    return 1

@@ -326,15 +326,5 @@ def compile_upscale_plan(
 # ==============================================================================
 # ComfyUI High-Value Parameter Extractor (API JSON + UI Workflow JSON)
 # ==============================================================================
-def _snap_aspect(raw_aspect: str) -> str:
-    low = (raw_aspect or "").lower()
-    for asp in ("16:9", "9:16", "4:3", "3:4", "1:1"):
-        if asp in low:
-            return asp
-    return "16:9"
 
 
-def _snap_mp(raw_mp: float) -> str:
-    choices = [0.4, 0.5, 0.7, 0.98, 1.5, 2.0]
-    best = min(choices, key=lambda c: abs(c - raw_mp))
-    return f"{best:g}"

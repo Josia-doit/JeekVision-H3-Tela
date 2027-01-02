@@ -36,22 +36,19 @@ from jeekvision.core.prompts import (
     record_session_prompt,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
-    TASKS,
-    _check_video_vae_requirements,
+from jeekvision.core.conflicts import _check_video_vae_requirements
+from jeekvision.core.tasks import TASKS
+from jeekvision.domains.generation.latent import (
     _compile_latent_decode_preview,
     _list_latent_files,
     _worker_decode_latents,
-    _worker_gen_image,
-    _worker_gen_swap,
-    _worker_gen_upscale,
-    _worker_gen_upscale_batch,
-    _worker_gen_video,
-    compile_image_plan,
-    compile_swap_plan,
-    compile_upscale_plan,
-    compile_video_plan,
 )
+from jeekvision.domains.generation.plans_image import compile_image_plan, compile_upscale_plan
+from jeekvision.domains.generation.plans_swap import compile_swap_plan
+from jeekvision.domains.generation.plans_video import compile_video_plan
+from jeekvision.domains.generation.workers_gen import _worker_gen_image, _worker_gen_video
+from jeekvision.domains.generation.workers_swap import _worker_gen_swap
+from jeekvision.domains.generation.workers_upscale import _worker_gen_upscale, _worker_gen_upscale_batch
 
 router = APIRouter()
 

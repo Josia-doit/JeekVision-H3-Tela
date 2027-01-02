@@ -31,10 +31,7 @@ from jeekvision.core.llm import (
     _vision_model_candidates,
     _vision_model_hint,
 )
-from jeekvision.app import (
-    _extract_rewrite_section,
-    _rewrite_section_valid,
-)
+from jeekvision.core.prompts import _extract_rewrite_section, _rewrite_section_valid
 
 router = APIRouter()
 

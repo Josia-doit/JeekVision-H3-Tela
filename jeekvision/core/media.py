@@ -11,6 +11,8 @@ from jeekvision.core import state
 from jeekvision.core.state import CACHE_DIR, OUTPUT_DIR
 from jeekvision.core.tools import find_tool
 
+from jeekvision.core.vram import align32
+
 
 _SEG_TMP_RE = re.compile(r"_seg\d+\.mp4$", re.I)
 
@@ -453,3 +455,57 @@ def _video_frames_to_data_uri(video_path: Path) -> str:
         return "data:image/jpeg;base64," + base64.b64encode(tmp_jpg.read_bytes()).decode("ascii")
     finally:
         tmp_jpg.unlink(missing_ok=True)
+
+
+
+def _media_type_for_filename(name: str) -> str:
+    ext = Path(name).suffix.lower()
+    if ext in MEDIA_VIDEO_EXTS:
+        return "video"
+    if ext in MEDIA_AUDIO_EXTS:
+        return "audio"
+    return "image" if ext in MEDIA_IMAGE_EXTS else ""
+
+
+def resolve_video_size(aspect: str, mp: str, fallback_size: str = "") -> str:
+    """Resolves official aspect x MP (0.4/0.5/0.7/0.98/1.5/2.0) to exact 32-multiple WxH.
+
+    Custom sizes may arrive either in `fallback_size` (preferred) or embedded directly
+    in `mp` (legacy snapshots stored "960x480" in the mp slot). Both are honored so a
+    custom resolution is never silently replaced by the default 1312x736.
+    """
+    def _as_wh(raw: str) -> str:
+        if not raw or "x" not in raw.lower():
+            return ""
+        try:
+            ws, hs = raw.lower().split("x", 1)
+            w, h = int(float(ws)), int(float(hs))
+            if w > 0 and h > 0:
+                return f"{align32(w)}x{align32(h)}"
+        except (ValueError, TypeError):
+            pass
+        return ""
+
+    mp_key = (mp or "").strip().lower().replace("mp", "")
+    asp_key = (aspect or "").strip()
+    if mp_key in VIDEO_SIZE_MAP and asp_key in VIDEO_SIZE_MAP[mp_key]:
+        return VIDEO_SIZE_MAP[mp_key][asp_key]
+    # Custom WxH: prefer the explicit `size` field, then a WxH value sitting in `mp`.
+    custom = _as_wh(fallback_size) or _as_wh(str(mp or ""))
+    if custom:
+        return custom
+    return VIDEO_SIZE_MAP["0.98"]["16:9"]
+
+
+def _snap_aspect(raw_aspect: str) -> str:
+    low = (raw_aspect or "").lower()
+    for asp in ("16:9", "9:16", "4:3", "3:4", "1:1"):
+        if asp in low:
+            return asp
+    return "16:9"
+
+
+def _snap_mp(raw_mp: float) -> str:
+    choices = [0.4, 0.5, 0.7, 0.98, 1.5, 2.0]
+    best = min(choices, key=lambda c: abs(c - raw_mp))
+    return f"{best:g}"

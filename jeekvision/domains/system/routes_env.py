@@ -61,11 +61,11 @@ from jeekvision.core.engine import (
     run_tela_doctor,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
+from jeekvision.core.modelscan import _resolve_comfy_models_dir
+from jeekvision.domains.system.envops import (
     _download_with_fallback,
     _engine_download_all_urls,
     _engine_download_urls,
-    _resolve_comfy_models_dir,
 )
 
 router = APIRouter()

@@ -46,64 +46,15 @@ from jeekvision.domains.generation.beats import _normalize_shots_payload, predic
 from pathlib import Path
 from typing import Any
 
-
-_WIN_LABEL_RE = re.compile(
-    r"(?:第\s*[一二三四五六七八九十\d]+\s*窗|窗口\s*[一二三四五六七八九十\d]+|window\s*\d+)",
-    re.IGNORECASE,
-)
+from jeekvision.core.media import resolve_video_size
 
 
-_SHOT_LABEL_RE = re.compile(
-    r"(?:第\s*[一二三四五六七八九十\d]+\s*[镜幕段]|镜头\s*[一二三四五六七八九十\d]+|shot\s*\d+)",
-    re.IGNORECASE,
-)
 
 
-def _detect_requested_window_beats(text: str, seconds: float, explicit_beats: int = 1) -> int:
-    """Determines whether the user explicitly asked for multi-window || splits in AI prompt writing."""
-    if int(explicit_beats or 1) >= 2:
-        return int(explicit_beats)
-    s = (text or "").strip()
-    if "||" in s:
-        return count_prompt_window_beats(s)
-    win_hits = {m.group(0).lower().replace(" ", "") for m in _WIN_LABEL_RE.finditer(s)}
-    if len(win_hits) >= 2:
-        return len(win_hits)
-    if float(seconds or 5.0) > 15.0:
-        shot_hits = {m.group(0).lower().replace(" ", "") for m in _SHOT_LABEL_RE.finditer(s)}
-        if len(shot_hits) >= 2:
-            return len(shot_hits)
-    return 1
 
 
-def resolve_video_size(aspect: str, mp: str, fallback_size: str = "") -> str:
-    """Resolves official aspect x MP (0.4/0.5/0.7/0.98/1.5/2.0) to exact 32-multiple WxH.
 
-    Custom sizes may arrive either in `fallback_size` (preferred) or embedded directly
-    in `mp` (legacy snapshots stored "960x480" in the mp slot). Both are honored so a
-    custom resolution is never silently replaced by the default 1312x736.
-    """
-    def _as_wh(raw: str) -> str:
-        if not raw or "x" not in raw.lower():
-            return ""
-        try:
-            ws, hs = raw.lower().split("x", 1)
-            w, h = int(float(ws)), int(float(hs))
-            if w > 0 and h > 0:
-                return f"{align32(w)}x{align32(h)}"
-        except (ValueError, TypeError):
-            pass
-        return ""
 
-    mp_key = (mp or "").strip().lower().replace("mp", "")
-    asp_key = (aspect or "").strip()
-    if mp_key in VIDEO_SIZE_MAP and asp_key in VIDEO_SIZE_MAP[mp_key]:
-        return VIDEO_SIZE_MAP[mp_key][asp_key]
-    # Custom WxH: prefer the explicit `size` field, then a WxH value sitting in `mp`.
-    custom = _as_wh(fallback_size) or _as_wh(str(mp or ""))
-    if custom:
-        return custom
-    return VIDEO_SIZE_MAP["0.98"]["16:9"]
 
 
 def compile_video_plan(

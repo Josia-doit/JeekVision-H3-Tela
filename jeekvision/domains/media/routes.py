@@ -43,9 +43,7 @@ from jeekvision.core.media import (
     probe_media_file,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
-    _media_type_for_filename,
-)
+from jeekvision.core.media import _media_type_for_filename
 
 router = APIRouter()
 

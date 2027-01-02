@@ -425,3 +425,51 @@ def _ref_size_cap(req: Any, default: str) -> str:
 def _ref_prompt_only(req: Any) -> bool:
     """0.5.20 :prompt 仅提示词引用；需引擎支持 prompt_ref，老引擎忽略。"""
     return bool(getattr(req, "ref_prompt_only", False)) and engine_supports("prompt_ref")
+
+
+_REWRITE_SECTION_HEADERS_RE = re.compile(
+    r"(?im)^\s*(?:subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:"
+)
+
+
+_REASONING_LEAK_RE = re.compile(
+    r"(?i)^\s*(?:i need to|i need|i will|i'll|i should|let me|let's|okay|ok[,.]|alright|"
+    r"the user(?:'s)? (?:wants|instruction|request|asks)|looking at the|reading the|so this is|"
+    r"first[, ]|step \d|we need to|to do this|analysis\s*:|thought\s*:|思考)"
+)
+
+
+def _strip_reasoning(text: str) -> str:
+    t = text or ""
+    t = re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>", "", t, flags=re.S | re.I)
+    return t.strip()
+
+
+def _extract_rewrite_section(raw: str) -> str:
+    """从模型输出中取出 <rewrite>…</rewrite> 的正文；缺少标记时退回清洗后的正文，由校验把关。"""
+    t = _strip_reasoning(raw)
+    blocks = re.findall(r"<rewrite>(.*?)</rewrite>", t, flags=re.S | re.I)
+    if blocks:
+        t = blocks[-1]
+    t = t.strip()
+    t = re.sub(r"^```[a-zA-Z]*\s*", "", t)
+    t = re.sub(r"\s*```\s*$", "", t)
+    t = re.sub(r"^\s*detailed_description\s*:\s*", "", t, flags=re.I)
+    return t.strip()
+
+
+def _rewrite_section_valid(text: str) -> bool:
+    """只接受一段干净的 detailed_description 正文；推理过程、六段标题、列表式分析、截断输出一律拒收。"""
+    if not text or len(text) < 20 or len(text) > 2600:
+        return False
+    if _REWRITE_SECTION_HEADERS_RE.search(text):
+        return False
+    if _REASONING_LEAK_RE.search(text):
+        return False
+    if len([ln for ln in text.splitlines() if ln.strip()]) > 8:
+        return False
+    if re.search(r"(?m)^\s*(?:\d+[.)]\s+|[-*]\s+)", text):
+        return False
+    if not re.search(r"[.!?\"')\]]$", text):
+        return False
+    return True

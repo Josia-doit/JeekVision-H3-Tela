@@ -31,11 +31,9 @@ from jeekvision.core.engine import (
     run_tela_doctor,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
-    TASKS,
-    _invalidate_gpu_caches,
-    _resolve_comfy_models_dir,
-)
+from jeekvision.core.engine import _invalidate_gpu_caches
+from jeekvision.core.modelscan import _resolve_comfy_models_dir
+from jeekvision.core.tasks import TASKS
 
 router = APIRouter()
 

@@ -26,8 +26,8 @@ from jeekvision.core.modelscan import (
     _effective_catalog,
     _normalize_model_dir,
 )
-from jeekvision.app import (
-    TASKS,
+from jeekvision.core.tasks import TASKS
+from jeekvision.domains.system.downloads import (
     _auto_quant_dst_name,
     _is_valid_downloaded_model,
     _partial_cache_dirs,

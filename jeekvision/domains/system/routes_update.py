@@ -23,14 +23,16 @@ from jeekvision.core.config import (
     save_config,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
-    TASKS,
-    _build_update_local_meta,
-    _enrich_update_check_response,
-    _schedule_server_exit,
+from jeekvision.core.tasks import TASKS
+from jeekvision.domains.system.envops import (
     _worker_fix_all_env,
     _worker_fix_cublas,
     _worker_fix_ffmpeg,
+)
+from jeekvision.domains.system.updateops import (
+    _build_update_local_meta,
+    _enrich_update_check_response,
+    _schedule_server_exit,
     _worker_prepare_update,
 )
 

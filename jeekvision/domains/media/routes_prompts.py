@@ -38,10 +38,8 @@ from jeekvision.core.prompts import (
     save_user_recipes,
 )
 # 以下为计划编译 / worker / TASKS 等生成机制（P2 后续阶段迁出）
-from jeekvision.app import (
-    _parse_comfy_workflow_json,
-    validate_knots_csv,
-)
+from jeekvision.core.loraopts import validate_knots_csv
+from jeekvision.core.workflow_parse import _parse_comfy_workflow_json
 
 router = APIRouter()
 
