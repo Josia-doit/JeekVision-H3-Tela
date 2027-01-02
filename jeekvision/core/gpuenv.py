@@ -462,3 +462,12 @@ def _engine_subprocess_env(exe: Path) -> dict[str, str]:
     # Every tela subprocess (version/help/doctor/render/serve) inherits this
     # environment, so lock model and cache roots here once for all callers.
     return _inject_engine_model_env(env)
+
+
+
+def _device_cli_flags(doc: dict[str, Any], cfg: dict[str, Any]) -> list[str]:
+    dev = int(doc["gpu_device"]) if doc.get("gpu_device") is not None else get_active_gpu_device(cfg)
+    cnt = int(doc.get("gpu_count") or 1)
+    if dev > 0 or cnt > 1:
+        return ["--device", str(max(0, dev))]
+    return []

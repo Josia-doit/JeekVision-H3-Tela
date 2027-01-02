@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """CLI 命令后处理层：附加参数解析、预览/内存/兼容引擎参数注入、命令显示格式化。
 
-编译器（compile_*_plan）共用的 cmd 组装层。TaskManager 日志经 set_task_bridge 注入，
-本模块不反向依赖 app。"""
+编译器（compile_*_plan）共用的 cmd 组装层；生成期日志走 core.tasks.TASKS。"""
 from __future__ import annotations
 
 import re
@@ -14,33 +13,13 @@ from jeekvision.core.config import path_has_unsafe_chars
 from jeekvision.core.engine import engine_supports
 from jeekvision.core.modelscan import _taeh3_preview_installed, abs_model_path
 from jeekvision.core.state import CACHE_DIR, OUTPUT_DIR
+from jeekvision.core.tasks import TASKS
 from jeekvision.core.upspec import resolve_chain_upscaler_spec
 from jeekvision.core.vram import (
     cmd_decoded_frames_gib,
     protective_ram_budget_flag,
     tela_host_reserve_gib,
 )
-
-
-# ---------------------------------------------------------------------------
-# 生成期日志桥：app 组装时把 TaskManager 实例挂进来；core 层不反向 import app。
-# ---------------------------------------------------------------------------
-_TASKS_BRIDGE: Any = None
-
-
-def set_task_bridge(tasks: Any) -> None:
-    """由 app.py 在创建 TASKS 后调用，注入 TaskManager 实例（duck-type）。"""
-    global _TASKS_BRIDGE
-    _TASKS_BRIDGE = tasks
-
-
-def _task_log(msg: str) -> None:
-    log = getattr(_TASKS_BRIDGE, "log", None)
-    if log is not None:
-        try:
-            log(msg)
-        except Exception:
-            pass
 
 
 def parse_extra_cli_args(raw: str) -> list[str]:
@@ -93,7 +72,7 @@ def append_preview_flag(cmd: list[str], req: Any, cfg: dict[str, Any] | None = N
             cmd += ["--preview", "vae" + fps_suffix]
         else:
             # 缺解码器时引擎会尝试联网下载，国内网络易失败并刷报错；提前降级。
-            _task_log("神经预览解码器未安装，已自动降级为线性预览。请在模型管理下载 TAEH3 神经预览解码器。")
+            TASKS.log("神经预览解码器未安装，已自动降级为线性预览。请在模型管理下载 TAEH3 神经预览解码器。")
             cmd += ["--preview", "linear"]
     else:
         cmd += ["--preview", ("linear" if supports else "on")]
@@ -119,10 +98,8 @@ def with_ram_budget(cmd: list[str], flag: str) -> list[str]:
 def host_ram_headroom_failed() -> bool:
     """True when tela 0.5.26 aborted on the decoded-frames host RAM precheck."""
     # 日志历史经桥接读取（deque 不支持切片，先转 list 再取尾部窗口）；未注入桥接时视为无失败记录。
-    _history = getattr(_TASKS_BRIDGE, "history", None)
-    if _history is None:
-        return False
-    for line in reversed(list(_history)[-40:]):
+    # TASKS.history 是 deque（不支持切片），必须先转 list 再取尾部窗口。
+    for line in reversed(list(TASKS.history)[-40:]):
         if "decoded video frames" in line and "headroom" in line:
             return True
     return False
@@ -177,7 +154,7 @@ def append_compat_engine_flags(
             rb = "auto"
     if rb and rb != "auto" and engine_supports("ram_budget") and re.fullmatch(r"\d+(?:\.\d+)?(gb|mb)", rb):
         cmd += ["--ram-budget", rb]
-        _task_log(f"🧠 已按手动设置限定主机内存预算 {rb}（低于物理内存会截断可用内存，可能变慢）。")
+        TASKS.log(f"🧠 已按手动设置限定主机内存预算 {rb}（低于物理内存会截断可用内存，可能变慢）。")
     elif (not rb or rb == "auto") and engine_supports("ram_budget"):
         # 0.5.26 解码前硬预检 decoded video frames 的 host RAM headroom：
         # 平时不设预算（最快），仅当启动可用内存已逼近引擎预留 + 解码缓冲时自动降预留兜底。
@@ -196,7 +173,7 @@ def append_compat_engine_flags(
                             ins = i
                             break
                     cmd[ins:ins] = ["--ram-budget", _flag]
-                    _task_log(
+                    TASKS.log(
                         f"🧠 内存保护：启动可用 {_avail:.1f}GiB 偏低（引擎预留 {_reserve:.2f}GiB + 解码需 {_need:.2f}GiB），"
                         f"自动注入 --ram-budget {_flag} 降低预留，避免解码阶段被预检中断。"
                     )

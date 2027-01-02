@@ -397,3 +397,31 @@ def _build_h3_video_prompt_rules(seconds: float, req_beats: int, *, is_multiref:
         "non_diegetic_music: write 'N/A' UNLESS the user explicitly requests background music / BGM / score. "
         + window_rule
     )
+from jeekvision.core.engine import engine_supports
+from jeekvision.core.vram import _resolve_ref_size
+
+
+
+
+def _ref_spec(path: str, size: str, prompt_only: bool = False) -> str:
+    """生成 --ref 参数值：size=none 时下发裸路径（原图全尺寸），否则加 :<n>mp / :match / :max 后缀。
+    tela 0.5.20 的 :prompt 把该参考只送提示词编码器、跳过 VAE 与 DiT 参考行。"""
+    s = str(size or "").strip().lower()
+    spec = path if s in ("none", "off", "raw", "original", "不缩放", "原图") else f"{path}:{size}"
+    if prompt_only:
+        spec += ":prompt"
+    return spec
+
+
+def _ref_size_cap(req: Any, default: str) -> str:
+    """统一解析 ref size：0.5.20 的 ref_size_mode=match|max 覆盖 n mp 数值（仅图片）。"""
+    cap = _resolve_ref_size(getattr(req, "ref_size", "auto"), default)
+    mode = str(getattr(req, "ref_size_mode", "auto") or "auto").strip().lower()
+    if mode in ("match", "max") and engine_supports("ref_match_max"):
+        return mode
+    return cap
+
+
+def _ref_prompt_only(req: Any) -> bool:
+    """0.5.20 :prompt 仅提示词引用；需引擎支持 prompt_ref，老引擎忽略。"""
+    return bool(getattr(req, "ref_prompt_only", False)) and engine_supports("prompt_ref")
