@@ -32,6 +32,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--url", required=True)
 ap.add_argument("--storage", required=True)
 ap.add_argument("--cdp-port", type=int, default=0)
+ap.add_argument("--browser-executable-folder", default="")
 ap.add_argument("--jv-wv2-host", action="store_true")
 args = ap.parse_args()
 os.makedirs(args.storage, exist_ok=True)
@@ -47,6 +48,8 @@ def create():
     wv.Dock = WinForms.DockStyle.Fill
     props = CoreWebView2CreationProperties()
     props.UserDataFolder = os.path.abspath(args.storage)
+    if args.browser_executable_folder:
+        props.BrowserExecutableFolder = os.path.abspath(args.browser_executable_folder)
     extra = "--no-sandbox"
     if args.cdp_port > 0:
         extra += f" --remote-debugging-port={args.cdp_port}"

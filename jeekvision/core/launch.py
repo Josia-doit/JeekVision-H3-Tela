@@ -22,14 +22,23 @@ import webbrowser
 
 
 _WV2_HOST_DIR = ROOT_DIR / "jeekvision" / "webview2"
+_WV2_BUNDLED_DIR = ROOT_DIR / "runtime" / "webview2"
 _WV2_PROFILE = ROOT_DIR / "data" / "app-window-profile-wv2"
 _WV2_MARKER = "--jv-wv2-host"
 
 
+def _bundled_webview2_exe() -> Path | None:
+    """整合包内置的 WebView2 固定版本运行时（runtime/webview2/msedgewebview2.exe）。"""
+    exe = _WV2_BUNDLED_DIR / "msedgewebview2.exe"
+    return exe if exe.is_file() else None
+
+
 def _webview2_installed() -> bool:
-    """只检测 WebView2 Runtime 是否已安装，不触发下载。"""
+    """只检测 WebView2 Runtime 是否可用（内置固定版本优先），不触发下载。"""
     if os.name != "nt":
         return False
+    if _bundled_webview2_exe():
+        return True
     import winreg
     subs = (
         r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
@@ -60,13 +69,18 @@ def _webview2_host_ready() -> bool:
 
 def _open_webview2_window(url: str) -> bool:
     try:
-        subprocess.Popen([
+        cmd = [
             sys.executable, str(_WV2_HOST_DIR / "host.py"),
             "--url=" + url,
             "--storage=" + str(_WV2_PROFILE),
-            _WV2_MARKER,
-        ], cwd=str(ROOT_DIR))
-        print(f"[吉客视界] 窗口内核: WebView2 薄壳（{_WV2_PROFILE}）")
+        ]
+        bundled = _bundled_webview2_exe()
+        if bundled:
+            cmd.append("--browser-executable-folder=" + str(_WV2_BUNDLED_DIR))
+        cmd.append(_WV2_MARKER)
+        subprocess.Popen(cmd, cwd=str(ROOT_DIR))
+        kernel = f"内置固定版本 {bundled.parent.name}" if bundled else "系统常青运行时"
+        print(f"[吉客视界] 窗口内核: WebView2 薄壳（{kernel}，{_WV2_PROFILE}）")
         return True
     except Exception:
         return False
