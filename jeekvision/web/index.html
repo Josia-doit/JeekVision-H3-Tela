@@ -3128,6 +3128,8 @@ html[data-theme="dark"] .jv-sw-pill.warn { background:rgba(245,158,11,.18); colo
 html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl { background:rgba(var(--sw-shadow-rgb),.85); color:var(--ink); }
 </style>
 <link rel="stylesheet" href="/static/i18n.css" />
+<script src="/static/shared/meta.js"></script>
+<script src="/static/shared/theme.js"></script>
 <script src="/static/i18n.js"></script>
 </head>
 <body>
@@ -3154,7 +3156,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
     <span class="brand-stack">
       <span class="brand">
         <span class="brand-name" data-i18n-key="brand.name">吉客视界</span>
-        <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)">v0.2.0</button>
+        <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)" data-jv-version-prefix="v">v0.2.0</button>
       </span>
       <span class="brand-tagline" id="brandEngine" data-i18n-skip>tela 0.5.20</span>
     </span>
@@ -5535,8 +5537,10 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
             <button type="button" class="st-btn" data-set-palette="vivid" onclick="stSetPalette('vivid')" data-i18n-key="set.paletteVivid">各页独立</button>
             <button type="button" class="st-btn" data-set-palette="ocean" onclick="stSetPalette('ocean')" data-i18n-key="set.paletteOcean">海洋蓝</button>
             <button type="button" class="st-btn" data-set-palette="sunset" onclick="stSetPalette('sunset')" data-i18n-key="set.paletteSunset">日落橙</button>
+            <span id="setPaletteCustom" style="display:contents;"></span>
           </div>
           <div class="sub" data-i18n-key="set.appearanceNote">明暗主题与全站配色可独立组合；「各页独立」保留人物替换、动作迁移、数字人等玩法各自的配色。</div>
+          <div class="sub" data-i18n-key="set.customPaletteNote">自定义皮肤由代码经皮肤接口注入（「薄荷绿」为示范），与明暗主题自由组合。</div>
         </div>
         <div style="border-bottom:1px solid var(--line);padding-bottom:12px;display:flex;flex-direction:column;gap:9px;" data-i18n-skip>
           <div class="lbl" style="margin:0;"><span data-i18n-key="set.playbackTitle">视频播放</span></div>
@@ -5663,7 +5667,7 @@ html[data-theme="dark"] .jv-sw-pic-lbl, html[data-theme="dark"] .jv-sw-thumb-lbl
               <button type="button" class="btn btn-sm" id="btnCheckUpdate" onclick="checkAppUpdate(true)">检查更新</button>
             </div>
             <div class="upd-ver-row">
-              <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.2.0</code></span>
+              <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip data-jv-version>v0.2.0</code></span>
               <span><span data-i18n-key="upd.onlineRepoLatest">线上仓库最新版本</span><code class="mono" id="updLatVer" data-i18n-skip style="margin-left:4px;">--</code></span>
               <span class="badge" id="updStatusBadge">准备检查</span>
               <span class="sub mono" id="updCheckTime"></span>
@@ -7365,6 +7369,7 @@ window.addEventListener('beforeunload', (e) => {
 async function loadStatus() {
   try {
     appStatus = await apiJson('/api/status');
+    if (appStatus?.version && window.JVMeta) JVMeta.setVersion(appStatus.version);
     const telaVer = appStatus.env?.doctor?.tela_version || appStatus.config?.tela_version || '';
     const brandEngine = document.getElementById('brandEngine');
     if (brandEngine && telaVer) brandEngine.textContent = 'tela ' + telaVer;
@@ -16175,7 +16180,7 @@ function syncUpdateMetaFromStatus() {
     updateInfo = {
       ok: null,
       status: 'idle',
-      current_version: u.current_version || appStatus.version || '0.2.0',
+      current_version: u.current_version || appStatus.version || (window.JVMeta?.getVersion() ?? '') || '0.2.0',
       latest_version: '',
       update_available: false,
       git_managed: !!u.git_managed,
@@ -16216,7 +16221,7 @@ function syncUpdateMetaFromStatus() {
 function renderTopUpdatePill() {
   const tag = document.getElementById('verTag');
   if (!tag) return;
-  const cur = updateInfo?.current_version || appStatus?.version || '0.2.0';
+  const cur = updateInfo?.current_version || appStatus?.version || (window.JVMeta?.getVersion() ?? '') || '0.2.0';
   const avail = !!(updateInfo?.update_available && updateInfo?.latest_version && !updateInfo?.skipped);
   tag.textContent = avail ? `v${cur} → v${updateInfo.latest_version}` : `v${cur}`;
   tag.classList.toggle('has-update', avail);
@@ -16503,7 +16508,7 @@ function openFullReleaseNotes() {
 function renderUpdateModal() {
   const info = updateInfo || {};
   const localMeta = appStatus?.update || {};
-  const curVer = info.current_version || localMeta.current_version || appStatus?.version || '0.2.0';
+  const curVer = info.current_version || localMeta.current_version || appStatus?.version || (window.JVMeta?.getVersion() ?? '') || '0.2.0';
   const latVer = info.latest_version || '';
   const avail = !!info.update_available;
   const skipped = !!info.skipped;
@@ -16916,7 +16921,7 @@ function envMaybeShowFirstInfo() {
   if (!modal) return;
   // 数据可能还在异步检测中，稍等让 envInfo / appStatus 到位。
   setTimeout(() => {
-    const ver = appStatus?.version || 'v0.2.0';
+    const ver = appStatus?.version || (window.JVMeta?.getVersion() ? 'v' + JVMeta.getVersion() : '') || 'v0.2.0';
     const ap = envInfo?.active_python || {};
     const pyLine = ap.version
       ? `Python ${ap.version} · ${ap.portable ? EV('绿色版', 'Portable') : EV('系统 Python', 'System Python')}`
@@ -17178,7 +17183,7 @@ function renderEnvWizard() {
   const comfy = envInfo.comfyui?.[0];
   const ap = envInfo.active_python || {};
   const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const appVerRaw = (appStatus?.version || '0.2.0');
+  const appVerRaw = (appStatus?.version || (window.JVMeta?.getVersion() ?? '') || '0.2.0');
   const appVer = String(appVerRaw).startsWith('v') ? appVerRaw : 'v' + appVerRaw;
   const pyVer = ap.version || '—';
   const pyPath = ap.display_path || ap.path || '';
@@ -23806,7 +23811,7 @@ function stInitPreviewWindow() {
       </div>
       <div class="gw-ver-stack" style="flex:0 0 auto;">
         <span class="st-pill" id="gwEnginePill">tela engine</span>
-        <span class="st-pill gw-app-ver" id="gwAppPill" data-i18n-skip>JeekVision v0.2.0</span>
+        <span class="st-pill gw-app-ver" id="gwAppPill" data-i18n-skip data-jv-version-prefix="JeekVision v">JeekVision v0.2.0</span>
       </div>
     </div>
     <div style="flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.32fr) minmax(0,1fr);gap:14px;">
@@ -24762,20 +24767,26 @@ const JV_PALETTE_NAMES = {
   ocean: ['海洋蓝', 'Ocean blue'],
   sunset: ['日落橙', 'Sunset orange']
 };
+function stPaletteValid(p) {
+  // 内置色板 + JVTheme.registerPalette 注入的自定义皮肤统一校验
+  if (window.JVTheme?.isValid) return JVTheme.isValid(p);
+  return JV_PALETTE_ORDER.includes(p);
+}
 function stApplyPalette(palette) {
-  const p = JV_PALETTE_ORDER.includes(palette) ? palette : 'vivid';
+  const p = stPaletteValid(palette) ? palette : 'vivid';
   if (p === 'vivid') delete document.documentElement.dataset.palette;
   else document.documentElement.dataset.palette = p;
   document.querySelectorAll('[data-set-palette]').forEach(b => b.classList.toggle('primary', b.dataset.setPalette === p));
 }
 function stSetPalette(p) {
-  const next = JV_PALETTE_ORDER.includes(p) ? p : 'vivid';
+  const next = stPaletteValid(p) ? p : 'vivid';
   try { localStorage.setItem('jv_palette', next); } catch (e) {}
   stApplyPalette(next);
 }
 function stTogglePalette() {
-  const cur = JV_PALETTE_ORDER.includes(document.documentElement.dataset.palette) ? document.documentElement.dataset.palette : 'vivid';
-  stSetPalette(JV_PALETTE_ORDER[(JV_PALETTE_ORDER.indexOf(cur) + 1) % JV_PALETTE_ORDER.length]);
+  const order = window.JVTheme ? JVTheme.all().map(p => p.id) : JV_PALETTE_ORDER;
+  const cur = stPaletteValid(document.documentElement.dataset.palette) ? document.documentElement.dataset.palette : 'vivid';
+  stSetPalette(order[(order.indexOf(cur) + 1) % order.length]);
 }
 
 function stInit() {
