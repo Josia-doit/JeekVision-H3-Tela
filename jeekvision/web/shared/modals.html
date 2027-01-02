@@ -1,0 +1,1036 @@
+<!-- ========================================================================= -->
+<!-- MODAL 1: MODEL MANAGER (REAL HARDWARE + BLOCK-STREAMING + COMFY REUSE)    -->
+<!-- ========================================================================= -->
+<div class="mask" id="modelsModal">
+  <div class="modal jv-mgr" style="max-width:1320px;width:min(1320px,96vw);">
+    <div class="modal-h jv-mgr-h">
+      <div style="font-size:15px;font-weight:700;">模型管理</div>
+      <button class="jv-mgr-x" onclick="closeModal('modelsModal')" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+
+    <div class="modal-b jv-mgr-grid">
+      <!-- 工作区：左常驻操作 + 中模型列表(唯一滚动) + 右日志 -->
+      <div class="jv-mgr-work">
+        <!-- 左：常驻操作区，不滚动 -->
+        <div class="jv-mgr-fixed">
+          <div class="jv-mgr-tabs">
+            <button class="jv-mgr-tab active" id="mgrTabDefault" onclick="mgrSwitchTab('default')" data-i18n-key="mgrTabDefault">默认模型</button>
+            <button class="jv-mgr-tab" id="mgrTabCustom" onclick="mgrSwitchTab('custom')" data-i18n-key="mgrTabCustom">自定义模型</button>
+          </div>
+          <div class="jv-mgr-sec">
+            <div class="lbl" style="margin:0 0 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span>模型存放目录</span>
+              <button class="jv-ico-btn jv-ico-primary" id="mgrRescanBtn" onclick="mgrRescanModels()" title="重新扫描所有已添加目录内的模型" aria-label="重新扫描模型" style="width:auto;height:24px;padding:0 8px;display:inline-flex;align-items:center;gap:4px;font-size:11px;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="width:13px;height:13px;"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                <span>重新扫描</span>
+              </button>
+            </div>
+            <div id="mgrDirList" style="display:flex;flex-direction:column;gap:6px;"></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:7px;">
+              <input type="text" id="mgrDirInput" placeholder="输入模型目录，如 E:\\Tela_Models" style="flex:1;min-width:150px;background:#fff;" />
+              <button class="jv-ico-btn" onclick="browseFolder('mgrDirInput')" title="浏览选择目录" aria-label="浏览选择目录">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7h18l-2 12H5L3 7z"/></svg>
+              </button>
+              <button class="jv-ico-btn jv-ico-primary" onclick="addModelDir()" title="添加目录" aria-label="添加目录">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:7px;">
+              <span class="sub" style="font-size:11px;">快速填写</span>
+              <span id="mgrDriveQuick" class="drive-quick"></span>
+            </div>
+          </div>
+
+          <div class="jv-mgr-sec">
+            <div class="lbl" style="margin:0 0 6px;"><span>下载设置</span></div>
+            <label class="jv-mgr-mirror">
+              <input type="checkbox" id="mgrMirror" checked />
+              <span>启用镜像下载 <span class="sub">· HF 链接自动改用 hf-mirror 镜像站</span></span>
+            </label>
+          </div>
+
+          <div class="jv-mgr-sec jv-mgr-actions">
+            <span id="mgrSelectedCount" class="jv-mgr-count">已选 0 项 · 000.0 GB</span>
+            <label style="font-size:12px;color:var(--ink-2);white-space:nowrap;">下载到：</label>
+            <select id="mgrDownloadTarget" style="flex:1;min-width:130px;background:#fff;"></select>
+            <button class="btn btn-blue" id="mgrDlBtn" onclick="downloadCheckedModels()">一键下载所选模型</button>
+          </div>
+
+          <div class="jv-mgr-sec jv-mgr-quant">
+            <div class="lbl" style="margin:0 0 4px;"><span style="font-size:13px;font-weight:700;">模型量化 / 压缩</span></div>
+            <div class="sub" style="font-size:11px;">把本地 INT8 / BF16 模型压成 INT4 或 NVFP4</div>
+            <select id="quantSrcSel" style="width:100%;margin-top:7px;background:#fff;"></select>
+            <div style="display:flex;gap:7px;align-items:center;margin-top:7px;">
+              <select id="quantFmtSel" class="jv-quant-ctl" style="width:110px;background:#fff;">
+                <option value="int4">INT4 (通用)</option>
+                <option value="nvfp4">NVFP4 (50系)</option>
+              </select>
+              <button class="btn btn-sm btn-blue jv-quant-ctl" onclick="runLocalQuantize()">开始压缩</button>
+            </div>
+          </div>
+
+          <div class="jv-mgr-sec">
+            <div class="lbl" style="margin:0 0 4px;"><span style="font-size:13px;font-weight:700;">缓存管理</span></div>
+            <div class="sub" style="font-size:11px;">扫描中断下载残留的分段缓存，可续传或清理</div>
+            <div id="mgrCacheSummary" style="font-size:11px;margin-top:6px;color:var(--ink-2);">尚未扫描</div>
+            <div style="display:flex;gap:6px;margin-top:7px;">
+              <button class="btn btn-sm" id="mgrCacheScanBtn" onclick="mgrScanCache({toast:true})">扫描本地缓存</button>
+              <button class="btn btn-sm btn-red" id="mgrCacheCleanBtn" onclick="mgrCleanCache()">清理缓存</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 中：跳转胶囊(常驻) + 模型列表(唯一滚动区) -->
+        <div class="jv-mgr-mid">
+          <div class="jv-mgr-jumps" id="mgrJumpCaps"></div>
+          <div class="jv-mgr-list" id="mgrListScroll">
+            <div id="mgrDefaultPane">
+              <div id="mgrCatalogList"></div>
+            </div>
+            <div id="mgrCustomPane" class="hidden"></div>
+          </div>
+        </div>
+
+        <!-- 右：日志（通用任务日志，不占用首页日志条） -->
+        <div class="jv-mgr-right">
+          <div class="jv-mgr-dl-hd">
+            <span style="font-size:13px;font-weight:700;">日志</span>
+            <div style="display:flex;gap:5px;">
+              <button class="btn btn-sm hidden" id="mgrDlPause" data-i18n-key="mgr.pause" onclick="pauseMgrDownload()">暂停下载</button>
+              <button class="btn btn-sm hidden" id="mgrDlResume" data-i18n-key="mgr.resume" onclick="resumeMgrDownload()">恢复下载</button>
+              <button class="btn btn-sm btn-red hidden" id="mgrDlStop" data-i18n-key="mgr.terminate" onclick="stopMgrDownload()">终止下载</button>
+            </div>
+          </div>
+          <div class="jv-mgr-progress" id="mgrProgressWrap">
+            <div class="jv-mgr-progress-bar"><span id="mgrProgressBar"></span></div>
+            <div class="jv-mgr-progress-txt" id="mgrProgressTxt">服务已就绪…</div>
+          </div>
+          <div class="jv-mgr-logwrap">
+            <button type="button" class="jv-log-copy" onclick="copyMgrLog()" title="复制日志" data-i18n-title="mgr.copyLog" aria-label="复制日志">
+              <svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <pre class="jv-mgr-log" id="mgrDlLog"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- REFMOD BUILDER: bake reference images into a reusable character file      -->
+<!-- ========================================================================= -->
+<div class="mask" id="refmodModal">
+  <div class="modal" style="max-width:1060px;width:min(1060px,96vw);">
+    <div class="modal-h jv-mgr-h">
+      <div style="font-size:16px;font-weight:700;">制作 RefMod · 角色调制文件</div>
+      <button type="button" class="jv-mgr-x" onclick="closeModal('refmodModal')" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,0.8fr);gap:14px;padding:14px 16px;overflow:hidden;">
+      <div style="display:flex;flex-direction:column;gap:11px;min-height:0;overflow-y:auto;">
+        <div class="jv-mgr-sec">
+          <div class="lbl" style="margin:0 0 6px;"><span>参考图（至少 1 张，越多越慢；拖动可调整顺序）</span></div>
+          <div id="rmRefList" class="rm-ref-grid"></div>
+          <div style="display:flex;gap:6px;align-items:center;margin-top:7px;flex-wrap:wrap;">
+            <label class="btn btn-sm btn-outline" style="cursor:pointer;">+ 上传图片<input type="file" id="rmFileInput" accept="image/*" multiple style="display:none;" onchange="rmPickFiles(this)" /></label>
+            <button class="btn btn-sm" onclick="rmClearRefs()">清空</button>
+            <span class="st-refmod-strength" style="margin-left:6px;">图像尺寸 <input class="st-input mono" type="number" id="rmMp" value="1.0" step="0.1" min="0.1" max="8" title="按百万像素缩放：1.0 = 100 万像素" style="width:60px;" /> <span class="sub">百万像素</span></span>
+            <span class="sub" id="rmRefCount">0 张</span>
+          </div>
+          <div class="sub" data-i18n-key="rmPrinciple" style="margin-top:6px;line-height:1.55;">原理：用 H3 的视频 VAE 把参考图压成小体积特征（.safetensors），生成时以参考令牌注入，不训练模型。单张参考图直接缩成预览图；两张起按图片方向自动拼接（竖图横排、横图竖排），最多取前 4 张，长边不超过 600，仅用于辨认。</div>
+        </div>
+
+        <div class="jv-mgr-sec">
+          <div class="lbl" style="margin:0 0 8px;"><span>参数</span></div>
+          <div class="st-grid2" style="gap:9px;">
+            <div class="st-field"><span class="lbl">名称（英文/数字）</span><input class="st-input mono" type="text" id="rmName" placeholder="char_1208" /></div>
+            <div class="st-field"><span class="lbl">精度</span><select class="st-select" id="rmDtype"><option value="f16">f16（推荐）</option><option value="bf16">bf16</option><option value="f32">f32</option></select></div>
+            <div class="st-field"><span class="lbl">输出尺寸（可选，--size）</span><input class="st-input mono" type="text" id="rmSize" placeholder="留空跟随上方图像尺寸，如 1024x1024 / 1.0mp" /></div>
+            <div class="st-field"><span class="lbl">采样帧数（0=自动）</span><input class="st-input mono" type="number" id="rmFrames" min="0" max="256" step="1" value="0" /></div>
+            <div class="st-field"><span class="lbl">最长秒数（0=不限）</span><input class="st-input mono" type="number" id="rmMaxSec" min="0" max="30" step="0.5" value="0" /></div>
+            <div class="st-field"><span class="lbl">保留率（可选）</span><input class="st-input mono" type="text" id="rmRetention" placeholder="如 0.9 / 0.7 / 0.4 / 0.15 或预设名" data-tip="官方预设：fully_preserved=1.0 / partially_preserved=0.7 / attribute_transfer=0.4 / weak_reference=0.15" /></div>
+            <div class="st-field"><span class="lbl" data-tip="给 RefMod 标记用途分类，方便日后在列表里辨认。相似度由制作方式、分辨率和参考图清晰度决定，与这里的类型无关。">概念类型（可选，仅标记）</span><select class="st-select" id="rmConcept" title="标记用途分类，方便辨认；不影响相似度"><option value="">自动识别（推荐）</option><option value="generic">generic · 通用</option><option value="identity">identity · 身份</option><option value="character">character · 角色</option><option value="pose_motion">pose_motion · 姿态动作</option><option value="clothing">clothing · 服装</option><option value="background">background · 背景</option><option value="style">style · 风格</option><option value="object">object · 物体/道具</option><option value="voice">voice · 声音</option><option value="singing">singing · 演唱</option><option value="music_style">music_style · 音乐风格</option><option value="sound_fx">sound_fx · 音效</option><option value="ambience">ambience · 环境音</option></select></div>
+            <div class="st-field"><span class="lbl">蒙版图（可选，只取指定区域）</span><span style="display:flex;gap:5px;"><input class="st-input mono" type="text" id="rmMask" placeholder="留空则整图" style="flex:1;" /><button class="btn btn-sm" onclick="rmPickMask()">浏览</button></span></div>
+          </div>
+          <div class="st-field" style="margin-top:9px;"><span class="lbl">描述（可选，说明这个角色是谁）</span><input class="st-input" type="text" id="rmDesc" placeholder="如 银衣剑客，青年男子" /></div>
+          <div class="sub" style="margin-top:6px;">文件保存到模型目录的 <code>refmods/</code>，缩略图在 <code>refmods/thumbs/</code>，主界面下拉里立即可选。</div>
+        </div>
+
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button class="btn btn-blue" id="rmBuildBtn" onclick="rmBuild()">▶ 开始制作</button>
+          <button class="btn btn-sm hidden" id="rmStopBtn" onclick="rmStop()">■ 停止</button>
+          <button class="btn btn-sm" onclick="rmOpenFolder()">📂 打开 RefMod 目录</button>
+          <span class="sub" id="rmState">就绪</span>
+        </div>
+      </div>
+
+      <div class="jv-mgr-right">
+        <div class="jv-mgr-dl-hd">
+          <span style="font-size:13px;font-weight:700;">日志</span>
+          <button class="btn btn-sm" onclick="rmCopyLog()">复制日志</button>
+        </div>
+        <div class="jv-mgr-logwrap" style="margin-top:9px;">
+          <pre class="jv-mgr-log" id="rmLog"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- REFMOD MANAGER: 列出全部 RefMod，点击重命名 / 垃圾桶删除                  -->
+<!-- ========================================================================= -->
+<div class="mask" id="refmodMgrModal">
+  <div class="modal" style="max-width:560px;width:min(560px,94vw);">
+    <div class="modal-h jv-mgr-h">
+      <div style="font-size:16px;font-weight:700;" data-i18n-key="rmgr.title">RefMod 管理</div>
+      <button type="button" class="jv-mgr-x" onclick="closeModal('refmodMgrModal')" title="关闭" data-i18n-key="common.close" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="max-height:min(60vh,520px);overflow-y:auto;padding:12px 16px;">
+      <div class="sub" style="margin-bottom:9px;" data-i18n-key="rmgr.hint">点击任意一条重命名，点右侧垃圾桶删除（会弹出确认）。</div>
+      <div id="rmMgrList" style="display:flex;flex-direction:column;gap:7px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL 2: COMFYUI RECIPE EXTRACTOR + PERSISTENT SAVE                       -->
+<!-- ========================================================================= -->
+<div class="mask" id="comfyModal">
+  <div class="modal" style="max-width:700px;">
+    <div class="modal-h">
+      <div>
+        <div style="font-size:15.5px;font-weight:700;">导入 ComfyUI 画质配方并永久保存</div>
+        <div class="sub">提取真正影响画质的 7 类参数（Sigmas / Spark / Shift / CFG / 画幅 / 编码器 / LoRA），自动跳过二采</div>
+      </div>
+      <button type="button" class="x-close" onclick="closeModal('comfyModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <span class="lbl" style="margin:0;">粘贴 ComfyUI API 或工作流 JSON</span>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm" onclick="pickFile('comfyJson')">打开 .json 文件</button>
+          <button class="btn btn-sm btn-blue" onclick="parseComfyJson()">解析提取参数</button>
+        </div>
+      </div>
+      <textarea id="comfyJsonInput" class="mono" rows="5" style="font-size:11.5px;" placeholder="粘贴 ComfyUI 导出的 API JSON 或工作流 JSON，然后点击「解析提取参数」..."></textarea>
+      <div id="comfyParseResult" style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;"></div>
+      <div id="comfySaveNameWrap" class="hidden">
+        <div class="lbl">给这套配方起个名字（保存到配方栏，以后随时一键选用）</div>
+        <input type="text" id="comfyRecipeName" />
+      </div>
+    </div>
+    <div class="modal-f">
+      <label style="font-size:12px;color:var(--ink-2);display:flex;align-items:center;gap:6px;cursor:pointer;">
+        <input type="checkbox" id="comfyImportPrompt" /> 同时填入工作流里的提示词和种子
+      </label>
+      <button class="btn" id="btnSaveComfyRecipe" disabled style="background:var(--blue);color:#fff;border:none;padding:8px 18px;" onclick="saveParsedComfyRecipe()">保存为配方并应用</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- PROFESSIONAL MODE: VAE MODEL SETTINGS (video / audio VAE)                  -->
+<!-- ========================================================================= -->
+<div class="mask" id="stVaeModal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-h">
+      <strong data-i18n-key="stVae.title">VAE 模型</strong>
+      <button type="button" class="x-close" onclick="closeModal('stVaeModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="gap:12px;">
+      <div class="st-field">
+        <span class="lbl" data-i18n-key="stVae.videoLabel">视频 VAE</span>
+        <select class="st-select" id="stVaeVideo" onchange="stOnVaeChange()"></select>
+        <div class="sub" style="margin-top:4px;line-height:1.5;" data-i18n-key="stVae.videoHint">默认「自动」：使用已安装的视频 VAE；也可指定其它已安装的视频 VAE 模型。</div>
+      </div>
+      <div class="st-field">
+        <span class="lbl" data-i18n-key="stVae.audioLabel">音频 VAE</span>
+        <select class="st-select" id="stVaeAudio" onchange="stOnVaeChange()"></select>
+        <div class="sub" style="margin-top:4px;line-height:1.5;" data-i18n-key="stVae.audioHint">默认「自动」：使用已安装的音频 VAE；缺失音频 VAE 会导致生成失败。</div>
+      </div>
+      <div class="st-vae-warn hidden" id="stVaeWarn">
+        <div class="st-vae-warn-tx" id="stVaeWarnText"></div>
+        <button type="button" class="btn btn-sm" onclick="stVaeOpenModelMgr()" data-i18n-key="stVae.openMgr">打开模型管理</button>
+      </div>
+    </div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn btn-blue" onclick="closeModal('stVaeModal')" data-i18n-key="stVae.done">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL 3: PRE-FLIGHT FINAL PARAMETER CHECK (BEFORE EVERY LAUNCH)           -->
+<!-- ========================================================================= -->
+<div class="mask" id="preflightModal">
+  <div class="modal" style="max-width:660px;">
+    <div class="modal-h">
+      <div>
+        <div style="font-size:15.5px;font-weight:700;" id="pfTitle">运行前最终参数检查</div>
+        <div class="sub" id="pfSub">已基于实时显存与引擎 L0–L6 优先级规则完成最终体检</div>
+      </div>
+      <button type="button" class="x-close" onclick="closeModal('preflightModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b">
+      <div class="pf-snap mono" id="pfSnap"></div>
+      <div class="conflict-box" id="pfList"></div>
+      <div class="oom-bar" id="pfVramBar"><span id="pfVramTxt"></span></div>
+    </div>
+    <div class="modal-f">
+      <button class="btn" onclick="closeModal('preflightModal')">返回修改</button>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn btn-blue hidden" id="pfBtnFixAll" onclick="preflightFixAll()">✨ 一键修复全部并复检</button>
+        <button class="btn hidden" id="pfBtnModelMgr" onclick="stVaeOpenModelMgrFromPref()" data-i18n-key="stVae.openMgr">打开模型管理</button>
+        <button class="btn hidden" id="pfBtnProceed" style="background:var(--blue);color:#fff;border:none;padding:8px 18px;" onclick="confirmPreflightRun()">知晓提示，继续运行</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- SELF-CHECK BEFORE GENERATION: model / config / prompt reference validation -->
+<!-- ========================================================================= -->
+<div class="mask" id="selfCheckModal">
+  <div class="modal" style="max-width:680px;">
+    <div class="modal-h">
+      <div>
+        <div style="font-size:15.5px;font-weight:700;" id="scTitle">生成前自检</div>
+        <div class="sub" id="scSub">发现以下问题，建议修改后再生成</div>
+      </div>
+      <!-- Intentionally no close button: only the two footer actions dismiss this dialog -->
+    </div>
+    <div class="modal-b">
+      <div id="scGroups" style="display:flex;flex-direction:column;gap:12px;"></div>
+    </div>
+    <div class="modal-f sc-f">
+      <button class="btn" id="scBtnBack" data-i18n-key="sc.back" onclick="selfCheckBack()">返回修改</button>
+      <button class="btn sc-btn-go" id="scBtnGo" data-i18n-key="sc.go" onclick="selfCheckContinue()">继续生成</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- MODAL 4: GLOBAL SETTINGS                                                  -->
+<!-- ========================================================================= -->
+<div class="mask" id="settingsModal">
+  <div class="modal jv-mgr settings-modal" style="max-width:1320px;width:min(1320px,96vw);height:calc(100vh - 40px);max-height:none;display:flex;flex-direction:column;">
+    <div class="modal-h jv-mgr-h">
+      <div style="font-size:16px;font-weight:700;">全局设置</div>
+      <div class="settings-sys-actions">
+        <div style="position:relative;">
+          <button type="button" class="jv-sys-btn" id="sysRestartBtn" onclick="jvSysToggle('restart')" title="重启程序" data-i18n-skip aria-label="重启程序">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" stroke="currentColor" stroke-width="2.6" stroke-linecap="butt"/><path d="M21 3.5v5.2h-5.2" stroke="currentColor" stroke-width="2.6" stroke-linecap="butt" stroke-linejoin="miter"/></svg>
+          </button>
+          <div class="jv-sys-confirm hidden" id="sysRestartConfirm">
+            <span class="jv-sys-tip" data-i18n-key="sys.restartTip">重启后自动打开新窗口</span>
+            <button type="button" class="jv-sys-mini" onclick="jvSysToggle('restart')" data-i18n-key="取消">取消</button>
+            <button type="button" class="jv-sys-mini go" onclick="jvSysExec('restart')" data-i18n-key="确认">确认</button>
+          </div>
+        </div>
+        <div style="position:relative;">
+          <button type="button" class="jv-sys-btn close" id="sysCloseBtn" onclick="jvSysToggle('close')" title="关闭程序" data-i18n-skip aria-label="关闭程序">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.8v8.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M6.3 6.6a8.5 8.5 0 1 0 11.4 0" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+          </button>
+          <div class="jv-sys-confirm hidden" id="sysCloseConfirm">
+            <span class="jv-sys-tip" data-i18n-key="sys.closeTip">关闭终端与窗口，仅关本程序</span>
+            <button type="button" class="jv-sys-mini" onclick="jvSysToggle('close')" data-i18n-key="取消">取消</button>
+            <button type="button" class="jv-sys-mini go danger" onclick="jvSysExec('close')" data-i18n-key="确认">确认</button>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="jv-mgr-x" onclick="closeModal('settingsModal')" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b settings-b" style="padding:14px 16px;">
+      <div style="display:flex;flex-direction:column;gap:13px;">
+        <div style="border-bottom:1px solid var(--line);padding-bottom:12px;display:flex;flex-direction:column;gap:9px;" data-i18n-skip>
+          <div class="lbl" style="margin:0;"><span data-i18n-key="界面语言 / Interface Language">界面语言 / Interface Language</span></div>
+          <div class="language-switch" role="group" aria-label="Language / 语言">
+            <button type="button" data-language="zh-CN" lang="zh-CN" aria-pressed="true" onclick="I18n.setLanguage('zh-CN')">中文</button>
+            <span aria-hidden="true">|</span>
+            <button type="button" data-language="en" lang="en" aria-pressed="false" onclick="I18n.setLanguage('en')">English</button>
+          </div>
+        </div>
+        <div style="border-bottom:1px solid var(--line);padding-bottom:12px;display:flex;flex-direction:column;gap:9px;" data-i18n-skip>
+          <div class="lbl" style="margin:0;"><span data-i18n-key="set.appearanceTitle">外观主题</span></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="st-btn" id="setThemeLight" onclick="stSetTheme('light')" data-i18n-key="set.themeLight">☀️ 亮色</button>
+            <button type="button" class="st-btn" id="setThemeDark" onclick="stSetTheme('dark')" data-i18n-key="set.themeDark">🌙 暗色</button>
+            <span style="width:1px;height:20px;background:var(--line);margin:0 4px;"></span>
+            <button type="button" class="st-btn" data-set-palette="vivid" onclick="stSetPalette('vivid')" data-i18n-key="set.paletteVivid">各页独立</button>
+            <button type="button" class="st-btn" data-set-palette="ocean" onclick="stSetPalette('ocean')" data-i18n-key="set.paletteOcean">海洋蓝</button>
+            <button type="button" class="st-btn" data-set-palette="sunset" onclick="stSetPalette('sunset')" data-i18n-key="set.paletteSunset">日落橙</button>
+            <span id="setPaletteCustom" style="display:contents;"></span>
+          </div>
+          <div class="sub" data-i18n-key="set.appearanceNote">明暗主题与全站配色可独立组合；「各页独立」保留人物替换、动作迁移、数字人等玩法各自的配色。</div>
+          <div class="sub" data-i18n-key="set.customPaletteNote">自定义皮肤由代码经皮肤接口注入（「薄荷绿」为示范），与明暗主题自由组合。</div>
+        </div>
+        <div style="border-bottom:1px solid var(--line);padding-bottom:12px;display:flex;flex-direction:column;gap:9px;" data-i18n-skip>
+          <div class="lbl" style="margin:0;"><span data-i18n-key="set.playbackTitle">视频播放</span></div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <select id="cfgPlaybackMode" style="height:32px;" onchange="jvSetPlaybackPref(this.value)">
+              <option value="once-sound" data-i18n-key="set.pbOnceSound">单次有声播放</option>
+              <option value="once-mute" data-i18n-key="set.pbOnceMute">单次无声播放</option>
+              <option value="loop-sound" data-i18n-key="set.pbLoopSound">循环有声播放</option>
+              <option value="loop-mute" data-i18n-key="set.pbLoopMute">循环无声播放</option>
+            </select>
+            <span class="sub" data-i18n-key="set.pbNote" style="flex:1;min-width:220px;">控制所有页面生成视频的播放方式，立即生效并持久保存。</span>
+          </div>
+          <div class="lbl" style="margin:0;"><span data-i18n-key="set.assetVolumeTitle">资产库视频默认音量</span></div>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <input type="range" id="cfgAssetVolume" min="0" max="100" step="1" style="width:220px;" oninput="jvSetAssetVolume(this.value)" />
+            <span class="mono" id="cfgAssetVolumeVal" style="font-size:12px;width:40px;" data-i18n-skip>100%</span>
+          </div>
+        </div>
+        <div>
+          <div class="lbl">
+            <span>运行显卡 (<code class="mono">--device</code>)</span>
+            <span class="sub mono" id="cfgCudaVisNote"></span>
+          </div>
+          <select id="cfgGpuSel" onchange="onSettingsGpuChange(this.value)"></select>
+        </div>
+
+        <!-- 引擎运行模式：单次渲染 / 常驻服务 -->
+        <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
+          <div class="lbl" style="margin:0;">引擎运行模式</div>
+          <div class="sub" style="line-height:1.55;">单次渲染（render，默认）：每次生成新开一个引擎进程，用完即退、模型全卸。稳定省显存，切换底座/量化/显存预算立刻生效，逐条命令的所有参数（含保存 Latent、显存预算、量化、溢出目录）都能直接用；代价是每次都要重新冷加载模型，首帧等待较久。</div>
+          <div class="sub" style="line-height:1.55;">常驻服务（serve，连续出片快）：后台常驻一个引擎服务，模型只加载一次（启动不预载，首次生成才载入；空闲 600 秒自动卸载权重、进程仍在），后续任务秒级启动，并支持官方 HTTP PNG 预览、任务排队与 /free 归还显存。切换底座/文本编码器/量化时会自动重启服务（产生一次冷加载）；模型与预算类参数在服务启动时绑定，保存 Latent 两阶段等逐请求 CLI 专属能力请切回单次渲染使用。</div>
+          <select id="cfgEngineMode" onchange="onCfgEngineModeChange();scheduleSettingsPersist()">
+            <option value="render">单次渲染（render · 稳定省显存，推荐）</option>
+            <option value="serve">常驻服务（serve · 连续生成秒级启动）</option>
+          </select>
+          <div class="sub" id="cfgEngineModeNote" style="font-size:11px;color:var(--purple);">当前为单次渲染：每次生成独立进程，用完释放显存与内存。</div>
+        </div>
+
+        <!-- 显存预算设置：不设置 / 自动 / 自定义三档 -->
+        <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
+          <div class="lbl" style="margin:0;">显存预算设置</div>
+          <div class="sub" style="line-height:1.55;">渲染时引擎会把模型按层搬进显存。这里决定最多用多少 GB 来缓存模型层：调低更不容易爆显存，但换层更频繁、略慢；调高更快，但更贴近显卡天花板。「不设置」让引擎自行判断，「自动」按显卡容量算安全线，「自定义」可手动拖动或输入。</div>
+          <div class="cfg-vram-info-row">
+            <span class="mono" id="cfgVramCardInfo" data-i18n-skip>检测中…</span>
+            <span id="cfgVramRecHints"></span>
+            <span id="cfgVramCustomRange"></span>
+          </div>
+          <div class="cfg-vram-ctrl-row">
+            <div class="cfg-budget-mode">
+              <input type="range" id="cfgVramMode" min="0" max="2" step="1" value="0" data-tip="不设置：不注入显存预算，交给引擎判断；自动：按显卡容量算安全线；自定义：手动指定 GB。" oninput="onCfgVramModeChange()" />
+              <div class="cfg-budget-scale" id="cfgVramModeScale">
+                <span data-i18n-key="cfg.budget.off">不设置</span>
+                <span data-i18n-key="cfg.budget.auto">自动</span>
+                <span data-i18n-key="cfg.budget.custom">自定义</span>
+              </div>
+            </div>
+            <div class="cfg-vram-manual" id="cfgVramManual">
+              <div class="cfg-vram-range-wrap">
+                <input type="range" id="cfgVramSlider" min="4" max="30.5" step="0.1" value="6" oninput="onCfgVramSliderInput()" />
+                <div class="cfg-budget-ticks" id="cfgVramTicks"></div>
+              </div>
+              <input type="number" id="cfgVramCustomGb" class="mono" min="4" max="30.5" step="0.1" value="6" oninput="onCfgVramNumberInput()" onchange="onCfgVramNumberCommit()" />
+              <span class="sub" style="white-space:nowrap;">GB</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 内存预算设置：等效 --ram-budget，控制 tela 可占用的主机内存 -->
+        <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
+          <div class="lbl" style="margin:0;">内存预算设置</div>
+          <div class="sub" style="line-height:1.55;">对应引擎的主机内存预算（--ram-budget）。调低可减少模型与编解码缓存占用的系统内存，换层更频繁、略慢；调高更快，但会挤占其他程序内存。「不设置」不注入预算，「自动」交给引擎按物理内存决定，「自定义」可手动拖动或输入。</div>
+          <div class="cfg-vram-info-row">
+            <span class="mono" id="cfgRamHostInfo" data-i18n-skip>检测中…</span>
+            <span id="cfgRamCustomRange"></span>
+          </div>
+          <div class="cfg-vram-ctrl-row">
+            <div class="cfg-budget-mode">
+              <input type="range" id="cfgRamMode" min="0" max="2" step="1" value="0" data-tip="不设置：不注入主机内存预算，交给引擎判断；自动：由引擎按物理内存决定；自定义：手动指定 GB。" oninput="onCfgRamModeChange()" />
+              <div class="cfg-budget-scale" id="cfgRamModeScale">
+                <span data-i18n-key="cfg.budget.off">不设置</span>
+                <span data-i18n-key="cfg.budget.auto">自动</span>
+                <span data-i18n-key="cfg.budget.custom">自定义</span>
+              </div>
+            </div>
+            <div class="cfg-vram-manual" id="cfgRamManual">
+              <div class="cfg-vram-range-wrap">
+                <input type="range" id="cfgRamSlider" min="4" max="64" step="1" value="16" oninput="onCfgRamSliderInput()" />
+                <div class="cfg-budget-ticks" id="cfgRamTicks"></div>
+              </div>
+              <input type="number" id="cfgRamCustomGb" class="mono" min="4" max="64" step="1" value="16" oninput="onCfgRamNumberInput()" onchange="onCfgRamNumberCommit()" />
+              <span class="sub" style="white-space:nowrap;">GB</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 内存溢出目录：等效 --spill-dir，低内存时把模型权重临时换出到磁盘 -->
+        <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
+          <div class="lbl" style="margin:0;display:block;">内存溢出目录（<code class="mono">--spill-dir</code>）</div>
+          <div class="sub" style="line-height:1.55;">对应引擎的磁盘换页区。主机内存不够放全部模型权重时，引擎把权重切片暂存到这个目录，用高速 NVMe 磁盘换取可跑的模型规模（类似系统虚拟内存，但只换模型权重、且走磁盘直写）。默认放在程序目录的 <code class="mono">cache/spill</code>（不会占用 C 盘），也可用下方快捷按钮切到某个磁盘根目录，或手动填写。路径必须是<b>纯英文、不含中文/空格</b>，否则会被忽略。正常工作结束引擎会删除本次换出文件；异常中断（强杀/崩溃）残留的会话目录，会在下次启动生成时由引擎自动扫描清理；也可在「清理缓存」脚本里清掉。</div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="cfgSpillDir" placeholder="默认 程序目录/cache/spill · 如 D:/tela-spill" data-tip="引擎磁盘换页目录（--spill-dir）。默认程序目录 cache/spill；可用下方快捷按钮切换。填了必须是纯英文、无中文无空格的路径，否则忽略。" style="flex:1;min-width:180px;" />
+            <button class="jv-ico-btn" onclick="browseFolder('cfgSpillDir')" title="浏览选择目录" aria-label="浏览选择目录">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7h18l-2 12H5L3 7z"/></svg>
+            </button>
+          </div>
+          <div id="cfgSpillQuick" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"></div>
+        </div>
+
+        <!-- 版本更新设置：两个卡片从更新弹窗移入 -->
+        <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+          <div class="lbl" style="margin:0;">版本更新设置</div>
+          <div class="sw-row">
+            <span data-i18n="启动时自动检查程序与引擎新版本">启动时自动检查程序与引擎新版本</span>
+            <label class="sw"><input type="checkbox" id="cfgAutoCheckUpdate" checked /><span class="sw-bg"></span></label>
+          </div>
+
+          <div class="upd-cards-grid">
+          <div class="upd-card upd-app" id="updAppCard">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <strong style="font-size:13.5px;">吉客视界</strong>
+                <span class="upd-kind-badge">程序本体</span>
+              </div>
+              <button type="button" class="btn btn-sm" id="btnCheckUpdate" onclick="checkAppUpdate(true)">检查更新</button>
+            </div>
+            <div class="upd-ver-row">
+              <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip data-jv-version>v0.2.0</code></span>
+              <span><span data-i18n-key="upd.onlineRepoLatest">线上仓库最新版本</span><code class="mono" id="updLatVer" data-i18n-skip style="margin-left:4px;">--</code></span>
+              <span class="badge" id="updStatusBadge">准备检查</span>
+              <span class="sub mono" id="updCheckTime"></span>
+            </div>
+            <div style="font-size:12.5px;line-height:1.5;color:var(--ink-2);" id="updSummaryTxt">点击「检查更新」可向 GitHub 获取最新正式版与校验信息。</div>
+            <div class="hidden" id="updNotesWrap" style="display:flex;flex-direction:column;gap:5px;">
+              <div class="lbl" style="margin:0;"><span>版本更新日志</span></div>
+              <!-- 默认只显示标题摘要 + 按钮，全文放弹窗，避免长日志把设置窗口撑得极高 -->
+              <div class="upd-notes-peek">
+                <span class="upd-notes-peek-title" id="updNotesTitle" data-i18n-skip></span>
+                <button type="button" class="btn btn-sm" id="btnViewFullNotes" onclick="openFullReleaseNotes()" data-i18n-key="upd.viewFullNotes">查看完整更新日志</button>
+              </div>
+              <pre class="upd-notes hidden" id="updNotesBox" data-i18n-skip></pre>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:2px;" id="updActionsRow">
+              <button type="button" class="btn btn-sm hidden" id="btnApplyUpdate" style="background:var(--blue);color:#fff;border:none;padding:6px 14px;" onclick="startAppUpdate()">一键下载并更新重启</button>
+              <button type="button" class="btn btn-sm hidden" id="btnApplyPending" style="background:var(--blue);color:#fff;border:none;padding:6px 14px;" onclick="triggerUpdateRestart()">应用已就绪更新并重启</button>
+              <button type="button" class="btn btn-sm hidden" id="btnSkipUpdate" onclick="skipAppUpdate()">跳过此版本</button>
+              <button type="button" class="btn btn-sm hidden" id="btnUnskipUpdate" onclick="unskipAppUpdate()">恢复提醒</button>
+              <a class="btn btn-sm hidden" id="updReleaseLink" href="" target="_blank" rel="noopener">前往 GitHub Releases ↗</a>
+            </div>
+          </div>
+
+          <div class="upd-card upd-tela upd-tela-card" id="updTelaCard">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <strong style="font-size:13.5px;">Tela</strong>
+                <span class="upd-kind-badge">运行引擎</span>
+              </div>
+              <button type="button" class="btn btn-sm" id="btnCheckTelaUpdate" onclick="checkTelaLatest()">检查更新</button>
+            </div>
+            <div class="upd-ver-row">
+              <span>当前版本 <code class="mono" id="updTelaDev" data-i18n-skip>v0.6.3</code></span>
+              <span><span data-i18n-key="upd.onlineRepoLatest">线上仓库最新版本</span><code class="mono" id="updTelaLatest" style="margin-left:4px;">--</code></span>
+              <span class="badge" id="updTelaBadge">检测中</span>
+            </div>
+            <div style="font-size:12px;line-height:1.5;color:var(--ink-2);margin-top:-2px;" id="updTelaDevHintRow">本程序适配引擎版本 <code class="mono" id="updTelaDevHint" data-i18n-skip>v0.6.3</code></div>
+            <div style="font-size:12.5px;line-height:1.5;color:var(--ink-2);" id="updTelaSummary">正在核对本机 Tela 引擎版本...</div>
+            <div class="upd-two-pass-hint hidden" id="updTwoPassEngineHint"></div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:2px;">
+              <button type="button" class="btn btn-sm hidden" id="btnGotoEngineDl" style="background:var(--purple);color:#fff;border:none;" onclick="gotoEngineDownload()">⬇ 前往环境管理下载适配引擎</button>
+              <a class="btn btn-sm" id="updTelaLink" href="https://github.com/sfumato-ai/tela/releases" target="_blank" rel="noopener">前往 Tela 官方 Releases ↗</a>
+            </div>
+          </div>
+          </div>
+
+          <div class="upd-card hidden" id="updBackupsWrap">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:13px;">本地旧版备份（一键回滚）</strong>
+              <span class="sub">自动保留最近 3 次更新前的程序备份</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;" id="updBackupsList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Temporary monitor settings panel: no backdrop, lower layer than modal dialogs -->
+<div class="float-panel" id="devCfgPanel" data-i18n-skip>
+  <div class="modal-h">
+    <div id="devCfgTitle" style="font-size:14px;font-weight:700;">系统监控显示项</div>
+    <button type="button" class="x-close" id="devCfgClose" onclick="closeDevConfig()" data-tip="关闭" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="modal-b" id="devCfgBody"></div>
+</div>
+
+<!-- Window frame settings floating panel (segment overlap / window frames) -->
+<div class="float-panel" id="stWinPanel" style="width:376px;">
+  <div class="modal-h">
+    <div id="stWinPanelTitle" data-i18n-key="st.winCfgTitle" style="font-size:14px;font-weight:700;">分段帧数设置</div>
+    <button type="button" class="x-close" id="stWinPanelClose" onclick="stCloseWinPanel()" data-tip="关闭" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="modal-b" id="stWinPanelBody">
+    <div class="st-field st-win-slider" style="width:100%;">
+      <span class="lbl st-win-lbl"><span>视频片段过渡帧数 <b class="mono" id="stShotOvVal">39</b></span><button type="button" class="st-win-reset" onclick="stResetWinVal('stShotOv')" title="恢复默认 39">🔄</button></span>
+      <input type="range" id="stShotOv" min="22" max="56" step="17" value="39" style="width:100%;" oninput="stOnShotOv()" />
+    </div>
+    <div class="st-field st-win-slider" style="width:100%;">
+      <span class="lbl st-win-lbl"><span>视频片段分段帧数 <b class="mono" id="stWinFVal">141</b></span><button type="button" class="st-win-reset" onclick="stResetWinVal('stWinF')" title="恢复默认 141">🔄</button></span>
+      <input type="range" id="stWinF" min="73" max="389" step="17" value="141" style="width:100%;" oninput="stOnWinF()" />
+    </div>
+    <div class="st-field st-win-slider" style="width:100%;">
+      <span class="lbl st-win-lbl"><span>分段重叠帧数 <b class="mono" id="stWinOVal">39</b></span><button type="button" class="st-win-reset" onclick="stResetWinVal('stWinO')" title="恢复默认 39">🔄</button></span>
+      <input type="range" id="stWinO" min="22" max="56" step="17" value="39" style="width:100%;" oninput="stOnWinO()" />
+    </div>
+  </div>
+</div>
+
+<!-- Latent 文件解码面板：无蒙版浮动，左 Latent 文件列表 / 右解码任务列表 -->
+<div class="float-panel" id="latentDecodePanel">
+  <div class="modal-h" onpointerdown="latentPanelDragStart(event)">
+    <div style="font-size:14px;font-weight:700;">Latent 文件解码</div>
+    <button type="button" class="x-close" onclick="latentDecodeClose()" data-tip="关闭" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  <div class="modal-b">
+    <div class="sub" style="font-size:11.5px;line-height:1.55;color:var(--ink-3);">左侧是本机已保存的 Latent 文件（与成品视频同目录）；把需要解码的文件添加到右侧任务列表后点击「开始解码」，会打开生成预览窗口并直接开始解码，本面板保持打开并实时显示每个任务的状态。</div>
+    <div class="latent-cols">
+      <div class="st-card latent-pane">
+        <div class="st-card-hd"><span>Latent 文件列表</span><button type="button" class="btn btn-sm" onclick="latentPanelRefresh()">刷新</button></div>
+        <div class="st-card-bd latent-list" id="latentFileList"></div>
+      </div>
+      <div class="st-card latent-pane">
+        <div class="st-card-hd"><span>解码任务列表 <b class="mono" id="latentTaskCount" style="color:var(--purple);">0</b></span><button type="button" class="btn btn-sm" onclick="latentPanelClear()">清空</button></div>
+        <div class="st-card-bd latent-list" id="latentTaskList"></div>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;flex-wrap:wrap;">
+      <span class="sub" id="latentDecodeHint" style="margin-right:auto;font-size:11.5px;">把左侧 Latent 文件添加到右侧任务列表后开始解码</span>
+      <button type="button" class="btn" onclick="latentDecodeClose()">取消</button>
+      <button type="button" class="btn btn-blue" id="latentDecodeGo" onclick="latentDecodeGo()">开始解码</button>
+    </div>
+  </div>
+</div>
+
+<!-- 更新下载/安装进度：始终居中的悬浮窗 -->
+<div class="upd-progress-overlay hidden" id="updProgressOverlay">
+  <div class="upd-progress-card">
+    <div class="upd-prog-hd">
+      <span class="ic" id="updProgIcon">⬇</span>
+      <strong id="updProgTitle">正在下载并安装更新</strong>
+      <span class="ver" id="updProgVersion"></span>
+    </div>
+    <div class="upd-prog-bar"><div class="upd-prog-fill" id="updProgFill"></div></div>
+    <div class="upd-prog-mid">
+      <span class="upd-prog-stage" id="updProgStage">正在准备…</span>
+      <span class="upd-prog-pct" id="updProgPct">0%</span>
+    </div>
+    <div class="upd-prog-log mono" id="updProgLog"></div>
+    <div class="upd-prog-ft">
+      <button type="button" class="btn" id="updProgHideBtn" onclick="hideUpdateProgress()">后台运行</button>
+      <button type="button" class="btn" id="updProgCloseBtn" onclick="closeUpdateProgress()">关闭</button>
+      <button type="button" class="btn btn-blue hidden" id="updProgRestartBtn" onclick="updProgGoRestart()">立即重启</button>
+    </div>
+  </div>
+</div>
+
+<!-- Fullscreen Restart Overlay -->
+<div class="restart-overlay hidden" id="restartOverlay">
+  <div class="restart-card">
+    <div class="spinner" id="restartSpin" style="width:28px;height:28px;border-width:3px;"></div>
+    <strong style="font-size:15.5px;" id="restartTitle">正在应用更新并重启 吉客视界...</strong>
+    <div class="sub" style="font-size:12.5px;line-height:1.6;" id="restartDesc">请勿关闭黑色终端窗口，新版本就绪后页面将自动刷新。</div>
+    <button type="button" class="btn btn-blue hidden" id="btnManualReload" onclick="stManualReload()">手动刷新页面</button>
+  </div>
+</div>
+
+<!-- Hidden File Input -->
+<input type="file" id="globalFileInput" class="hidden" onchange="onFileInputChange(event)" />
+
+<!-- Workflow: confirm save (yes / no) -->
+<!-- 新手模式独立负向提示词弹窗（与其他页面 state 解耦） -->
+<div class="mask" id="jvNbNegModal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-h"><strong data-i18n-key="nb.negTitle">负向提示词</strong>
+      <button type="button" class="x-close" onclick="jvNbCloseNegModal()" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b">
+      <textarea class="jv-nb-neg-modal-ta" id="jvNbNegText" placeholder="描述不希望出现的内容，例如：水印、多余的手指、变形的脸、模糊画面…"></textarea>
+      <div class="jv-nb-neg-tip" data-i18n-key="nb.negTip">CFG 大于 1 时生效；留空则不使用负向提示词。</div>
+    </div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" onclick="jvNbCloseNegModal()" data-i18n-key="nb.negCancel">取消</button>
+      <button type="button" class="btn btn-blue" onclick="jvNbConfirmNegModal()" data-i18n-key="nb.negOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 负向提示词输入面板（视频 / 图像共用） -->
+<div class="mask" id="negPromptModal">
+  <div class="modal" style="max-width:640px;">
+    <div class="modal-h"><strong id="negPromptTitle">负向提示词</strong>
+      <button type="button" class="x-close" onclick="closeModal('negPromptModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="font-size:13px;color:var(--ink-2);">
+      <div class="sub" id="negPromptTip" style="line-height:1.6;"></div>
+      <textarea id="negPromptText" class="st-input" rows="7" placeholder="例：不要出现水印、多余的手指、变形的脸、模糊画面…" style="width:100%;resize:vertical;font-size:13px;line-height:1.6;padding:10px;"></textarea>
+      <div class="sub" style="line-height:1.55;">CFG = 1 时负向提示词不生效；需先把 CFG 调到大于 1 才会参与生成。</div>
+    </div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" onclick="stClearNegPrompt()">清空</button>
+      <button type="button" class="btn" onclick="closeModal('negPromptModal')">取消</button>
+      <button type="button" class="btn btn-blue" onclick="stSaveNegPrompt()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 完整更新日志：按语言分版显示，避免设置窗口被长日志撑高 -->
+<div class="mask" id="fullNotesModal">
+  <div class="modal" style="max-width:820px;width:min(820px,94vw);">
+    <div class="modal-h"><strong id="fullNotesTitle">完整更新日志</strong>
+      <button type="button" class="x-close" onclick="closeModal('fullNotesModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b">
+      <div class="upd-notes-tabs" id="fullNotesTabs" data-i18n-skip></div>
+      <div class="upd-notes-full md-body" id="fullNotesBody" data-i18n-skip></div>
+    </div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" onclick="closeModal('fullNotesModal')" data-i18n-key="common.close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 统一风格对话框：项目内所有确认/输入弹窗都走这里，禁止使用浏览器原生 alert/confirm/prompt -->
+<div class="mask" id="jvDialogModal">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-h"><strong id="jvDialogTitle"></strong>
+      <button type="button" class="x-close" onclick="jvDialogDone(false)" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b">
+      <div id="jvDialogDesc" style="font-size:13px;line-height:1.7;color:var(--ink-2);white-space:pre-wrap;"></div>
+      <div class="st-field hidden" id="jvDialogInputWrap" style="margin-top:10px;">
+        <input class="st-input" id="jvDialogInput" maxlength="120" onkeydown="if(event.key==='Enter')jvDialogDone(true)" />
+      </div>
+    </div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" id="jvDialogCancelBtn" onclick="jvDialogDone(false)"></button>
+      <button type="button" class="btn btn-blue" id="jvDialogOkBtn" onclick="jvDialogDone(true)"></button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="wfConfirmModal">
+  <div class="modal" style="max-width:430px;">
+    <div class="modal-h"><strong id="wfConfirmTitle">保存当前工作流？</strong>
+      <button type="button" class="x-close" onclick="closeModal('wfConfirmModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="font-size:13px;line-height:1.7;color:var(--ink-2);" id="wfConfirmDesc">当前工作流有未保存的修改，是否先保存？</div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" onclick="wfConfirmNo()">否，不保存</button>
+      <button type="button" class="btn btn-blue" onclick="wfConfirmYes()">是，保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 模型管理：添加自定义 LoRA 下载源 -->
+<div class="mask" id="customLoraModal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-h"><strong data-i18n-key="clora.title">添加自定义 LoRA 下载源</strong>
+      <button type="button" class="x-close" onclick="closeModal('customLoraModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="font-size:12.5px;line-height:1.6;color:var(--ink-2);">
+      <div class="sub" style="margin-bottom:10px;" data-i18n-key="clora.hint">填写你习惯使用的 LoRA 仓库与文件路径，加入模型管理的 LoRA 下载列表；下载后自动出现在所有视频相关页面的 LoRA 下拉中。</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <label><span data-i18n-key="clora.name">名称</span><input class="st-input" id="cloraName" placeholder="My H3 LoRA" style="width:100%;"></label>
+        <label><span data-i18n-key="clora.filename">保存文件名（.safetensors）</span><input class="st-input mono" id="cloraFilename" placeholder="my_h3_lora.safetensors" style="width:100%;"></label>
+        <label><span data-i18n-key="clora.msRepo">ModelScope 仓库</span><input class="st-input mono" id="cloraMsRepo" placeholder="owner/repo" style="width:100%;"></label>
+        <label><span data-i18n-key="clora.msPath">ModelScope 文件路径</span><input class="st-input mono" id="cloraMsPath" placeholder="loras/my_h3_lora.safetensors" style="width:100%;"></label>
+        <label><span data-i18n-key="clora.hfRepo">HuggingFace 仓库</span><input class="st-input mono" id="cloraHfRepo" placeholder="owner/repo" style="width:100%;"></label>
+        <label><span data-i18n-key="clora.hfPath">HuggingFace 文件路径</span><input class="st-input mono" id="cloraHfPath" placeholder="loras/my_h3_lora.safetensors" style="width:100%;"></label>
+        <label><span data-i18n-key="clora.size">大小（GB，可选）</span><input class="st-input" id="cloraSize" type="number" step="0.01" value="0.5" style="width:100%;"></label>
+        <label><span data-i18n-key="clora.desc">说明（可选）</span><input class="st-input" id="cloraDesc" style="width:100%;"></label>
+      </div>
+      <div class="sub" style="margin-top:8px;" data-i18n-key="clora.sources">至少填写一组 ModelScope 或 HuggingFace 的仓库与文件路径；两组都填时会优先 ModelScope、失败自动切 HF 镜像。</div>
+    </div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" data-i18n-key="clora.cancel" onclick="closeModal('customLoraModal')">取消</button>
+      <button type="button" class="btn btn-blue" data-i18n-key="clora.save" onclick="jvSaveCustomLora()">加入下载列表</button>
+    </div>
+  </div>
+</div>
+
+<!-- 模型管理：检测到可续传的中断下载缓存 -->
+<div class="mask" id="cacheResumeModal">
+  <div class="modal" style="max-width:480px;">
+    <div class="modal-h"><strong>发现未下载完的模型缓存</strong>
+      <button type="button" class="x-close" onclick="closeModal('cacheResumeModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="font-size:13px;line-height:1.7;color:var(--ink-2);" id="cacheResumeDesc"></div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn btn-red" onclick="cacheResumeDelete()">删除缓存文件</button>
+      <button type="button" class="btn" onclick="closeModal('cacheResumeModal')">否，暂不处理</button>
+      <button type="button" class="btn btn-blue" onclick="cacheResumeYes()">是，继续下载</button>
+    </div>
+  </div>
+</div>
+
+<!-- Prompt template / six-section: replace confirmation -->
+<div class="mask" id="jvPromptConfirmModal">
+  <div class="modal" style="max-width:430px;">
+    <div class="modal-h"><strong id="jvPromptConfirmTitle">输入框已有内容</strong>
+      <button type="button" class="x-close" onclick="stPromptReplaceConfirmNo()" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" style="font-size:13px;line-height:1.7;color:var(--ink-2);" id="jvPromptConfirmDesc">提示词输入框已有内容，替换后当前内容将被丢弃。是否继续替换？</div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" onclick="stPromptReplaceConfirmNo()">取消</button>
+      <button type="button" class="btn btn-blue" onclick="stPromptReplaceConfirmYes()">确认替换</button>
+    </div>
+  </div>
+</div>
+
+<!-- Workflow: save / save-as name dialog -->
+<div class="mask" id="wfNameModal">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-h"><strong id="wfNameTitle">保存工作流</strong>
+      <button type="button" class="x-close" onclick="closeModal('wfNameModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b">
+      <div class="st-field"><span class="lbl">工作流文件名</span>
+        <input class="st-input" id="wfNameInput" maxlength="80" placeholder="输入名称，自动保存为 .jv" onkeydown="if(event.key==='Enter')wfConfirmName()" />
+      </div>
+      <div class="st-hint" id="wfNameHint" style="font-size:11.5px;color:var(--ink-3);">保存到本机 workflows 目录，格式为 .jv（JSON）。</div>
+    </div>
+    <div class="modal-f" style="justify-content:flex-end;">
+      <button type="button" class="btn" onclick="closeModal('wfNameModal')">取消</button>
+      <button type="button" class="btn btn-blue" id="wfNameOkBtn" onclick="wfConfirmName()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Workflow: open picker -->
+<div class="mask" id="wfPickerModal">
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-h"><strong>打开工作流</strong>
+      <button type="button" class="x-close" onclick="closeModal('wfPickerModal')" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="modal-b" id="wfPickerList" data-i18n-skip style="max-height:52vh;overflow-y:auto;"></div>
+    <div class="modal-f" style="justify-content:space-between;">
+      <button type="button" class="btn" onclick="wfOpenFolder()">打开保存目录</button>
+      <button type="button" class="btn" onclick="closeModal('wfPickerModal')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- Prompt undo / redo (AI replacement recovery) -->
+<div class="prompt-undo" id="promptUndo">
+  <button type="button" id="undoBtn" data-tip="撤销 (Ctrl+Z)" onclick="undoPrompt()" disabled>↶ 撤销</button>
+  <button type="button" id="redoBtn" data-tip="重做 (Ctrl+Y)" onclick="redoPrompt()" disabled>↷ 重做</button>
+</div>
+
+<!-- @ Reference Autocomplete Popover -->
+<div class="ref-pop" id="refPop"></div>
+
+<!-- Reference Image Lightbox -->
+<div class="lightbox" id="imgLightbox" onclick="closePreview()">
+  <div class="lb-inner" onclick="event.stopPropagation()">
+    <img id="imgLightboxImg" alt="" />
+    <div class="lb-bar">
+      <span class="mono" id="imgLightboxName" data-i18n-skip style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+      <button type="button" class="x-close" onclick="closePreview()" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- ENVIRONMENT MANAGER                                                        -->
+<!-- ========================================================================= -->
+<!-- 环境检测浮动面板：顶部「环境检测」按钮 / 引擎识别成功后弹出，显示检测结果 + 状态文案 + 补齐按钮 -->
+<div class="mask env-check-mask" id="envCheckModal" onclick="if(event.target===this)closeEnvCheckModal()">
+  <div class="env-check-card">
+    <div class="env-check-hd">
+      <div class="env-check-hd-t">🔍 环境检测</div>
+    </div>
+    <div class="env-check-status complete" id="envCheckStatus">正在检测本机依赖…</div>
+    <div class="env-check-list" id="envCheckList"></div>
+    <div class="env-check-actions" id="envCheckActions"></div>
+  </div>
+</div>
+
+<!-- 引擎识别成功：居中浮动庆祝弹窗（点击确认关闭首次启动的环境管理） -->
+<div class="mask env-success-mask" id="envSuccessModal">
+  <div class="env-success-card">
+    <div class="env-success-ico">🎉</div>
+    <div class="env-success-title">恭喜，环境配置成功！</div>
+    <div class="env-success-sub" id="envSuccessDetail">Tela 引擎已就绪，接下来可以开始创作了。</div>
+    <div class="env-success-steps">
+      <div class="env-success-step"><span class="env-success-step-n">1</span><span><b>查找并下载模型</b>：点击主界面左下角「模型管理」，按显卡型号勾选并下载所需模型。</span></div>
+      <div class="env-success-step"><span class="env-success-step-n">2</span><span><b>配置系统参数</b>：点击「设置」可调整显存、更新、接口等相关参数。</span></div>
+      <div class="env-success-step"><span class="env-success-step-n">3</span><span><b>随时重新配置</b>：以后如需更换环境或引擎，点击左侧「环境管理」即可再次调整。</span></div>
+    </div>
+    <button type="button" class="btn btn-primary env-success-confirm" onclick="closeEnvSuccessModal()">确认，进入主界面</button>
+  </div>
+</div>
+
+<!-- 首次启动 / 环境未配好：语言选择蒙版，必须选一次语言才能进环境设置（中英双语硬编码，不依赖 i18n 引擎） -->
+<div class="mask env-lang-mask" id="envLangGate">
+  <div class="env-lang-gate" data-i18n-skip>
+    <div class="env-lang-gate-ico">🌐</div>
+    <div class="env-lang-gate-t">选择界面语言<br />Select your language</div>
+    <div class="env-lang-gate-s">请先选择语言，再开始配置运行环境。<br />Please choose a language before setting up the environment.</div>
+    <div class="env-lang-gate-opts">
+      <button type="button" class="env-lang-opt" data-language="zh-CN" onclick="envLangGatePick('zh-CN')"><b>中文</b><span>简体中文 / Chinese</span></button>
+      <button type="button" class="env-lang-opt" data-language="en" onclick="envLangGatePick('en')"><b>English</b><span>English / 英文</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- 首次启动信息窗：语言蒙版选完后弹出，展示前端版本 / Python / 引擎状态，点确认后跳到引擎下载区 -->
+<div class="mask env-firstinfo-mask" id="envFirstInfoModal">
+  <div class="env-firstinfo-card">
+    <div class="env-firstinfo-ico">👋</div>
+    <div class="env-firstinfo-title" id="envFiTitle" data-i18n-skip data-i18n-key="欢迎使用 JeekVision">欢迎使用 JeekVision</div>
+    <div class="env-firstinfo-sub" id="envFiSub">环境已识别，首次使用请先安装 Tela 引擎。</div>
+    <div class="env-firstinfo-rows">
+      <div class="env-firstinfo-row"><span class="efi-k" id="envFiK1">前端版本</span><span class="efi-v" id="envFiVersion">—</span></div>
+      <div class="env-firstinfo-row"><span class="efi-k" id="envFiK2">Python</span><span class="efi-v" id="envFiPython">—</span></div>
+      <div class="env-firstinfo-row"><span class="efi-k" id="envFiK3">Tela 引擎</span><span class="efi-v" id="envFiEngine">检测中…</span></div>
+    </div>
+    <button type="button" class="btn btn-primary env-firstinfo-confirm" id="envFiConfirm" onclick="envConfirmFirstInfo()">开始下载 →</button>
+  </div>
+</div>
+
+<div class="mask" id="envWizard">
+  <div class="modal jv-mgr" style="max-width:1320px;width:min(1320px,96vw);height:780px;min-height:780px;max-height:calc(100vh - 40px);display:flex;flex-direction:column;">
+    <div class="modal-h jv-mgr-h">
+      <div style="font-size:16px;font-weight:700;" id="envWizardTitle">环境管理</div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <!-- 未配好环境时显示语言按钮（代替关闭按钮），配好后隐藏 -->
+        <button type="button" class="env-lang-btn hidden" id="envWizardLangBtn" data-language="zh-CN" data-i18n-skip onclick="stToggleLanguage()" title="切换界面语言 / Switch language" aria-label="切换界面语言"><span style="font-size:14px;">🌐</span> <span data-i18n-key="中文 / EN">中文 / EN</span></button>
+        <button type="button" class="jv-mgr-x" id="envWizardClose" onclick="closeEnvWizard()" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      </div>
+    </div>
+    <div class="modal-b jv-mgr-grid" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,0.7fr);gap:14px;padding:14px 16px;">
+      <!-- 左：顶部固定识别条 + 下方滚动区（硬件 / 环境卡 / 引擎） -->
+      <div style="display:flex;flex-direction:column;gap:10px;min-height:0;">
+        <div class="env-topbar" id="envTopBar">
+          <div class="env-topbar-left">
+            <button class="btn btn-sm btn-blue" id="envWizardRefresh" onclick="loadEnvWizard()" data-tip="重新扫描本机环境、Python 与 ComfyUI 模型目录">🔄 识别环境</button>
+            <span class="env-lcd" id="envDetectedCount">正在识别...</span>
+          </div>
+          <div class="env-topbar-right">
+            <button class="btn btn-sm hidden" id="envRepairStop" onclick="envStopRepair()" data-tip="停止当前正在进行的依赖补齐任务">■ 停止补齐</button>
+            <button class="btn btn-sm" onclick="envOpenCheckModal()" data-tip="逐项检查运行环境并给出修复建议">🔍 环境检测</button>
+          </div>
+        </div>
+        <div class="env-scroll" id="envScroll">
+        <div class="jv-mgr-sec" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="lbl" style="margin:0;">本机硬件与系统</div>
+          <div class="hw-box" id="envHwBox" style="display:block;line-height:1.75;font-size:12px;">读取中…</div>
+        </div>
+
+        <div class="env-wrap" id="envWrap">
+          <div id="envWizardBody">
+            <div class="sub">正在检测本机环境...</div>
+          </div>
+        </div>
+
+        <div class="jv-mgr-sec" id="envEngineCard" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div class="lbl" style="margin:0;">Tela 引擎</div>
+            <span style="display:flex;align-items:center;gap:6px;">
+              <button class="badge b-ghost" id="envTelaRescan" onclick="envRescanEngine()" title="手动装好引擎后点此重新识别版本（也可浏览选择 tela.exe，支持嵌套目录）" style="cursor:pointer;">🔄 刷新版本</button>
+              <span class="badge" id="envTelaBadge">检测中</span>
+            </span>
+          </div>
+          <div class="hw-box" id="envTelaBox" style="display:block;line-height:1.7;font-size:12px;">读取中…</div>
+          <div class="hw-box err hidden" id="envPathWarn" style="display:block;line-height:1.7;font-size:12.5px;font-weight:700;"></div>
+          <div class="env-tela-path-row" style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="browseEnvFile('envTelaExeInput')" data-tip="打开本机文件选择器，选择 tela.exe">浏览 tela.exe</button>
+            <input type="text" id="envTelaExeInput" placeholder="tela.exe 完整路径" style="flex:1;min-width:200px;" />
+            <button class="btn btn-sm btn-blue" onclick="envApplyTelaPath()" data-tip="把输入框里的路径锁定为当前引擎">锁定此路径</button>
+            <button class="btn btn-sm" onclick="envResetTelaPath()" data-tip="清除手动锁定，恢复使用项目内置引擎">恢复默认</button>
+          </div>
+          <div class="sub" id="envTelaCandidates" style="line-height:1.7;"></div>
+          <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+            <button class="btn btn-sm" onclick="envShowEngineDownloads()" data-tip="展开或收起引擎下载面板（按显卡与驱动选择版本）">下载引擎</button>
+            <button class="btn btn-sm hidden" id="envEngineDlSwitch" onclick="envEngineDownloadSwitch()" title="中断当前慢源，用下一个测速源重新下载">⇄ 切换源</button>
+            <button class="btn btn-sm hidden" id="envEngineDlStop" onclick="envEngineDownloadStop()">■ 停止下载</button>
+          </div>
+          <div id="envEngineDownloads" class="hidden" style="display:flex;flex-direction:column;gap:9px;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);">
+            <div style="font-size:12px;color:var(--ink-2);line-height:1.7;">
+              引擎包按显卡与驱动选择：<b>20 系显卡</b>用下方 20 系显卡引擎（官方预编译包未编入 sm_75 内核，20 系装官方包跑不了，改用网盘分发的专用引擎包）；<b>30~50 系显卡</b>按驱动版本选 CUDA 13.4 或 CUDA 12.8（两版功能相同，仅运行库不同）。30~50 系的一键下载会自动测速多个下载源、选最快的下载并自动解压到 <code>engines/</code>；20 系显卡引擎通过夸克网盘分享，需在网盘页面手动下载后把压缩包内容<b>直接解压到 <code>engines/</code></b>（该目录已是引擎根目录，不要再套一层文件夹）。<br /><b style="color:var(--purple);">为什么下载固定版本而不是最新版：</b>下载的是<b id="envPinVerNote">v0.6.0</b>（本程序开发时适配并实测过的引擎版本），不是最新版。引擎新版可能改动命令行参数、输出格式或预览协议，与本程序的能力探测和日志解析失配，导致功能异常。锁版本保证「下载即所测」；要升级引擎请先升级本程序。<b style="color:#d97706;">⚠️ 引擎目录必须纯英文、不含中文/空格，中文目录可能导致 tela 启动失败或读不到模型。</b>
+            </div>
+            <div class="seg" id="envEngineCudaSeg">
+              <button class="seg-item active" data-cuda="cu134" onclick="envSwitchCudaTab('cu134')" data-tip="CUDA 13.4 官方引擎，适合 RTX 30~50 系、驱动 R580 及以上">CUDA 13.4（30~50 系 · 驱动 R580+）</button>
+              <button class="seg-item" data-cuda="cu12" onclick="envSwitchCudaTab('cu12')" data-tip="CUDA 12.8 官方引擎，适合 RTX 30~50 系、驱动 R570 及以上">CUDA 12.8（30~50 系 · 驱动 R570+）</button>
+              <button class="seg-item" data-cuda="sm75" onclick="envSwitchCudaTab('sm75')" data-tip="20 系显卡引擎（sm75），专为 RTX 20 系显卡准备">20 系显卡引擎（sm75）</button>
+            </div>
+            <!-- CUDA 13.4 面板 -->
+            <div class="env-cuda-pane" data-cuda-pane="cu134" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="sub" style="line-height:1.6;">官方 CUDA 13.4 构建 · 需驱动 <b>R580+</b> · 用于 RTX 30/40/50 系 · 约 500 MB · 锁定本程序适配版本 <b id="envPinVer134">v0.6.0</b></div>
+              <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+                <button class="btn btn-sm env-dl-btn" onclick="envEngineDownload('cu134')" data-tip="自动测速多个下载源，选最快的下载并解压到引擎目录">🚀 一键下载引擎</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('cu134','github')" data-tip="复制官方 GitHub 下载地址到剪贴板">🔗 复制 GitHub 链接</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('cu134','proxy')" data-tip="复制经 gh-proxy 加速的下载地址到剪贴板">🔗 复制 gh-proxy 加速链接</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envOpenInstallDir('cu134')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
+              </div>
+            </div>
+            <!-- CUDA 12.8 面板 -->
+            <div class="env-cuda-pane hidden" data-cuda-pane="cu12" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="sub" style="line-height:1.6;">官方 CUDA 12.8 构建 · 需驱动 <b>R570+</b> · 用于 RTX 30/40/50 系低版本驱动 · 约 626 MB · 锁定本程序适配版本 <b id="envPinVer128">v0.6.0</b></div>
+              <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+                <button class="btn btn-sm env-dl-btn" onclick="envEngineDownload('cu12')" data-tip="自动测速多个下载源，选最快的下载并解压到引擎目录">🚀 一键下载引擎</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('cu12','github')" data-tip="复制官方 GitHub 下载地址到剪贴板">🔗 复制 GitHub 链接</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('cu12','proxy')" data-tip="复制经 gh-proxy 加速的下载地址到剪贴板">🔗 复制 gh-proxy 加速链接</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envOpenInstallDir('cu12')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
+              </div>
+            </div>
+            <!-- 20 系显卡引擎（sm75）面板：夸克网盘分享，手动下载 -->
+            <div class="env-cuda-pane hidden" data-cuda-pane="sm75" style="display:flex;flex-direction:column;gap:8px;">
+              <div class="sub" style="line-height:1.6;">20 系显卡引擎（基于官方 tela v0.6.3 / CUDA 13.4 编译）· 用于 <b>RTX 20 系（sm_75）</b>显卡 · 约 426 MB · 夸克网盘分享 <a href="https://pan.quark.cn/s/4705a6f3c029" target="_blank" rel="noopener" style="color:var(--purple);">pan.quark.cn/s/4705a6f3c029 ↗</a><br /><b style="color:#d97706;">说明：</b>官方预编译包（cu134/cu128）只编了 sm_86/89/120、未含 sm_75 内核，20 系装官方包跑不了；此包基于官方 0.6.3 源码编译，需驱动 R580+，是目前 20 系可用的预编译引擎。内含 CUDA 13.4 运行库，无需另装系统 CUDA。网盘为分享页，需手动下载压缩包，下载后<b>直接解压到 <code>engines/</code></b>（不要再套一层文件夹）。</div>
+              <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+                <button class="btn btn-sm env-dl-btn" onclick="envOpenEngineLink('sm75')" data-tip="在新标签页打开夸克网盘分享页，手动下载引擎压缩包">🌐 打开网盘页面</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envCopyEngineLink('sm75','pan')" data-tip="复制夸克网盘分享链接到剪贴板">🔗 复制网盘链接</button>
+                <button class="btn btn-sm env-engine-aux-btn" onclick="envOpenInstallDir('sm75')" title="打开引擎手动安装目录（内含《引擎安装说明.txt》）">📂 打开手动安装目录</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        </div>
+      </div>
+
+      <!-- 右：日志（含引擎下载进度条/速度/多线程） -->
+      <div class="jv-mgr-right">
+        <div class="jv-mgr-dl-hd">
+          <span style="font-size:13px;font-weight:700;">环境日志</span>
+          <span style="display:flex;gap:7px;align-items:center;">
+            <button class="btn btn-sm hidden" id="envLogSwitchDl" onclick="envEngineDownloadSwitch()" title="中断当前慢源，用下一个测速源重新下载">⇄ 切换源</button>
+            <button class="btn btn-sm hidden" id="envLogStopDl" onclick="envEngineDownloadStop()" title="停止下载并清理未下载完的碎片文件">■ 停止下载</button>
+            <button class="btn btn-sm" onclick="envCopyLog()" data-tip="把环境日志全文复制到剪贴板">复制日志</button>
+          </span>
+        </div>
+        <div class="jv-mgr-progress" id="envDlProgressWrap" hidden>
+          <div class="jv-mgr-progress-bar"><span id="envDlProgressBar"></span></div>
+          <div class="jv-mgr-progress-txt" id="envDlProgressTxt">服务已就绪…</div>
+        </div>
+        <!-- 引擎安装成功后询问是否保留带版本后缀的压缩包（永久删除不进回收站） -->
+        <div id="envArchiveAsk" class="hidden" style="margin-top:9px;padding:10px 12px;border:1px solid var(--blue-l);border-radius:9px;background:var(--blue-s);">
+          <div style="font-size:12.5px;line-height:1.6;color:var(--ink);" id="envArchiveAskTxt"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn btn-sm btn-blue" onclick="envDecideArchive(true)">💾 保留压缩包</button>
+            <button type="button" class="btn btn-sm" onclick="envDecideArchive(false)">🗑 永久删除压缩包（不进回收站）</button>
+          </div>
+        </div>
+        <div class="jv-mgr-logwrap" style="margin-top:9px;">
+          <pre class="jv-mgr-log" id="envLog"></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+

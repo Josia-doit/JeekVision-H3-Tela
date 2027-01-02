@@ -1,0 +1,81 @@
+<!-- ================= SHARED BOOT LOADING ================= -->
+<div class="jv-boot" id="jvBoot">
+  <div class="jv-boot-inner">
+    <div class="jv-boot-logo"><svg viewBox="0 0 1792 1792" aria-hidden="true"><path fill="currentColor" d="M336 0h1120q139 0 237.5 98.5T1792 336v1120q0 139-98.5 237.5T1456 1792H336q-139 0-237.5-98.5T0 1456V336Q0 197 98.5 98.5T336 0zm562 1221q-103 0-155.5-40T690 1051v-84q0-31-22-53t-53-22H466q-31 0-53 22t-22 53v48q0 58 16.5 120t55.5 127t95 115.5t144.5 83T898 1493t195.5-32.5t144.5-83t94.5-115.5t55-127t16.5-120V374q0-31-21.5-53t-52.5-22h-149q-31 0-53 22t-22 53v677q0 90-52.5 130T898 1221z"/></svg></div>
+    <div class="jv-boot-name">吉客视界</div>
+    <div class="jv-boot-spinner"></div>
+    <div class="jv-boot-tip">正在载入…</div>
+  </div>
+</div>
+
+<!-- ================= TOPBAR ================= -->
+<header class="topbar">
+  <div class="top-l">
+    <div class="logo brand-logo" aria-label="JeekVision-H3-Tela">
+      <svg viewBox="0 0 1792 1792" aria-hidden="true" focusable="false">
+        <path fill="currentColor" d="M336 0h1120q139 0 237.5 98.5T1792 336v1120q0 139-98.5 237.5T1456 1792H336q-139 0-237.5-98.5T0 1456V336Q0 197 98.5 98.5T336 0zm562 1221q-103 0-155.5-40T690 1051v-84q0-31-22-53t-53-22H466q-31 0-53 22t-22 53v48q0 58 16.5 120t55.5 127t95 115.5t144.5 83T898 1493t195.5-32.5t144.5-83t94.5-115.5t55-127t16.5-120V374q0-31-21.5-53t-52.5-22h-149q-31 0-53 22t-22 53v677q0 90-52.5 130T898 1221z"/>
+      </svg>
+    </div>
+    <span class="brand-stack">
+      <span class="brand">
+        <span class="brand-name" data-i18n-key="brand.name">吉客视界</span>
+        <button type="button" class="ver-tag" id="verTag" title="查看版本更新详情" onclick="openModal('settingsModal');fillSettingsModal();checkAppUpdate(false)" data-jv-version-prefix="v">v0.2.0</button>
+      </span>
+      <span class="brand-tagline" id="brandEngine" data-i18n-skip>tela 0.5.20</span>
+    </span>
+  </div>
+
+  <div class="spec-card" id="specCard" data-i18n-skip>
+    <div class="spec-grid">
+      <div class="spec-item"><span class="spec-tag">CPU</span><b id="specCpu">读取中…</b></div>
+      <div class="spec-item"><span class="spec-tag">内存</span><b id="specRam">—</b></div>
+      <div class="spec-item"><span class="spec-tag">显卡</span><b id="specGpu">—</b></div>
+      <div class="spec-item"><span class="spec-tag">硬盘</span><b id="specDisk">—</b></div>
+    </div>
+  </div>
+
+  <div class="dev-strip" id="devStrip" data-i18n-skip onclick="openDevConfig()" data-tip="点击设置系统监控显示项">
+    <div class="dev-group" data-group="cpu"></div>
+    <div class="dev-group" data-group="memory"></div>
+    <div class="dev-group" data-group="gpu"></div>
+    <div class="dev-group" data-group="disk"></div>
+  </div>
+
+  <div class="top-actions">
+  <button type="button" class="top-runwin" id="topRunWinBtn" data-i18n-skip data-tip="打开正在生成的视窗（关闭后可重新打开）" onclick="jvOpenRunWindow()" aria-label="打开运行视窗">
+    <svg class="rw-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 21h8M12 17v4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <button type="button" class="top-quit hidden" id="btnQuit" data-i18n-skip data-tip="退出程序 / Quit app" onclick="stQuitApp()" aria-label="退出程序">
+    <svg class="q-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <button type="button" class="top-theme" id="btnTheme" data-i18n-skip data-tip="切换明暗主题 / Toggle theme" onclick="stToggleTheme()" aria-label="切换明暗主题">
+    <svg class="th-icon th-moon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg class="th-icon th-sun hidden" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+  </button>
+  <button type="button" class="top-lang" id="btnLang" data-lang="zh-CN" data-i18n-skip data-tip="切换界面语言 / Switch language" onclick="stToggleLanguage()" aria-label="切换界面语言">
+    <svg class="tl-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <path d="M28.2857 37H39.7143M42 42L39.7143 37L42 42ZM26 42L28.2857 37L26 42ZM28.2857 37L34 24L39.7143 37H28.2857Z" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M16 6L17 9" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M6 11H28" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10 16C10 16 11.7895 22.2609 16.2632 25.7391C20.7368 29.2174 28 32 28 32" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M24 11C24 11 22.2105 19.2174 17.7368 23.7826C13.2632 28.3478 6 32 6 32" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </button>
+  </div>
+
+  <div class="top-r">
+    <button class="btn" id="btnEnvMgr" onclick="openEnvWizard(true)">环境管理</button>
+    <button class="btn" onclick="openModal('modelsModal')">模型管理</button>
+    <button class="btn" onclick="openModal('settingsModal')">设置</button>
+  </div>
+</header>
+
+<button type="button" class="zoom-badge hidden" id="zoomBadge" onclick="jvZoomReset()" data-tip="页面被缩放，点此恢复 100%">
+  <span>页面缩放</span>
+  <span class="zb-pct" id="zoomPct">100%</span>
+  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 4v6h6M20 20v-6h-6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 9A8 8 0 0 0 6 5.3M4 15a8 8 0 0 0 14 3.7" stroke-width="2" stroke-linecap="round"/></svg>
+</button>
+
+<!-- 任务进度只出现在独立的生成监视器窗口，主界面与视频生成窗口使用内嵌预览 -->
+
+

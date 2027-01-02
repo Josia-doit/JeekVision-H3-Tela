@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from jeekvision.core.state import APP_VERSION
+from jeekvision.core.web_assemble import render_index
 from typing import Any
 
 from jeekvision.core.runlog import DEBUG_LOG_FILE
@@ -61,9 +62,9 @@ router = APIRouter()
 
 
 @router.get("/", response_class=HTMLResponse)
-def index_page() -> FileResponse:
-    return FileResponse(
-        PACKAGE_DIR / "web" / "index.html",
+def index_page() -> HTMLResponse:
+    return HTMLResponse(
+        render_index(),
         headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
     )
 

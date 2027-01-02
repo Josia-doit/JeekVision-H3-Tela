@@ -1,0 +1,168 @@
+<!-- ========================================================================= -->
+<!-- WORKSPACE C: STANDALONE NATIVE UPSCALE (RelayVSR / SeedVR2)              -->
+<!-- ========================================================================= -->
+<main class="hidden" id="upscaleView">
+  <div class="up-layout">
+  <div class="up-main">
+    <div class="stack">
+    <section class="card" id="up-1">
+      <h3 data-i18n-key="up.h1">选择要放大的媒体</h3>
+      <div class="sub" style="font-size:12px;margin-bottom:10px;" data-i18n-key="up.h1sub">支持图片（png/jpg/webp）与视频（mp4/mov/mkv）。原生 2D/3D 超分，默认放大 2 倍。可一次选多个文件，或点右侧资产库加入。</div>
+      <div class="up-pick-layout">
+        <!-- 左栏：上传 + 资产库选择 -->
+        <div class="up-pick-left">
+          <button class="btn up-upload-btn" onclick="pickFile('upscaleMulti')" data-i18n-key="up.upload">上传图片 / 视频（可多选）</button>
+          <div class="up-lib-pick" id="upLibPick">
+            <div class="up-lib-hd"><span data-i18n-key="up.libTitle">从资产库选择</span><button type="button" class="up-lib-toggle hidden" id="upLibToggle" onclick="stToggleUpLib()">展开 ▾</button></div>
+            <div class="up-lib-grid" id="upLibGrid"></div>
+          </div>
+        </div>
+        <!-- 右栏：任务列表 -->
+        <div class="up-pick-right">
+          <div class="up-queue-hd"><span data-i18n-key="up.queueTitle">放大任务列表</span><span style="display:flex;gap:6px;"><button type="button" class="up-lib-toggle" id="upQueueRemoveDone" onclick="stRemoveDoneUpTasks()" data-i18n-key="up.queueRemoveDone">移除完成</button><button type="button" class="up-lib-toggle" id="upQueueClear" onclick="stClearUpTasks()" data-i18n-key="up.queueClear">清空</button></span></div>
+          <div class="up-queue-list" id="upQueueList"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="up-2">
+      <h3 data-i18n-key="up.h2">选择放大器</h3>
+      <div class="row up-model-row" style="display:flex;gap:10px;">
+        <div class="up-model-field up-field-amp">
+          <span class="up-model-lbl" data-i18n-key="up.ampLabel">选择超分放大主模型</span>
+          <select id="upUpscaler" class="st-select up-model-sel" onchange="stOnUpscaleChange()" data-tip="relayvsr=2倍极速（几秒出片，最低3GB显存）；relayvsr-x4=原生4倍（tela 0.5.20+，需×4底座+×4 VAE）；seedvr2=3B质感时序（皮肤纹理自然）；seedvr2-7b=7B Sharp旗舰锐度（最吃显存）。均支持图片与视频，保留原始帧率与音轨。⭐=已下载，⬇=未下载。"></select>
+        </div>
+        <div class="up-model-field up-field-vae">
+          <span class="up-model-lbl" data-i18n-key="up.vaeLabel">VAE 模型（自动匹配）</span>
+          <div class="up-vae-line" id="upVaeLine">
+            <select id="upVae" class="st-select up-model-sel" onchange="stOnUpscaleChange()" data-tip="tela 按放大器底座自动加载配套 VAE，这里显示当前底座对应的解码器及其下载状态，无需手动选择。RelayVSR ×2/×4 各用专属 Flash VAE，SeedVR2 3B/7B 共用 EMA VAE。"></select>
+          </div>
+        </div>
+        <div class="up-model-field up-field-narrow">
+          <span class="up-model-lbl" data-i18n-key="up.quant">量化</span>
+          <select id="upQuant" class="st-select up-sel-narrow" data-tip="模型用多大的数字精度来算。自动=INT8（省显存、推荐，8GB 卡必选）；BF16=不压缩、画质稍好但显存翻倍；INT8=强制压缩。" onchange="stOnUpscaleChange()"><option value="auto">自动</option><option value="int8">INT8</option><option value="bf16">BF16</option></select>
+        </div>
+        <div class="up-model-field up-field-narrow">
+          <span class="up-model-lbl" data-i18n-key="up.scaleLabel">放大倍率</span>
+          <select id="upScale" class="st-select up-sel-narrow" data-tip="最终放大几倍。选 RelayVSR 时自动锁定为底座匹配的倍数（×2 或 ×4），不可修改；选 SeedVR2 时可在这里自由选择。" onchange="stOnUpscaleChange()"><option value="2">×2</option><option value="1">×1</option><option value="4">×4</option></select>
+        </div>
+        <button type="button" id="upGetModel" class="btn btn-sm up-get-model hidden" onclick="stUpscaleGotoModel()" data-i18n-key="up.getModel">获取模型</button>
+      </div>
+      <div class="sub up-model-guide" style="font-size:12px;margin-top:10px;line-height:1.75;" data-i18n-key="up.h2sub">放大模型需在「模型管理 → 高清超分」下载。RelayVSR ×2 极速（几秒出片、约 3GB 显存，推荐日常）；RelayVSR ×4 原生 4 倍（画质更细、更吃显存）；SeedVR2 3B 质感时序（皮肤纹理自然、速度中等）；SeedVR2 7B Sharp 旗舰锐度（最吃显存、单张精修）。均保留原帧率与音轨。</div>
+    </section>
+
+    <section class="card" id="up-3">
+      <h3 data-i18n-key="up.h3">输出设置</h3>
+      <!-- 第一行：通用选项（种子/CRF）+ RelayVSR 专用（detail/interval） -->
+      <div class="grid g4" style="margin-top:10px;">
+        <label><span>随机种子</span> <input type="number" id="upSeed" class="st-input" value="-1" data-tip="固定放大结果用的种子。-1=每次由引擎随机（默认）；填一个固定数字可让同一张图每次放大结果完全一样，方便对比参数。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>CRF</span> <input type="number" id="upCrf" class="st-input" value="16" min="0" max="51" data-tip="输出视频的画质档位，0~51。数字越小越清晰、文件越大；默认 16 已经很清晰。只管视频，放大图片时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>细节 detail</span> <input type="number" id="upDetail" class="st-input" value="1" min="0" max="1" step="0.1" data-tip="只管 RelayVSR：锐利细节的强度，0~1。1=最锐（默认）；调低到 0.6~0.8 会更柔和、减少过锐和噪点。觉得画面太刻就往下调。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>间隔 interval</span> <input type="number" id="upInterval" class="st-input" value="15" min="0" data-tip="只管 RelayVSR：视频里每隔多少帧取一帧当关键参考。默认 15；调小（如 5）时序更连贯、不容易抖动，但更慢。画面闪烁时才调小。" onchange="stOnUpscaleChange()" /></label>
+      </div>
+      <!-- 第二行：SeedVR2 专用（色彩/分块类） -->
+      <div class="grid g6" style="margin-top:9px;">
+        <label><span data-i18n-key="up.colorFix">色彩校正</span> <select id="upColorFix" class="st-select" data-tip="只管 SeedVR2：放大后把颜色对齐到原图的方式。LAB=按亮度色彩匹配（默认，最稳）；Wavelet=小波匹配；AdaIN=风格迁移式匹配；关闭=不校正。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()"><option value="lab">LAB</option><option value="wavelet">Wavelet</option><option value="adain">AdaIN</option><option value="off">关闭</option></select></label>
+        <label><span>批大小 batch</span> <input type="number" id="upBatch" class="st-input" value="0" min="0" data-tip="只管 SeedVR2：一次处理多少帧。0=自动（默认，推荐）；手动值需是 4n+1（如 5/9/13）。显存不够就调小。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>重叠 overlap</span> <input type="number" id="upOverlap" class="st-input" value="2" min="0" data-tip="只管 SeedVR2：相邻两段之间重叠多少帧，用来接顺接缝。默认 2；调大衔接更平滑但更慢。看到分段处跳变才调大。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>分块 tile</span> <input type="number" id="upTile" class="st-input" value="0" min="0" data-tip="只管 SeedVR2：VAE 把画面切成多大的块来处理（像素）。0=自动（默认，推荐）；显存不够报 OOM 时调小。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>分块重叠 tile-overlap</span> <input type="number" id="upTileOverlap" class="st-input" value="64" min="0" data-tip="只管 SeedVR2：切块之间重叠多少像素，减轻拼接痕迹。默认 64；看到网格接缝就调大。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+        <label><span>噪声 noise</span> <input type="number" id="upNoise" class="st-input" value="1" min="0" step="0.1" data-tip="只管 SeedVR2：初始噪声强度，影响补出来的细节多少。默认 1.0；调低画面更干净平滑但细节变少。觉得噪点太多就往下调。选 RelayVSR 时无效。" onchange="stOnUpscaleChange()" /></label>
+      </div>
+    </section>
+
+    <div class="conflict-box hidden" id="upConflictBox"></div>
+    <div class="up-cta-row">
+      <button class="btn-primary" id="upCta" onclick="stSubmitUpscaleTasks()" data-i18n-key="up.cta">开始生成</button>
+    </div>
+    </div>
+    <div id="upStageHost"></div>
+  </div>
+  <aside class="up-side" id="upSide">
+    <div class="st-side-sec">
+      <div class="st-side-hd"><span data-i18n-key="side.last">最后生成作品</span></div>
+      <div class="st-side-bd">
+        <div id="upOutBlock"><div class="st-out-empty">尚无成品<br/>生成后可在此预览</div></div>
+        <div class="st-side-divider"></div>
+        <div id="upGenInfo"></div>
+      </div>
+    </div>
+    <div class="st-side-sec" style="flex:1;display:flex;flex-direction:column;min-height:0;">
+      <div class="st-side-hd"><span data-i18n-key="side.history">历史记录</span></div>
+      <div class="st-side-bd" id="upHistory" style="overflow-y:auto;flex:1;min-height:0;">暂无记录</div>
+    </div>
+  </aside>
+  </div>
+</main>
+
+<!-- 超分生成浮层面板：左任务列表 / 右运行日志 / 底部总进度（双语） -->
+<div class="up-run-mask hidden" id="upRunMask" onclick="if(event.target===this)stTaskPanelOpen(false)">
+  <div class="up-run-box">
+    <div class="up-run-hd">
+      <h3 data-i18n-key="up.runTitle">生成进度</h3>
+      <span class="up-run-stage" id="upTaskStatus" data-i18n-key="up.taskRunning">任务执行中</span>
+      <button type="button" class="btn btn-sm btn-red" id="upTaskCancel" onclick="cancelTask()" data-i18n-key="up.taskCancel">停止任务</button>
+      <button type="button" class="btn btn-sm" onclick="stTaskPanelOpen(false)" data-i18n-key="up.taskDismiss">关闭</button>
+    </div>
+    <div class="up-run-body">
+      <div class="up-run-col">
+        <div class="up-run-col-hd" data-i18n-key="up.queueTitle">放大任务列表</div>
+        <div class="up-run-tasks" id="upRunTasks"></div>
+      </div>
+      <div class="up-run-col">
+        <div class="up-run-col-hd" data-i18n-key="up.taskLog">运行日志</div>
+        <pre class="term-box mono up-run-log" id="upTaskLog" data-i18n-skip></pre>
+      </div>
+    </div>
+    <div class="up-run-ft">
+      <span class="up-run-ft-lbl" data-i18n-key="up.totalProgress">总进度</span>
+      <div class="up-total-bar" id="upTotalBarWrap"><div class="up-total-segs" id="upTotalSegs"></div></div>
+      <span class="up-total-txt" id="upTotalTxt">0 / 0</span>
+      <button type="button" class="btn btn-sm up-finish-btn hidden" id="upFinishBtn" onclick="stTaskPanelOpen(false)" data-i18n-key="up.finish">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 超分放大首次启动提示：每次程序启动只弹一次，点确定后本次会话不再显示。
+     蒙版只覆盖超分页内容区（.up-main），顶部 banner / 左侧标签栏 / 右侧历史栏不遮挡 -->
+<div class="jv-page-notice" id="upNoticeModal">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-h"><div style="font-size:16px;font-weight:700;" data-i18n-key="up.noticeTitle">关于超分放大</div></div>
+    <div class="modal-b" style="gap:10px;">
+      <div style="font-size:13px;line-height:1.75;color:var(--ink-2);" data-i18n-key="up.noticeBody">超分放大功能尚处于早期开发阶段，部分特性可能未臻完善，运行稳定性亦有提升空间。如遇异常，建议查阅运行日志以定位问题。</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-primary" onclick="stCloseUpNotice()" data-i18n-key="up.noticeOk">我知道了</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 图像生成首次进入提示：每次程序启动只弹一次，点确定后本次会话不再显示。
+     蒙版只覆盖图像页内容区（#stPageImage），顶部 banner / 左侧标签栏 / 右侧历史栏不遮挡 -->
+<div class="jv-page-notice" id="imgNoticeModal">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-h"><div style="font-size:16px;font-weight:700;" data-i18n-key="img.noticeTitle">关于图像生成</div></div>
+    <div class="modal-b" style="gap:10px;">
+      <div style="font-size:13px;line-height:1.75;color:var(--ink-2);" data-i18n-key="img.noticeBody">图像生成相关功能尚未开发完成，使用过程中可能遇到功能受限、参数不生效或运行不稳定等情况。Ideogram 4.6 生图 / 图像编辑等新底座仍处于适配阶段，如遇异常，建议查阅运行日志以定位问题。</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+        <button type="button" class="btn btn-primary" onclick="stCloseImgNotice()" data-i18n-key="img.noticeOk">我知道了</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 其他玩法首次打开使用说明：蒙版只覆盖玩法切换标签下方内容，标签栏始终可点击 -->
+<div class="st-sp-guide" id="stSpGuideMask" data-i18n-skip>
+  <div class="st-sp-guide-card">
+    <div class="st-sp-guide-hd">
+      <div class="st-sp-guide-title" id="stSpGuideTitle"></div>
+      <button type="button" class="st-sp-guide-x" onclick="stSpCloseGuide()" aria-label="关闭">✕</button>
+    </div>
+    <div class="st-sp-guide-bd" id="stSpGuideBody"></div>
+    <div class="st-sp-guide-ft">
+      <button type="button" class="st-btn" id="stSpGuideCopyBtn" onclick="stSpCopyGuideExample()">📋 <span data-i18n-key="spGuide.copy">复制示例提示词</span></button>
+      <button type="button" class="btn btn-primary" onclick="stSpCloseGuide()" data-i18n-key="spGuide.ok">我知道了，开始使用</button>
+    </div>
+  </div>
+</div>
+

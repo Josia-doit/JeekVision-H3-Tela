@@ -1,0 +1,84 @@
+<!-- ================= SHARED RIGHT STAGE TEMPLATE ================= -->
+<template id="tplStage">
+  <div class="stage-card">
+    <!-- STAGE A: SWAP COMPARE -->
+    <div id="st-swap">
+      <div class="stage-bar" style="margin-bottom:11px;">
+        <div>
+          <strong style="font-size:14.5px;">人物替换成片舞台</strong>
+          <span class="sub mono" id="stSwapMeta" style="margin-left:8px;"></span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-sm hidden" id="stSwapReuse" onclick="reuseActiveStageMeta()">复用参数</button>
+          <a class="btn btn-sm btn-blue hidden" id="stSwapDl" download>下载视频</a>
+        </div>
+      </div>
+      <div id="stSwapEmpty" class="empty-stage">
+        <div style="font-weight:700;color:var(--ink-2);">上传角色图与原视频，开始无变形人物替换 / 动作迁移</div>
+        <div class="sub">成片按视频统一管理，可在「视频生成」与作品展示中回看复用</div>
+      </div>
+      <div id="stSwapMedia" class="stage-media-wrap hidden">
+        <video id="vidSwapOut" controls playsinline></video>
+      </div>
+    </div>
+
+    <!-- STAGE B: VIDEO CINEMA -->
+    <div id="st-video" class="hidden">
+      <div class="stage-bar" style="margin-bottom:11px;">
+        <div>
+          <strong style="font-size:14.5px;">视频成片舞台</strong>
+          <span class="sub mono" id="stVidMeta" style="margin-left:8px;"></span>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm hidden" id="stVidReuse" onclick="reuseActiveStageMeta()">复用参数</button>
+          <a class="btn btn-sm btn-blue hidden" id="stVidDl" download>下载视频</a>
+        </div>
+      </div>
+      <div id="stVidEmpty" class="empty-stage">
+        <div style="font-weight:700;color:var(--ink-2);">支持文生 / 单图 / 多参 / 首尾帧与任意长视频</div>
+        <div class="sub">自带 32kHz 立体声音轨 · 专业模式支持 CZX 15步渐进曲线与 ComfyUI 配方导入</div>
+      </div>
+      <div id="stVidMedia" class="stage-media-wrap hidden">
+        <video id="vidMainOut" controls playsinline></video>
+      </div>
+    </div>
+
+    <!-- STAGE C: PHOTO LIGHTBOX + CROSS-WORKFLOW HANDOFF -->
+    <div id="st-image" class="hidden">
+      <div class="stage-bar" style="margin-bottom:11px;">
+        <div>
+          <strong style="font-size:14.5px;">超清摄影灯箱</strong>
+          <span class="sub mono" id="stImgMeta" style="margin-left:8px;"></span>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm hidden" id="stImgToSwap" onclick="handoffImage('swap')">→ 送去人物替换</button>
+          <button class="btn btn-sm hidden" id="stImgToVid" onclick="handoffImage('video')">→ 送去生视频</button>
+          <button class="btn btn-sm hidden" id="stImgReuse" onclick="reuseActiveStageMeta()">复用参数</button>
+          <a class="btn btn-sm btn-blue hidden" id="stImgDl" download>保存原图</a>
+        </div>
+      </div>
+      <div id="stImgEmpty" class="empty-stage">
+        <div style="font-weight:700;color:var(--ink-2);">原生 H3-Image 6 步极速直出 4MP–16MP 商业级超清大图</div>
+        <div class="sub">成图可一键送去「视频人物替换」当角色图，或送去「视频生成」当首帧图</div>
+      </div>
+      <div id="stImgMedia" class="stage-media-wrap hidden" style="background:#F1F3F7;padding:12px;">
+        <img id="imgMainOut" style="cursor:zoom-in;border-radius:8px;" onclick="window.open(this.src,'_blank')" />
+      </div>
+    </div>
+
+    <!-- Recent Gallery -->
+    <div>
+      <div class="lbl" style="margin-bottom:7px;">
+        <span id="galTitle">最近作品（点击回看 / 复用参数）</span>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <button type="button" class="btn btn-sm" style="padding:2px 8px;" onclick="openLastTaskLog()">运行日志</button>
+          <button type="button" class="btn btn-sm" style="padding:2px 8px;" onclick="openOutputFolder()">打开输出目录</button>
+        </div>
+      </div>
+      <div class="gal-row" id="galRow">
+        <div class="sub" style="grid-column:1/-1;text-align:center;padding:14px;">暂无历史作品</div>
+      </div>
+    </div>
+  </div>
+</template>
+

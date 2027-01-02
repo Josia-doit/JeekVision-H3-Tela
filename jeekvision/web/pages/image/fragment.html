@@ -1,0 +1,98 @@
+    <!-- ============ IMAGE GENERATION PAGE ============ -->
+    <div class="st-page" id="stPageImage">
+      <div class="st-card">
+        <div class="st-card-hd"><span>生图底座与模型</span><span class="badge b-green" id="stImgEngineBadge">检测中…</span></div>
+        <div class="st-card-bd">
+          <div class="st-grid2">
+            <div class="st-field"><span class="lbl">生图底座</span><select class="st-select" id="stImgCkpt" onchange="stSyncImage()"><option value="auto">自动（H3-Image）</option></select></div>
+            <div class="st-field"><span class="lbl">2D 生图 VAE</span><select class="st-select" id="stImgVae" onchange="stSyncImage()"><option value="auto">自动</option><option value="off">关闭</option></select></div>
+          </div>
+          <div class="st-te-row" style="margin-top:9px;">
+            <div class="st-field"><span class="lbl">文本编码器</span><select class="st-select" id="stImgTextEnc" onchange="stSyncImage()"><option value="">默认 Qwen3-VL 32B INT8</option></select></div>
+            <div class="st-field" id="stImgPlatoKeyField" data-cap="plato_key" style="display:none;"><span class="lbl">Plato Keys 校准模型</span><select class="st-select" id="stImgPlatoKey" onchange="stSyncImage()"></select></div>
+            <div class="st-field"><span class="lbl" data-tip="可叠加多个风格/角色 LoRA。H3-Image 内置 6 步，请勿挂视频加速 LoRA。">风格 / 角色 LoRA（可叠加）</span><div id="stImgLoraRows"></div><button class="st-btn" style="margin-top:4px;" onclick="stAddImgLora()">+ 添加 LoRA</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="st-card">
+        <div class="st-card-hd"><span>画幅与采样</span><span class="st-hint mono" id="stImgSizePill">1536×2720</span></div>
+        <div class="st-card-bd">
+          <div class="st-grid3">
+            <div class="st-field"><span class="lbl">画面比例</span><select class="st-select" id="stImgAspect" onchange="stSyncImage();stUpdateImgSizePill()"><option value="9:16">9:16 竖屏</option><option value="3:4">3:4 写真</option><option value="16:9">16:9 宽幅</option><option value="1:1">1:1 方形</option></select></div>
+            <div class="st-field"><span class="lbl">分辨率</span><select class="st-select" id="stImgMp" onchange="stSyncImage();stUpdateImgSizePill()"><option value="4mp">4MP · 2K</option><option value="8mp">8MP · 4K</option><option value="16mp">16MP · 5K</option></select></div>
+            <div class="st-field" data-tip="H3-Image 原生 6 步 PDD；社区加速常用 4 步 / 8 步。默认填原生 6 步，可自行修改。"><span class="lbl">采样步数 <span style="color:var(--ink-3);font-weight:400;">原生 6 步 · 4/8 步社区</span></span><input class="st-input mono" type="number" id="stImgSteps" value="6" min="0" max="50" oninput="stSyncImage()" /></div>
+          </div>
+          <div class="st-grid3" style="margin-top:9px;">
+            <div class="st-field"><span class="lbl">采样器</span><select class="st-select" id="stImgSampler" onchange="stSyncImage()"><option value="auto">自动</option><option value="euler">euler</option><option value="lcm">lcm</option><option value="piflow">piflow</option><option value="dpm++">dpm++</option></select></div>
+            <div class="st-field"><span class="lbl" data-tip="CFG（无分类器引导，Classifier-Free Guidance）是扩散模型中让生成结果更“听提示词的话”的核心技术。使用加速 LoRA 时，CFG 默认为 1.0，不建议提高 CFG 值。">CFG（设置1.0时 负向提示词不生效）</span><input class="st-input mono" type="number" id="stImgCfg" value="1.0" step="0.5" min="1" max="7" oninput="stSyncImage()" /></div>
+            <div class="st-field"><span class="lbl">随机种子（−1 随机）</span><input class="st-input mono" type="number" id="stImgSeed" value="-1" oninput="stSyncImage()" /></div>
+          </div>
+          <div class="st-grid2" style="margin-top:9px;">
+            <div class="st-field" data-cap="preview_scale"><span class="lbl" data-i18n-key="stPreviewModeLabel">采样预览</span><select class="st-select" id="stImgPreviewOn" onchange="stSyncImage()"><option value="linear" selected data-i18n-key="stPreviewModeLinear">线性预览</option><option value="neural" data-i18n-key="stPreviewModeNeural">神经预览</option><option value="off" data-i18n-key="stPreviewModeOff">关闭预览</option></select></div>
+            <div class="st-field" data-cap="preview_scale"><span class="lbl" data-i18n-key="stPreviewSizeLabel">采样预览尺寸 (0.5–4)</span><input class="st-input" type="number" id="stImgPreviewScale" value="4" min="0.5" max="4" step="0.1" oninput="stSyncImage()" /></div>
+          </div>
+          <div class="st-grid2" style="margin-top:9px;">
+            <div class="st-field" data-tip="自定义 Sigma（--knots）：从 1 逐步降到 0，逗号分隔。留空走默认步数；项数-1 即步数。"><span class="lbl">自定义 Sigma</span><input class="st-input mono" id="stImgKnots" placeholder="如 1, 0.8, 0.6, 0.4, 0.2, 0" oninput="stSyncImage()" /></div>
+            <div class="st-field"><span class="lbl">附加参数</span><input class="st-input mono" id="stImgExtra" placeholder="可选 CLI 参数" oninput="stSyncImage()" /></div>
+          </div>
+          <div data-cap="canvas_latent" style="margin-top:10px;border-top:1px solid var(--line);padding-top:9px;">
+            <span class="lbl" style="font-weight:600;">*图像编辑（Ideogram 4.6 遮罩重绘 · H3 局部重绘）</span>
+            <div class="st-row" style="margin-top:7px;gap:8px 10px;align-items:flex-end;">
+              <div class="st-field" style="flex:1.4 1 180px;min-width:160px;"><span class="lbl" data-tip="*--canvas 编辑底图。Ideogram 遮罩重绘与 H3 图生图局部重绘都用它指定要编辑的图片。">*编辑底图</span><span class="jv-dropzone" data-drop="imageCanvas" data-drop-accept="image/*" style="display:flex;gap:5px;"><input class="st-input" id="stImgCanvas" placeholder="留空=纯文生图" style="flex:1;min-width:0;" oninput="stSyncImage()" /><button type="button" class="btn btn-sm" onclick="stPickImgCanvas()">选择</button></span></div>
+              <div class="st-field" style="flex:1.4 1 180px;min-width:160px;"><span class="lbl" data-tip="*--mask 遮罩图：白色区域重绘、黑色区域保留。可加 :feather=20 羽化。留空则 Ideogram 走 --snapback on 零掩码编辑。">*遮罩图</span><span class="jv-dropzone" data-drop="imageMask" data-drop-accept="image/*" style="display:flex;gap:5px;"><input class="st-input" id="stImgMask" placeholder="留空=零掩码编辑" style="flex:1;min-width:0;" oninput="stSyncImage()" /><button type="button" class="btn btn-sm" onclick="stPickImgMask()">选择</button></span></div>
+              <div class="st-field" style="flex:0.8 1 110px;min-width:100px;"><span class="lbl" data-tip="*--denoise 重绘强度 0~1。越高改动越大；遮罩重绘建议 0.9。">*重绘强度</span><input class="st-input mono" type="number" id="stImgDenoise" value="0.9" min="0" max="1" step="0.05" oninput="stSyncImage()" /></div>
+            </div>
+            <div class="st-row" style="margin-top:8px;gap:8px 10px;align-items:flex-end;">
+              <div class="st-field" style="flex:1 1 150px;min-width:140px;"><span class="lbl" data-tip="*--snapback（Ideogram 零掩码编辑）：on=锁定参考图未编辑区域像素不变；off=可重新打光/替换背景。">*Snapback</span><select class="st-select" id="stImgSnapback" onchange="stSyncImage()"><option value="">跟随引擎（默认 on）</option><option value="on">on · 锁定未编辑区域</option><option value="off">off · 允许改背景</option></select></div>
+              <div class="st-field" style="flex:1 1 150px;min-width:140px;"><span class="lbl" data-tip="*--diff-diffusion 双流去噪，配合遮罩重绘可提升编辑一致性。auto=跟随引擎。">*DiffDiffusion</span><select class="st-select" id="stImgDiffDiff" onchange="stSyncImage()"><option value="auto">自动</option><option value="on">on</option><option value="off">off</option></select></div>
+            </div>
+            <div class="sub" style="font-size:11px;margin-top:6px;line-height:1.5;">填写编辑底图即为图生图；再填遮罩图走精确局部重绘。Ideogram 4.6 底座需在上方「生图底座」选择；不填底图则纯文生图。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="st-card jv-dropzone" data-drop="stImgMedia" data-drop-accept="image/*" data-drop-hint="松手导入图片素材">
+        <div class="st-card-hd"><span>媒体库与参考图</span><span class="st-hint" data-i18n-key="media.imageOnlyHint">仅限图片素材 · 支持拖入</span></div>
+        <div class="st-card-bd tight">
+          <div class="st-row" style="margin-bottom:7px;">
+            <button class="st-btn" onclick="stPickMedia('image')">+ 图片</button>
+            <button class="st-btn" onclick="stClearMedia('image')" data-i18n-key="media.clearImages" data-tip="清空媒体库所有图片及缓存">清空图片</button>
+          </div>
+          <div class="st-media-strip" id="stImgMediaStrip"></div>
+          <div class="st-row" style="margin-top:9px;">
+            <div class="st-field" style="flex:1;min-width:220px;">
+              <span class="lbl">参考图尺寸 <span style="color:var(--ink-3);font-weight:400;">（MP · 越大越像参考图，越吃显存）</span></span>
+              <div class="st-row" style="gap:24px;align-items:center;flex-wrap:wrap;">
+                <div class="st-field" style="flex:0 0 auto;min-width:0;">
+                  <select class="st-select" id="stImgRefScaleMode" onchange="stOnRefScaleMode('image')" title="不缩放=按素材原尺寸；自定义缩放=手动指定 MP；自动=按 tela 推荐（≤2张 0.92MP，>2张 0.5MP）"><option value="custom" selected>自定义缩放</option><option value="none">不缩放</option><option value="auto">自动</option></select>
+                </div>
+                <span class="st-refsize-ctl" id="stImgRefSizeCtl">
+                  <input class="st-input mono" type="number" id="stImgRefSize" value="1.0" step="0.1" min="0.2" max="2" style="width:72px;" oninput="stOnRefSizeInput('stImgRefSize','stImgRefUncap')" onblur="stFmtRefSize(this)" data-tip="参考图缩放到多少百万像素(MP)，默认1.0，范围0.2~2.0" />
+                  <span style="color:var(--ink-3);font-size:11px;">MP</span>
+                  <label class="st-switch st-refswitch" title="默认关闭：数值最高 2.0MP。开启后允许突破 2.0MP（最高 8MP，显存吃紧慎用）"><input type="checkbox" id="stImgRefUncap" onchange="stOnRefUncap('stImgRefSize','stImgRefUncap')" /><span class="st-switch-track"></span><span class="st-switch-label">突破2MP像素</span></label>
+                  <label class="st-switch st-refswitch" title="默认关闭：参考图低于目标尺寸时保持原始像素（只缩小不放大）。开启后允许放大到输入尺寸"><input type="checkbox" id="stImgRefUpscale" onchange="stSyncImage();stRefreshSlotRes('image')" /><span class="st-switch-track"></span><span class="st-switch-label">允许放大</span></label>
+                </span>
+              </div>
+            </div>
+          </div>
+          <div class="st-ref-divider"></div>
+          <div class="st-slots jv-dropzone" id="stImgRefSlots" data-drop="stImgRefSlots" data-drop-accept="image/*" style="grid-template-columns:repeat(9,minmax(0,1fr));"></div>
+        </div>
+      </div>
+
+      <div class="st-card">
+        <div class="st-card-hd"><span>提示词</span><span class="st-hint">输入 @ 引用参考图 · @1–@9 快速选择</span></div>
+        <div class="st-card-bd">
+          <div class="st-field"><span class="lbl">画面描述</span><div style="position:relative;"><textarea id="stImgPrompt" rows="5" style="width:100%;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:10px;font-size:13px;outline:none;" placeholder="描述构图、主体、光线与镜头质感… 输入 @ 引用参考图" oninput="stOnImgPromptInput(event)" onkeydown="stOnImgPromptKey(event)" onblur="setTimeout(stHideImgAtMenu,150)" spellcheck="false"></textarea><div id="stImgAtMenu" class="st-at-menu hidden"></div></div></div>
+          <div class="st-row" style="margin-top:8px;gap:14px;flex-wrap:wrap;">
+            <button class="st-btn primary" onclick="stOpenAiExpand('image')">✦ AI 提示词强化</button>
+            <button class="st-btn st-tpl-btn" id="stImgNegBtn" onclick="stOpenNegPrompt('image')" data-tip="添加负向提示词（CFG>1 生效）">⊘ 负向提示词</button>
+            <label class="st-switch"><input type="checkbox" id="stImgKeepRaw" onchange="stSyncImage()" /><span class="st-switch-track"></span><span class="st-switch-label">保持原提示词</span></label>
+          </div>
+        </div>
+      </div>
+
+      <button class="st-cta" onclick="stStartGenerate('image')">开始生成</button>
+    </div>
+

@@ -1,0 +1,523 @@
+    <!-- ============ VIDEO GENERATION PAGE ============ -->
+    <div class="st-page" id="stPageVideo">
+      <!-- workflow bar (video only) -->
+      <div class="wf-bar" id="wfBar">
+        <button type="button" class="wf-file" id="wfFileBtn" onclick="wfOnNameClick()" data-tip="点击修改文件名（不保存内容）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke-width="1.7" fill="none"/><path d="M14 2v6h6" stroke-width="1.7" fill="none"/></svg>
+          <span class="wf-name" id="wfName" data-i18n-skip>未保存工作流</span>
+          <span class="wf-dot" id="wfDot" data-tip="有未保存的修改"></span>
+        </button>
+        <span class="wf-sep"></span>
+        <div class="wf-tools">
+          <button type="button" class="wf-btn" id="wfBtnNew" onclick="wfNew()" data-tip="新建工作流 (Ctrl+N)：清空为默认参数" aria-label="新建工作流">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M14 3l7 7-7-7z" fill="currentColor" stroke="none"/><path d="M9 13h6M12 10v6"/></svg>
+          </button>
+          <button type="button" class="wf-btn" id="wfBtnSave" onclick="wfSave()" data-tip="保存工作流 (Ctrl+S)：覆盖当前文件" aria-label="保存工作流">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+          </button>
+          <button type="button" class="wf-btn" id="wfBtnSaveAs" onclick="wfSaveAs()" data-tip="另存为：用新文件名保存副本" aria-label="另存为">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M16 3l5 5-5 5M21 8H9"/></svg>
+          </button>
+          <button type="button" class="wf-btn tall" id="wfBtnOpen" onclick="wfOpenPicker()" data-tip="打开工作流 (Ctrl+O)：选择已保存的文件" aria-label="打开工作流">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7.5h7l2 2h11v9.5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M2 7.5V6a2 2 0 0 1 2-2h3.6l1.8 2H20a2 2 0 0 1 2 2v1.5H2z"/></svg>
+          </button>
+          <button type="button" class="wf-btn tall" id="wfBtnFolder" onclick="wfOpenFolder()" data-tip="打开工作流保存目录" aria-label="打开保存目录">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/><path d="M12 9 13.18 12.38 16.76 12.46 13.9 14.62 14.94 18.05 12 16 9.06 18.05 10.1 14.62 7.24 12.46 10.82 12.38z" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+        <span class="wf-hint" id="wfHint">设置实时自动缓存，关闭重开原样恢复 · Ctrl+S 另存备份 · Ctrl+O 打开 · Ctrl+N 新建</span>
+      </div>
+      <!-- model settings -->
+      <div class="st-card">
+        <div class="st-card-hd"><span>模型设置</span><span class="st-hint">四种模型选择及相关设置，精度自动匹配</span></div>
+        <div class="st-card-bd">
+          <div class="st-te-row">
+            <div class="st-field"><span class="lbl">视频底座 (Checkpoint)</span><select class="st-select" id="stCkpt" onchange="stOnModelChange()"></select></div>
+            <div class="st-field"><span class="lbl">文本编码器</span><select class="st-select" id="stTextEnc" onchange="stOnModelChange()"></select></div>
+            <div class="st-field" id="stPlatoKeyField" data-cap="plato_key" style="display:none;"><span class="lbl">Plato Keys 校准模型</span><select class="st-select" id="stPlatoKey" onchange="stOnCompatChange()"></select></div>
+            <div class="st-field" id="stVaeField">
+              <button type="button" class="st-btn st-vae-btn" id="stVaeBtn" onclick="stOpenVaeModal()" data-tip="选择视频 VAE 与音频 VAE（默认自动使用已安装的模型）"><span data-i18n-key="stVae.btn">VAE 模型</span></button>
+            </div>
+          </div>
+          <div class="sub" style="margin:11px 0 6px;font-weight:600;">精度设置 · 分别控制各模型的加载精度与量化路径</div>
+          <div class="st-grid3">
+            <div class="st-field"><span class="lbl" data-tip="主模型 DiT 的运行时量化精度；显存不够选 int8 / nvfp4，画质优先选 bf16">DiT 精度（主模型）</span><select class="st-select" id="stDitQuant" onchange="stOnModelChange()"></select></div>
+            <div class="st-field"><span class="lbl" data-tip="视频 VAE 解码精度；int8 最省显存，画质优先可用 fp16">视频 VAE 精度</span><select class="st-select" id="stVaeDec" onchange="stOnModelChange()"></select></div>
+            <div class="st-field" data-cap="swiglu_quant"><span class="lbl" data-tip="量化 DiT MLP 里的 SwiGLU 激活：开启=融合量化（默认，更快）；关闭=先写 BF16 再单独量化，INT8 下皮肤与颗粒纹理可能更细，但更慢">SwiGLU 量化路径</span>
+              <select class="st-select" id="stSwigluQuant" onchange="stOnModelChange()"><option value="on" selected>开启（融合量化）</option><option value="off">关闭（单独量化）</option></select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LoRA config + DWD acceleration (side by side, equal height) -->
+      <div class="st-vid-toprow">
+        <div class="st-card" id="stLoraCard">
+          <div class="st-card-hd"><span>LoRA 配置</span><span class="st-hint">默认一个，可增减；加速 LoRA 自动匹配步数</span></div>
+          <div class="st-card-bd">
+            <div id="stLoraRows"></div>
+            <button class="st-btn" style="margin-top:4px;" onclick="stAddLora()">+ 添加 LoRA</button>
+            <div class="st-grid2" data-cap="lora_gating" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line);">
+              <div class="st-field"><span class="lbl" data-i18n-key="stLoraSigmaLabel" data-tip="*0.6.3 新增：按去噪 sigma 区间门控首选 LoRA，格式 0.76..1.0（0~1 闭区间，低 sigma 为后段去噪）。填了会自动把注入模式切到 :branch；留空不启用。">*LoRA 生效 sigma 区间</span>
+                <input class="st-input mono" type="text" id="stLoraSigma" placeholder="如 0.76..1.0" oninput="stOnLoraGateChange()" />
+              </div>
+              <div class="st-field"><span class="lbl" data-i18n-key="stLoraBlocksLabel" data-tip="*0.6.3 新增：只在指定 Transformer 块注入首选 LoRA，如 0..41 或 0,5..12；仅 :fold / :branch 支持，:ref 不支持。留空不启用。">*LoRA 生效 blocks 范围</span>
+                <input class="st-input mono" type="text" id="stLoraBlocks" placeholder="如 0..41" oninput="stOnLoraGateChange()" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="st-card" id="stDwdCard">
+          <div class="st-card-hd"><span data-i18n-key="stDwdLabel">DWD 加速 · pi-H3 4 步免解码</span><span class="st-hint">与 LoRA 二选一</span></div>
+          <div class="st-card-bd">
+            <div class="st-field">
+              <span style="display:flex;gap:5px;">
+                <select class="st-select" id="stDwd" onchange="stOnDwdChange()" style="flex:1;min-width:0;"><option value="" data-i18n-key="opt.noDwd">不使用 DWD</option></select>
+                <button class="btn btn-sm" id="stDwdGetBtn" data-i18n-key="stDwdGet" onclick="jumpToDwdDownload()">获取模型</button>
+              </span>
+              <span class="sub" id="stDwdHint" data-i18n-skip style="display:block;font-size:10.5px;line-height:1.45;margin-top:6px;">检测中…</span>
+              <span class="sub" id="stDwdMutexHint" data-i18n-key="stDwdMutex" style="display:block;font-size:10px;line-height:1.45;margin-top:4px;color:var(--amber);">⚠ 与加速 LoRA（LightX2V / Pika 等）互斥：选用 DWD 时会自动忽略所有 LoRA，仅使用 DWD 4 步加速，不会叠加冲突。</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- sampling settings -->
+      <div class="st-card">
+        <div class="st-card-hd"><span>采样设置</span><span class="st-hint" id="stStepHint">采样器 / 步数 / Sigmas 等，留空自动跟随 LoRA</span></div>
+        <div class="st-card-bd">
+          <div class="st-grid4">
+            <div class="st-field"><span class="lbl">采样器</span><select class="st-select" id="stSampler" onchange="stOnSampling()"><option value="auto">自动</option><option value="euler">euler</option><option value="lcm">lcm</option><option value="piflow">piflow</option><option value="res_multistep">res_multistep</option><option value="res_2s">res_2s</option><option value="er_sde">er_sde</option><option value="euler_ancestral">euler_ancestral</option><option value="dpmpp_2m">dpmpp_2m</option><option value="dpmpp_2m_sde">dpmpp_2m_sde</option><option value="dpmpp_3m_sde">dpmpp_3m_sde</option></select></div>
+            <div class="st-field"><span class="lbl">采样步数 (0=自动)</span><input class="st-input" type="number" id="stSteps" value="0" min="0" max="60" oninput="stOnSampling()" /></div>
+            <div class="st-field"><span class="lbl" data-tip="CFG（无分类器引导，Classifier-Free Guidance）是扩散模型中让生成结果更“听提示词的话”的核心技术。使用加速 LoRA 时，CFG 默认为 1.0，不建议提高 CFG 值。">CFG（设置1.0时 负向提示词不生效）</span><input class="st-input" type="number" id="stCfg" value="1.0" step="0.5" min="1.0" max="7.0" oninput="stOnSampling()" /></div>
+            <div class="st-field"><span class="lbl">随机种子 (-1=随机)</span><input class="st-input" type="number" id="stSeed" value="-1" oninput="stOnSampling()" /></div>
+          </div>
+          <div class="st-grid2" style="margin-top:9px;">
+            <div class="st-field"><span class="lbl" data-i18n-key="stPreviewModeLabel">采样预览</span><select class="st-select" id="stPreviewOn" onchange="stOnSampling()"><option value="linear" selected data-i18n-key="stPreviewModeLinear">线性预览</option><option value="neural" data-i18n-key="stPreviewModeNeural">神经预览</option><option value="off" data-i18n-key="stPreviewModeOff">关闭预览</option></select></div>
+            <div class="st-field" data-cap="preview_scale"><span class="lbl" data-i18n-key="stPreviewSizeLabel">采样预览尺寸 (0.5–4)</span><div style="display:flex;gap:6px;align-items:center;"><input class="st-input" type="number" id="stPreviewScale" value="4" min="0.5" max="4" step="0.1" oninput="stOnSampling()" style="flex:1;min-width:0;" /><span class="lbl" style="flex:0 0 auto;" data-i18n-skip title="预览刷新节流：限制每秒最多刷新多少帧预览，调低可降低开销（不影响成片帧率）。0=引擎默认，1-24=手动限制；仅视频有效">FPS</span><input class="st-input" type="number" id="stPreviewFps" value="0" min="0" max="24" step="1" oninput="stOnSampling()" style="flex:1;min-width:0;" data-i18n-skip /></div></div>
+          </div>
+          <div class="st-grid2" style="margin-top:9px;">
+            <div class="st-field"><span class="lbl" data-i18n-key="st.shiftLabel">Shift 偏移 (视/音)</span><input class="st-input" id="stShift" placeholder="如 6/3，留空自动" oninput="stOnSampling()" /></div>
+            <div class="st-field"><span class="lbl" data-i18n-key="stSigmaLabel">自定义 Sigma</span><input class="st-input mono" id="stSigmaCustom" placeholder="如 1.00, 0.95, 0.65, 0.50, 0.30, 0" oninput="stOnSampling()" /></div>
+          </div>
+          <div class="st-field" data-cap="upscaler" data-wf-skip style="margin-top:10px;border-top:1px solid var(--line);padding-top:9px;">
+            <span class="lbl">生成后放大 (RelayVSR / SeedVR2 · 需单独模型)</span>
+            <span style="display:flex;gap:6px;align-items:center;">
+              <select class="st-select" id="stUpscaler" data-wf-skip onchange="stOnUpscalerChange()" style="flex:1;min-width:118px;"><option value="">不使用</option><option value="RelayVSR">RelayVSR</option><option value="SeedVR2-3B">SeedVR2 3B</option><option value="SeedVR2-7B">SeedVR2 7B</option></select>
+              <select class="st-select" id="stUpscalerScale" data-wf-skip onchange="stOnCompatChange()" style="flex:0.8;min-width:84px;" title="RelayVSR 由 checkpoint 决定，仅 x2 / x4"><option value="x2">2 倍</option><option value="x4">4 倍</option></select>
+              <input class="st-input" id="stUpscalerFactor" data-wf-skip type="number" min="1" max="8" step="0.1" value="2" placeholder="倍率" style="flex:0.7;min-width:72px;display:none;" oninput="stOnCompatChange()" title="SeedVR2 支持任意倍率，如 1.5 / 2 / 3" />
+            </span>
+            <span class="sub" id="stUpscalerHint" style="font-size:11px;margin-top:5px;line-height:1.5;">RelayVSR 仅支持 2× / 4×（由模型决定）；SeedVR2 3B/7B 支持任意倍率。留「不使用」则不注入放大参数。</span>
+          </div>
+          <!-- *0.5.24 Latent 两段放大（SelfLift 二采）：生成时 two-stage，非末端像素超分 -->
+          <div class="st-field" data-cap="latent_upscaler" style="margin-top:10px;border-top:1px solid var(--line);padding-top:9px;">
+            <span class="lbl" data-tip="*0.5.24 SelfLift 二采：先在低分辨率打底、把 latent 抬升到目标分辨率再收尾，省显存又提速。需 tela 0.5.24+ 且在模型管理下载 SelfLift / TaoMate 上采样器。">*Latent 两段放大（二采）</span>
+            <div class="st-row" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:5px;">
+              <select class="st-select" id="stLatentMode" onchange="stOnLatentMode()" data-tip="*选择 latent 放大方式：二采 split=低分辨率打底再把 latent 抬到高分辨率收尾（细节最好，官方 SelfLift）；精修 refine=TaoMate 专用 latent 2K 精修（搭配 TaoMate 上采样器）；单次抬升 upscale=生成后用训练网络放大 latent 再解码（省时但无高分辨率去噪收尾）。三者的可用模型会自动联动过滤。" style="flex:1;min-width:130px;"><option value="">关闭</option><option value="split">二采 split（低清打底→高清收尾）</option><option value="refine">精修 refine（TaoMate 专用）</option><option value="upscale">单次抬升 upscale（放大不收尾·细节低于二采）</option></select>
+              <select class="st-select" id="stLatentModel" onchange="stOnLatentModelChange()" style="flex:1;min-width:140px;" data-tip="*二采所用 latent 上采样器，会随左侧模式自动过滤：二采/单次抬升只列 SelfLift 系模型，精修只列 TaoMate 专用模型。留空=自动按模式选默认，也可在模型管理下载后手选。"></select>
+            </div>
+            <div class="st-row" id="stLatentSplitRow" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+              <div class="st-field" style="flex:0.9;min-width:104px;"><span class="lbl" data-tip="*二采放大倍数：画布宽高即一采，二采分辨率=画布×此倍数。改倍数会联动右边二采宽高；数字可自由输入，退出输入框时倍数保留 1 位小数、宽高对齐 32。">*放大倍数</span><input class="st-input mono" id="stLatentScale" type="number" min="1" max="8" step="0.1" value="2" oninput="stOnLatentScaleInput('scale')" onblur="stOnLatentScale('scale')" /></div>
+              <div class="st-field" style="flex:1;min-width:110px;"><span class="lbl" data-tip="*二采输出宽度。改它会按同倍数联动放大倍数和二采高；数字可自由输入，退出输入框时才对齐到 32 的倍数。">*二采宽 W</span><input class="st-input mono" id="stLatentLiftW" type="number" min="64" step="1" placeholder="自动" oninput="stOnLatentScaleInput('w')" onblur="stOnLatentScale('w')" /></div>
+              <div class="st-field" style="flex:1;min-width:110px;"><span class="lbl" data-tip="*二采输出高度。改它会按同倍数联动放大倍数和二采宽；数字可自由输入，退出输入框时才对齐到 32 的倍数。">*二采高 H</span><input class="st-input mono" id="stLatentLiftH" type="number" min="64" step="1" placeholder="自动" oninput="stOnLatentScaleInput('h')" onblur="stOnLatentScale('h')" /></div>
+            </div>
+            <div class="st-row" id="stLatentStepsRow" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+              <div class="st-field" style="flex:1;min-width:130px;"><span class="lbl" data-tip="*一采步数 S1 + 二采步数 S2。官方要求总步数 = S1+S2（把上方采样步数设为两者之和）。">*S1 / S2 步</span><span style="display:flex;gap:5px;align-items:center;"><input class="st-input mono" id="stLatentS1" type="number" min="1" max="20" value="6" style="width:52px;" oninput="stOnLatentSteps()" /><span>+</span><input class="st-input mono" id="stLatentS2" type="number" min="1" max="20" value="2" style="width:52px;" oninput="stOnLatentSteps()" /></span></div>
+              <div class="st-field" style="flex:1;min-width:120px;"><span class="lbl" data-tip="*切分 σ（split sigma）：决定一采在哪个噪声强度切换到二采。留空用引擎默认；手动填时必须低于一采最后一步的 sigma，否则引擎会报错。一般不用填，保持留空即可。">*切分 σ（可选）</span><input class="st-input mono" id="stLatentSplitSigma" placeholder="留空=默认" oninput="stOnCompatChange()" /></div>
+            </div>
+            <div class="st-row" id="stLatentRefineRow" style="gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;display:none;">
+              <div class="st-field" id="stLatentDnField" style="flex:1;min-width:120px;"><span class="lbl" data-tip="*去噪强度 denoise（TaoMate 精修用）：0~1，越高对画面改动越大、细节补充越多；默认 0.5。相当于精修时的起始 sigma。">*去噪强度 denoise</span><input class="st-input mono" id="stLatentDenoise" type="number" min="0" max="1" step="0.05" value="0.5" oninput="stOnCompatChange()" /></div>
+              <div class="st-field" id="stLatentStepsField" style="flex:1;min-width:120px;"><span class="lbl" data-tip="*精修步数（TaoMate 专用）：TaoMate 上采样器用几步 Euler 精修，默认 2 步效果更稳，选 1 步更快但细节略少。">*精修步数</span><select class="st-select" id="stLatentRefineSteps" onchange="stOnCompatChange()"><option value="2">2（默认）</option><option value="1">1（更快）</option></select></div>
+              <div class="st-field" id="stLatentUpsScaleField" style="flex:1;min-width:120px;display:none;"><span class="lbl" data-tip="*抬升倍率（单次抬升用）：把 latent 放大到画布尺寸的几倍再解码，如 2=放大到 2 倍。这是训练网络生成新细节，不是像素拉伸，但没有高分辨率去噪收尾。">*抬升倍率</span><input class="st-input mono" id="stLatentUpsScale" type="number" min="1" max="8" step="0.5" value="2" oninput="stOnCompatChange()" /></div>
+            </div>
+            <span class="sub" id="stLatentHint" style="font-size:11px;margin-top:6px;line-height:1.5;">*二采与长视频分段、DWD、重绘、音频片段锁互斥，开启时会自动检测。官方示例：960×544 打底 6 步 → 抬升 1920×1088 收尾 2 步（总步数设 8）。</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 引擎高级参数（Tela 0.5.19+，按引擎能力自动显示/隐藏） -->
+      <div class="st-card" id="stCompatCard">
+        <div class="st-card-hd"><span>引擎高级参数</span><span class="st-hint" id="stCompatHint">按当前 Tela 引擎能力自动显示，落后版本会隐藏不支持项</span></div>
+        <div class="st-card-bd">
+          <!-- 视频页详细参数开启 Viggle Remake 人物替换（引擎 --remake on） -->
+          <div class="st-grid3" style="margin-top:9px;">
+            <div class="st-field" style="grid-column: span 3;"><span class="lbl">*人物替换模式（Viggle Remake）</span>
+              <select class="st-select" id="stRemakeMode" data-tip="仅使用 Viggle Remake 6 步专用底座时才需要开启；日常用 Ref2VA 底座做人物替换保持「关闭」即可，在素材区放引导原视频+角色图并用关键帧钉帧锚定即可。开启后自动切换引擎的 Viggle Remake 专用推理管线，套用 euler / cfg 1.0 / 官方 6 步曲线并按「引导视频在前、角色图在后」排列参考，与多分镜互斥。" onchange="stOnRemakeModeChange()">
+                <option value="">关闭（普通视频生成 / Ref2VA）</option>
+                <option value="viggle_swap">Viggle 人物替换（6 步专用模式）</option>
+                <option value="viggle_edit">Viggle 视频编辑（6 步专用模式）</option>
+              </select>
+              <div class="jv-remake-lock-note" id="stRemakeLockNote" data-i18n-key="stRemakeNoLoraNote">Viggle Remake 底座已内置 6 步加速曲线，无需额外 LoRA / DWD；开启时会自动忽略 LoRA、DWD 与手动采样参数，避免叠加导致画面崩坏。</div>
+            </div>
+          </div>
+          <!-- tela 0.5.20 新增：Steering vectors (dial) -->
+          <div class="st-grid3" style="margin-top:9px;">
+            <div class="st-field" data-cap="dial" style="grid-column: span 3;"><span class="lbl">*引导向量 dial（可多个，逗号分隔 名字:强度[:hold]）</span>
+              <input class="st-input mono" id="stDials" placeholder="如 名字:1.0:hold, 名字:0.8 · 留空不用" data-tip="免训练引导向量，微调生成倾向（非滑块 LoRA，无需训练）。语法：名字:强度[:hold]，逗号分隔可多个。强度默认 1，官方未限定范围，正负方向与强弱取决于具体向量；:hold 把本向量设为基准，其余向量对它正交化以免互相干扰。裸名在 models/dials/ 与 models/loras/dials/ 查找，也可直接填 .safetensors 路径；需模型支持 supports_dials。官方无内置向量清单，向量文件需自备放入上述目录。留空不用。" oninput="stOnCompatChange()" />
+            </div>
+          </div>
+          <!-- tela 0.5.20 新增：ControlNet-Union v2 -->
+          <div class="st-grid3" style="margin-top:9px;">
+            <div class="st-field" data-cap="controlnet"><span class="lbl">*ControlNet 模型</span>
+              <select class="st-select" id="stControlnet" data-tip="结构控制模型（Fun ControlNet-Union v2），配合深度图/姿态骨架/Canny 边缘图约束画面构图与动作，是通用构图控制，人物替换、动作迁移、普通生成都能用。需下载模型到模型管理列表并安装后才会出现在下拉里。" onchange="stOnCompatChange()"><option value="">不使用</option></select>
+            </div>
+            <div class="st-field" data-cap="controlnet"><span class="lbl">控制引导图/视频（深度/姿态/Canny）</span>
+              <span class="jv-dropzone" data-drop="controlImage" data-drop-accept="image/*,video/*" data-drop-hint="松手导入控制图" style="display:flex;gap:5px;"><input class="st-input" id="stControlImage" placeholder="留空不用" style="flex:1;min-width:0;" data-tip="给 ControlNet 看的约束图：深度图、姿态骨架或 Canny 边缘图（图片或视频）。ControlNet 会照着它控制构图和动作。" oninput="stOnCompatChange()" /><button class="btn btn-sm" onclick="stPickControlImage()">选择</button></span>
+            </div>
+            <div class="st-field" data-cap="controlnet"><span class="lbl">强度 / 起止（如 1.0:0.0:0.75）</span>
+              <input class="st-input mono" id="stControlnetSchedule" placeholder="留空用 1.0:0.0:1.0" data-tip="格式 强度:起始:结束，默认 1.0:0.0:1.0。强度=控制力度（官方示例 1.5，越大越贴合控制图）；起始/结束=控制生效的时间区间（0~1 表示从开头到结尾）。例 1.0:0.0:0.75 表示只在整段前 75% 的过程里施加控制，后段交给模型自由发挥，可缓解后期画面僵硬。" oninput="stOnCompatChange()" />
+            </div>
+          </div>
+          <!-- tela 0.5.21/0.5.22 新增：可组合引导 / 跳层引导 / refiner 常驻 -->
+          <div class="st-grid2" style="margin-top:9px;">
+            <div class="st-field" data-cap="guidance" style="grid-column:span 2;"><span class="lbl">可组合引导 guidance（可多选叠加）</span>
+              <div class="st-guidance-box" data-tip="可组合引导（--guidance）：微调无分类器引导的方向与强度，可多选叠加，用逗号组合传给引擎。linear=标准线性 CFG；zero-star=抑制高引导下的过饱和伪影；apg=自适应投影引导、减轻过度引导；tcfg=引导缩放变体；norm=约束引导向量范数（勾选后填系数，可加 :pre/:post）。都不选=交给引擎默认；需引擎 0.5.21+ 支持。">
+                <label class="st-gd"><input type="checkbox" value="linear" onchange="stSyncGuidance()" /><span>linear</span></label>
+                <label class="st-gd"><input type="checkbox" value="zero-star" onchange="stSyncGuidance()" /><span>zero-star</span></label>
+                <label class="st-gd"><input type="checkbox" value="apg" onchange="stSyncGuidance()" /><span>apg</span></label>
+                <label class="st-gd"><input type="checkbox" value="tcfg" onchange="stSyncGuidance()" /><span>tcfg</span></label>
+                <label class="st-gd"><input type="checkbox" value="norm" onchange="stSyncGuidance()" /><span>norm=</span><input class="st-gd-num" id="stGuidanceNormVal" type="number" min="0" max="3" step="0.1" value="0.9" oninput="stSyncGuidance()" /><select class="st-gd-pos" id="stGuidanceNormPos" onchange="stSyncGuidance()"><option value="">默认</option><option value="pre">:pre</option><option value="post">:post</option></select></label>
+              </div>
+              <input type="hidden" id="stGuidance" value="" />
+            </div>
+          </div>
+          <div class="st-grid2" style="margin-top:9px;">
+            <div class="st-field" data-cap="slg"><span class="lbl">跳层引导 SLG</span>
+              <input class="st-input mono" id="stSlg" placeholder="留空不用" data-tip="Skip-Layer Guidance（--slg）：在指定层段跳过部分引导，改善画面细节与多样性。格式 blocks[:scale][:range][:rescale]，例 10:1.5:0.4:0.8。留空不用；需引擎 0.5.21+ 支持。" oninput="stOnCompatChange()" />
+            </div>
+            <div class="st-field" data-cap="refiner_residency"><span class="lbl">Text Refiner 常驻</span>
+              <select class="st-select" id="stRefinerResidency" data-tip="文本 refiner 常驻位置（--refiner-residency）：auto=引擎自动；host=放主机内存，约省 1.5GiB 显存但稍降速（仅 H3 系列有效）。留空交给引擎默认；需引擎支持。" onchange="stOnCompatChange()"><option value="">留空（引擎默认）</option><option value="auto">auto（自动）</option><option value="host">host（放内存省显存）</option></select>
+            </div>
+          </div>
+          <!-- tela 0.6.0 新增：显存上限 / 分块与预载 / 请求导出（续写与冻结前缀加噪已独立成卡片） -->
+          <div class="st-grid2" style="margin-top:9px;">
+            <div class="st-field" data-cap="gpu_limit"><span class="lbl">*显存占用上限 gpu-limit</span>
+              <input class="st-input mono" id="stGpuLimit" placeholder="留空默认 · 10–100 或 off / auto" data-tip="*0.6.0 可见参数（--gpu-limit）：按显卡总显存的百分比设上限（10–100，可带 %），或 off 关闭、auto 自动。它和「显存预算 --vram-budget（按 GB 设预算）」是两个不同参数，日常用显存预算即可；留空不注入。" oninput="stOnCompatChange()" />
+            </div>
+            <div class="st-field" data-cap="qkv_chunk"><span class="lbl">*QKV 分块</span>
+              <input class="st-input mono" id="stQkvChunk" placeholder="auto（默认） / off / 数字" data-tip="*注意力 QKV 分块策略（--qkv-chunk auto|off|N）：默认 auto 按显存自适应分块（推荐）；off 关闭；数字为固定分块大小。留空沿用默认 auto。" oninput="stOnCompatChange()" />
+            </div>
+            <div class="st-field" data-cap="preload_codecs"><span class="lbl">*预加载编解码 codecs</span>
+              <select class="st-select" id="stPreloadCodecs" data-tip="*把文本编码器/VAE 预载常驻到主机内存（--preload-codecs on|off）：内存充足时可减少冷读盘，首次加载更快；内存紧张时引擎会自动降级回磁盘。留空=引擎默认（off）。" onchange="stOnCompatChange()"><option value="">引擎默认（off）</option><option value="on">on 预载到内存</option><option value="off">off 不预载</option></select>
+            </div>
+            <div class="st-field" data-cap="strict_fastpath"><span class="lbl">*严格快路径 strict-fastpath</span>
+              <select class="st-select" id="stStrictFastpath" data-tip="*快路径契约守卫（--strict-fastpath on|off）：开启后一旦有快路径静默回退（如未显式报错的慢路径）就直接报错退出，仅用于排错/性能审计，不提升速度；日常留空=引擎默认。" onchange="stOnCompatChange()"><option value="">引擎默认</option><option value="on">on（回退即报错）</option><option value="off">off</option></select>
+            </div>
+            <div class="st-field" data-cap="save_request"><span class="lbl">*导出请求 save-request</span>
+              <input class="st-input mono" id="stSaveRequest" placeholder="留空不用 · 如 req.safetensors" data-tip="*导出本次生成的请求文件（--save-request &lt;path.safetensors&gt;）：把提示词/参考等编码结果存盘用于复现或分离采样（配合 --request 命令）。填相对文件名时存到 cache/requests/ 下；留空不导出。" oninput="stOnCompatChange()" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 视频续写独立卡片：上传视频 + 后向/前向续写 + 过渡帧数 + 冻结前缀加噪，全部同组 -->
+      <div class="st-card" id="stExtendCard">
+        <div class="st-card-hd"><span data-i18n-key="stExtendCardTitle">视频续写</span><span class="st-hint" data-i18n-key="stExtendCardHint">从上传视频的一端取固定过渡帧，接到新视频的一端；支持正常分段，过渡帧只在新视频的一端出现一次，衔接发硬可调冻结前缀加噪</span></div>
+        <div class="st-card-bd">
+          <div class="st-field" data-cap="extend" style="margin-bottom:9px;"><span class="lbl" data-i18n-key="stExtendUploadLabel">续写参考视频</span>
+            <span class="jv-dropzone" data-drop="extendFile" data-drop-accept="video/*,.safetensors" data-drop-hint="松手选择续写参考视频" style="display:flex;gap:5px;">
+              <input class="st-input mono" id="stExtendPath" placeholder="留空不用 · 上传视频后自动启用续写" style="flex:1;min-width:0;" data-tip="*续写参考视频（--extend）：上传一段已有视频（或 .safetensors 潜变量），按下方方向与帧数取过渡帧冻结到新视频的一端。留空不启用续写。" oninput="stOnExtendChange()" />
+              <button type="button" class="btn btn-sm" onclick="pickFile('extendFile')">选择</button>
+            </span>
+          </div>
+          <div class="st-grid2" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+            <div class="st-field" data-cap="extend"><span class="lbl" data-i18n-key="stExtendDirLabel">续写方向</span>
+              <select class="st-select" id="stExtendDirection" onchange="stOnExtendChange()" data-tip="*后向续写=从上传视频结尾向前倒推过渡帧，接到新视频开头（新内容在参考视频之后，默认）；前向续写=从上传视频开头截取过渡帧，接到新视频结尾（新内容在参考视频之前）。">
+                <option value="after" selected data-i18n-key="stExtendDirAfter">后向续写（接在视频之后）</option>
+                <option value="before" data-i18n-key="stExtendDirBefore">前向续写（接在视频之前）</option>
+              </select>
+            </div>
+            <div class="st-field" data-cap="extend"><span class="lbl" data-i18n-key="stExtendFramesLabel">过渡帧数</span>
+              <select class="st-select" id="stExtendFrames" onchange="stOnExtendChange()" data-tip="*从参考视频截取并冻结到新视频的帧数，按 MiniMax-H3 5+17k 相位网格对齐。22 帧只续写画面、不续写原声；39 / 56 帧可续接原声（音画不对齐时自动关闭续接原声，避免参数冲突）。">
+                <option value="22" data-i18n-key="stExtendF22">22 帧（约 0.9 秒 · 只续写画面，不续写原声）</option>
+                <option value="39" selected data-i18n-key="stExtendF39">39 帧（约 1.6 秒 · 可续原声）</option>
+                <option value="56" data-i18n-key="stExtendF56">56 帧（约 2.3 秒 · 可续原声）</option>
+              </select>
+            </div>
+            <div class="st-field" data-cap="prefix_noise_aug"><span class="lbl" data-i18n-key="stExtendPrefixNoiseAugLabel">*冻结前缀加噪增强 (0–0.5)</span>
+              <input class="st-input mono" type="number" id="stPrefixNoiseAug" min="0" max="0.5" step="0.01" placeholder="留空不用 · 如 0.1" data-tip="*0.6.0 新增（--prefix-noise-aug，0~0.5，常用 0.05~0.10）：给「冻结的前缀帧」（续写 extend 与分段衔接 pin/warmup 冻结的重叠帧）注入非对称噪声增强，减轻衔接处的僵硬/接缝感。参考图不受影响。与配音 dub、画布/遮罩、facefix 互斥。留空=关闭。" oninput="stOnCompatChange()" />
+            </div>
+          </div>
+          <div class="st-hint" id="stExtendNote" style="margin-top:7px;line-height:1.5;"></div>
+        </div>
+      </div>
+
+      <!-- vram protection strategy -->
+      <div class="st-card">
+        <div class="st-card-hd"><span>显存保护策略</span><span class="st-hint" id="stVramPolicyHint" style="text-align:right;line-height:1.45;max-width:74%;">自动策略按显卡容积选安全线；改动模型、LoRA 或任一参数会自动切为「自定义」。20 系显卡无 Spark 硬件支持，请选「关闭」或「画质优先」。</span></div>
+        <div class="st-card-bd">
+          <div class="st-row" style="gap:8px 10px;align-items:flex-end;">
+            <div class="st-field" style="flex:1;min-width:220px;"><span class="lbl">模型参数搭配策略</span>
+              <select class="st-select" id="stVramPolicy" onchange="stApplyVramPolicy(this.value)">
+                <option value="auto">自动（推荐，按显存容积调度）</option>
+                <option value="speed">极速优先（Spark 稀疏 + 低预算）</option>
+                <option value="quality">画质优先（关 Spark，大显存开 FP16）</option>
+                <option value="low_vram">低显存极限保护（强制最低预算）</option>
+                <option value="custom">自定义（手动组合）</option>
+              </select>
+            </div>
+          </div>
+          <div class="st-row" style="margin-top:9px;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;">
+            <div class="st-field" style="flex:1;min-width:150px;"><span class="lbl">Spark 稀疏注意力</span><select class="st-select" id="stSpark" onchange="stOnVramManualChange()"><option value="auto">自动（推荐开）</option><option value="on">强制开启</option><option value="off">关闭（Dense）</option></select></div>
+            <div class="st-field" style="flex:1;min-width:160px;"><span class="lbl">Tau / Warmup</span><span style="display:flex;gap:5px;"><input class="st-input mono" id="stTau" placeholder="1.3" step="0.1" oninput="stOnVramManualChange()" /><input class="st-input mono" id="stWarm" placeholder="0.2" step="0.05" oninput="stOnVramManualChange()" /></span></div>
+            <div class="st-field" style="flex:1;min-width:120px;"><span class="lbl">Min Rows</span><input class="st-input mono" id="stMinRows" placeholder="12288" step="1024" oninput="stOnVramManualChange()" /></div>
+            <div class="st-field" data-cap="spark_reblock_reuse" style="flex:1;min-width:180px;"><span class="lbl" data-tip="Spark 每步会重排 patch 分块顺序：默认复用首步排序（省算力）；关闭则每步重算，仅供 2-4 步蒸馏模型做 A/B 对比，不提速">*分块顺序复用</span><select class="st-select" id="stSparkReblock" onchange="stOnVramManualChange()"><option value="auto">自动（跟随引擎）</option><option value="on">复用首步（省算力）</option><option value="off">每步重算（A/B 用）</option></select></div>
+          </div>
+          <div class="st-row" style="margin-top:9px;flex-wrap:wrap;gap:8px 10px;align-items:flex-end;">
+            <div class="st-field" data-cap="spectral" style="flex:1 1 210px;min-width:200px;"><span class="lbl" data-tip="*0.5.24 谱追踪粗到细 DCT 扩散：前期步在低分辨率跑、再升回全分辨率，DiT 提速约 1.2~1.3 倍且几乎不增显存。开启=参考图全程原分辨率；效率模式=粗步连参考图也缩小（更快）。与长视频分段/guidance/slg/ControlNet/画布遮罩/续写/配音/facefix 全部互斥，开启时会自动关闭这些项。">*Spectral 谱追踪提速（独占）</span><select class="st-select" id="stSpectral" onchange="stOnSpectralChange()"><option value="off">关闭</option><option value="on">开启（保留参考原分辨率）</option><option value="speed">效率模式（更快·粗步缩参考）</option></select></div>
+            <div class="st-field" data-cap="spectral" style="flex:0 0 auto;min-width:0;"><span class="lbl" data-tip="*可选：粗步缩放阈值 delta 与最小尺度 min_scale，留空用引擎默认（0.01 / 0.65）。">*delta / min_scale</span><span style="display:flex;gap:5px;"><input class="st-input mono" id="stSpectralDelta" placeholder="0.01" step="0.01" style="width:64px;" oninput="stOnQuality()" /><input class="st-input mono" id="stSpectralMin" placeholder="0.65" step="0.05" style="width:64px;" oninput="stOnQuality()" /></span></div>
+            <div class="st-field" style="flex:1;min-width:160px;"><span class="lbl" data-tip="复用相邻步的 DiT 计算来提速多步生成。liteca 是模型无关的通用档（≥10 步确定性 ODE 如 euler，提速 1.7~1.8×、零旋钮），tea/taylor/reuse 是传统档。4~8 步蒸馏流请保持关闭。">TeaCache 步间缓存</span><select class="st-select" id="stStepCache" onchange="stOnVramManualChange()"><option value="off">关闭</option><option value="tea">tea (≥15步推荐)</option><option value="taylor">taylor</option><option value="reuse">reuse</option><option value="reuse+tea">reuse+tea</option><option value="reuse+taylor">*reuse+taylor</option><option value="liteca">*liteca 通用提速</option></select></div>
+            <div class="st-field" style="flex:1;min-width:124px;"><span class="lbl">DnA 参考缓存</span><select class="st-select" id="stRefCache" onchange="stOnVramManualChange()"><option value="off">DnA 关</option><option value="auto" selected>DnA 自动开启</option><option value="dna">DnA 开</option></select></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- canvas settings -->
+      <div class="st-card">
+        <div class="st-card-hd"><span>画布设置</span><span class="st-hint" id="stGeoInfo">比例 / 分辨率 / 时长 / 时序分段</span></div>
+        <div class="st-card-bd">
+          <div class="st-row" style="flex-wrap:wrap;gap:8px 12px;align-items:flex-end;">
+            <div class="st-field" style="flex:1;min-width:110px;"><span class="lbl">画面比例</span><select class="st-select" id="stAspect" onchange="stOnMpChange()"></select></div>
+            <div class="st-field" style="flex:1.2;min-width:150px;"><span class="lbl">分辨率</span><select class="st-select" id="stMp" onchange="stOnMpChange()"></select></div>
+            <div class="st-field" style="flex:0.6;min-width:80px;"><span class="lbl">宽</span><input class="st-input mono" type="number" id="stWidth" min="64" step="32" value="1312" oninput="stOnSizeManual()" onblur="stOnSizeSnap(this)" /></div>
+            <div class="st-field" style="flex:0.6;min-width:80px;"><span class="lbl">高</span><input class="st-input mono" type="number" id="stHeight" min="64" step="32" value="736" oninput="stOnSizeManual()" onblur="stOnSizeSnap(this)" /></div>
+          </div>
+          <div class="st-row" style="margin-top:10px;gap:8px 10px;align-items:flex-end;flex-wrap:wrap;">
+            <div class="st-field" style="flex:1 1 90px;min-width:0;"><span class="lbl">画质 CRF</span><select class="st-select" id="stCrf" onchange="stOnQuality()"></select></div>
+            <div class="st-field" style="flex:1 1 88px;min-width:0;"><span class="lbl">容差 / 色度</span><select class="st-select" id="stTol" onchange="stOnQuality()"><option value="yuv420p">4:2:0</option><option value="yuv444p">4:4:4</option></select></div>
+            <div class="st-field" data-cap="video_codec" style="flex:1 1 140px;min-width:130px;"><span class="lbl" data-tip="*0.5.24 新增：h264_nvenc 走显卡 NVENC 硬件编码，封装更快、CPU 占用更低；auto 跟随引擎默认（libx264）。20 系 sm75 老引擎不显示此项。">*视频编码器</span><select class="st-select" id="stVideoCodec" onchange="stOnQuality()"><option value="auto">自动（跟随引擎）</option><option value="libx264">libx264（软件·兼容）</option><option value="h264_nvenc">h264_nvenc（硬件加速）</option></select></div>
+            <div class="st-field" data-cap="video_codec" style="flex:1 1 110px;min-width:100px;"><span class="lbl" data-tip="*NVENC 编码预设（如 p4 均衡 / p1 快 / p7 高质）。留空跟随引擎默认；仅选 h264_nvenc 时生效。">*编码预设</span><input class="st-input mono" id="stVideoPreset" placeholder="留空=默认（如 p4）" oninput="stOnQuality()" /></div>
+          </div>
+          <div class="st-field" style="margin-top:10px;"><span class="lbl">文件名</span>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <input class="st-input mono" id="stNameTemplate" value="{type}_{ts}_{size}_{sec}s" placeholder="{type}_{ts}_{size}_{sec}s" data-tip="给生成的成品文件起名。可用占位符：{ts}=时间戳、{size}=MP+分辨率（如 0.98MP_1312x736）、{sec}=时长秒、{seed}=随机种子、{type}=img或vid。扩展名自动补全，非法字符自动替换。" oninput="stOnNameTemplate()" style="flex:1;min-width:0;" />
+              <div class="latent-mode" id="stSaveLatentWrap" data-cap="decode_off" data-tip="不保存：同样先落盘 Latent 再解码，解码成功后自动删除（解码失败则保留兜底）；同时保存：Latent 与视频都保留；只保存：只采样存 Latent，不出视频，可在「Latent 文件解码」面板单独解码。">
+                <span class="lbl" style="margin:0;white-space:nowrap;font-size:12px;">保存 Latent</span>
+                <input type="range" id="stSaveLatentMode" min="0" max="2" step="1" value="0" oninput="stOnSaveLatentMode()" />
+                <div class="latent-mode-scale" id="stSaveLatentScale">
+                  <span data-active="1">不保存</span><span>同时保存</span><span>只保存</span>
+                </div>
+              </div>
+            </div>
+            <span class="st-latent-shots-hint hidden" id="stSaveLatentShotsHint" data-i18n-key="stSaveLatentShotsHint">多视频片段不支持采样与解码分步执行（Tela 引擎限制），已固定为「不保存」；切回单段生成即可使用。</span>
+            <span class="sub" style="font-size:11px;margin-top:4px;line-height:1.5;">占位符：{ts} 时间戳 · {size} MP_分辨率 · {sec} 时长秒 · {seed} 种子 · {type} 类型（img/vid）。</span>
+            <span class="sub mono" id="stNamePreview" style="font-size:11px;margin-top:4px;color:var(--purple);word-break:break-all;">落盘预览：—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- shot tabs + per-shot duration -->
+      <div class="st-card">
+        <div class="st-card-hd"><span>视频时长</span><span class="st-hint">一个页签=一个视频片段 · 选中后调节本片段时长</span></div>
+        <div class="st-card-bd">
+          <div class="st-shot-tabs-wrap">
+            <div class="st-shot-tabs" id="stShotTabs"></div>
+            <div class="st-shot-count">
+              <span class="sc-label">视频片段数量</span>
+              <button type="button" onclick="stSetShotCount((state.video.shots?.length || 1) - 1)" title="减少视频片段">−</button>
+              <span class="sc-val mono" id="stShotCountVal">1</span>
+              <button type="button" onclick="stSetShotCount((state.video.shots?.length || 1) + 1, true)" title="增加视频片段">+</button>
+            </div>
+          </div>
+          <div class="st-field" style="margin-top:10px;">
+            <span class="lbl">时长 <span class="st-pill" id="stDurPill">5 秒 · 124 帧</span></span>
+            <input type="range" id="stSeconds" min="2.5" max="60" step="0.5" value="5" style="width:100%;" oninput="stOnSeconds()" />
+          </div>
+          <div class="st-row" style="margin-top:12px;gap:8px 10px;align-items:flex-end;flex-wrap:wrap;">
+            <div class="st-field" id="stWinModeField" style="flex:1 1 176px;min-width:150px;"><span class="lbl">长视频分段模式</span><select class="st-select" id="stWinMode" onchange="stOnWinModeChange()"><option value="auto">智能（按时长自动分段）</option><option value="off">关闭（整段一次直出）</option><option value="manual">手动（按分段帧数滚动）</option></select></div>
+            <button type="button" class="st-btn st-win-cfg-btn" id="stWinCfgBtn" onclick="stOpenWinPanel(this)" data-tip="分段帧数设置：调整视频片段过渡帧数、视频片段分段帧数、分段重叠帧数" aria-label="分段帧数设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span data-i18n-key="st.winCfgBtn">分段帧数</span></button>
+            <div class="st-field" style="flex:1 1 132px;min-width:116px;"><span class="lbl">分段融合</span><select class="st-select" id="stWinBlend" onchange="stOnSampling()"><option value="warmup">warmup（预热·推荐）</option><option value="auto">自动</option><option value="average">average（均值）</option><option value="pin">pin（钉住）</option></select></div>
+            <div class="st-field" style="flex:1 1 112px;min-width:100px;"><span class="lbl">位置编码</span><select class="st-select" id="stWinRope" onchange="stOnSampling()"><option value="local">local（分段内）</option><option value="global">global（全局）</option></select></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- storyboard timeline -->
+      <div class="st-card">
+        <div class="st-card-hd"><span>视频片段 / 分段</span><span class="st-hint" id="stStoryHint">视频片段=独立剧情 · 分段=片段内切分 · 半透明块为过渡区</span></div>
+        <div class="st-card-bd tight">
+          <div class="st-tl" id="stTimeline"></div>
+          <div class="st-tl-axis" id="stTimelineAxis"><span>0s</span><span>5s</span></div>
+        </div>
+      </div>
+
+      <!-- media library + RefMod (side by side) -->
+      <div class="st-vid-toprow">
+      <!-- media library -->
+      <div class="st-card jv-dropzone" data-drop="stMedia" data-drop-accept="image/*,video/*,audio/*" data-drop-hint="松手导入图片 / 视频 / 音频">
+        <div class="st-card-hd"><span>媒体库</span><span class="st-hint">导入后点格子加入素材库 · 支持拖入文件</span></div>
+        <div class="st-card-bd tight">
+          <div class="st-row" style="margin-bottom:7px;">
+            <button class="st-btn" onclick="stPickMedia('image')">+ 图片</button>
+            <button class="st-btn" onclick="stPickMedia('video')">+ 视频</button>
+            <button class="st-btn" onclick="stPickMedia('audio')">+ 音频</button>
+            <button class="st-btn" onclick="stClearMedia('all')" data-i18n-key="media.clearMedia" data-tip="清空媒体库所有媒体文件及缓存">清空媒体</button>
+          </div>
+          <div class="st-media-strip" id="stMediaStrip"></div>
+          <div class="st-row" style="margin-top:9px;">
+            <div class="st-field" style="flex:1;min-width:220px;">
+              <span class="lbl">参考图尺寸 <span style="color:var(--ink-3);font-weight:400;">（MP · 越大越像参考图，越吃显存）</span></span>
+              <div class="st-row" style="gap:24px;align-items:center;flex-wrap:wrap;">
+                <div class="st-field" style="flex:0 0 auto;min-width:0;">
+                  <select class="st-select" id="stRefScaleMode" onchange="stOnRefScaleMode('vid')" title="不缩放=按素材原尺寸；自定义缩放=手动指定 MP；自动=按 tela 推荐（≤2张 0.92MP，>2张 0.5MP）"><option value="custom" selected>自定义缩放</option><option value="none">不缩放</option><option value="auto">自动</option></select>
+                </div>
+                <span class="st-refsize-ctl" id="stRefSizeCtl">
+                  <input class="st-input mono" type="number" id="stRefSize" value="1.0" step="0.1" min="0.2" max="2" style="width:72px;" oninput="stOnRefSizeInput('stRefSize','stRefUncap')" onblur="stFmtRefSize(this)" data-tip="参考图缩放到多少百万像素(MP)，默认1.0，范围0.2~2.0" />
+                  <span style="color:var(--ink-3);font-size:11px;">MP</span>
+                  <label class="st-switch st-refswitch" title="默认关闭：数值最高 2.0MP。开启后允许突破 2.0MP（最高 8MP，显存吃紧慎用）"><input type="checkbox" id="stRefUncap" onchange="stOnRefUncap('stRefSize','stRefUncap')" /><span class="st-switch-track"></span><span class="st-switch-label">突破2MP像素</span></label>
+                  <label class="st-switch st-refswitch" title="默认关闭：参考图低于目标尺寸时保持原始像素（只缩小不放大）。开启后允许放大到输入尺寸"><input type="checkbox" id="stRefUpscale" onchange="stOnVramManualChange();stRefreshSlotRes('vid')" /><span class="st-switch-track"></span><span class="st-switch-label">允许放大</span></label>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <!-- RefMod config -->
+      <div class="st-card">
+        <div class="st-card-hd"><span data-tip="RefMod 用法&#10;1. 点下方「制作新的 RefMod」，用某个角色的一张设定图烤成一个文件。&#10;2. 回到生成页，在下方下拉里选中它即可——不用把这张图再放进素材库，也不用引用任何图片或视频。&#10;3. 角色会在整个视频里保持一致；多个角色各做一个文件、各占一行。&#10;4. 参考强度默认 1.0，往下调可减弱参考影响。">RefMod 角色调制</span><span class="st-hint">角色跨镜头更一致</span></div>
+        <div class="st-card-bd">
+          <div class="st-refmod-list" id="stRefmodList"></div>
+          <div class="st-refmod-actions">
+            <button type="button" class="st-btn" onclick="stAddRefmodRow()" title="添加第二个参考的 RefMod">+ 增加一个 RefMod</button>
+            <button type="button" class="st-btn" onclick="openRefmodModal()" title="从参考图制作 RefMod">✦ 制作新的 RefMod</button>
+            <button type="button" class="st-btn" onclick="openRefmodManager()" title="重命名或删除已制作的 RefMod" data-i18n-key="rmgr.btn">⚙ RefMod 管理</button>
+          </div>
+        </div>
+      </div>
+      </div>
+
+      <!-- 素材库 + 提示词：左右结构，顶部视频片段标签切换整页 -->
+      <div class="st-hub-card">
+        <div class="st-hub-tabs" id="stHubTabs"></div>
+        <div class="st-ref-modes" id="stRefModes" style="padding:8px 12px 0;border-bottom:1px solid var(--line);">
+          <button type="button" class="st-ref-mode active" data-mode="ref" onclick="stSetRefMode('ref')" title="参考素材：图片/视频/音频可任意组合；一个都不放就是文生视频">参考生成视频</button>
+          <button type="button" class="st-ref-mode" data-mode="fl" onclick="stSetRefMode('fl')" title="首尾帧过渡：只放首帧或尾帧图片即可；两张都放则按首帧到尾帧过渡">首尾帧生成视频</button>
+          <span class="st-hint" id="stRefModeHint" style="margin-left:auto;">不添加任何素材即为文生视频</span>
+        </div>
+        <div class="st-hub-body">
+          <!-- 左：素材库（素材格子九宫格） -->
+          <div class="st-hub-left" id="stHubLeft">
+            <div class="st-hub-col-hd"><span id="stHubTitle">素材库</span></div>
+            <div class="st-slots-row" id="stSlotsRow">
+              <div class="st-slot-group jv-dropzone" data-drop="stSlots:image" data-drop-accept="image/*" id="stImgGroup"><div class="st-hub-group-cap"><span id="stImgCapText">参考图像</span><span class="st-cap-ctl"><button type="button" class="st-cap-btn st-cap-add" onclick="stOpenExtraPanel('image')" title="添加 9 个附加素材格并打开面板">+Add</button></span></div><div class="st-hub-grid" id="stImgSlots"></div></div>
+              <div class="st-slot-group jv-dropzone" data-drop="stSlots:video" data-drop-accept="video/*" id="stVidGroup"><div class="st-hub-group-cap"><span id="stVidCapText">参考视频</span><span class="st-cap-ctl"><button type="button" class="st-cap-btn st-cap-add" onclick="stOpenExtraPanel('video')" title="添加 9 个附加素材格并打开面板">+Add</button></span></div><div class="st-hub-grid" id="stVidSlots"></div></div>
+              <div class="st-slot-group jv-dropzone" data-drop="stSlots:audio" data-drop-accept="audio/*" id="stAudGroup"><div class="st-hub-group-cap"><span id="stAudCapText">参考音频</span><span class="st-cap-ctl"><button type="button" class="st-cap-btn st-cap-add" onclick="stOpenExtraPanel('audio')" title="添加 9 个附加素材格并打开面板">+Add</button></span></div><div class="st-hub-grid" id="stAudSlots"></div>
+                <div class="st-field" data-cap="audio_slice" style="margin-top:6px;"><span class="lbl" data-i18n-key="tip.audioSliceOn">片段截取 · 仅 Audio 1（start-end 秒）</span>
+                  <input class="st-input mono" id="stAudioSlice" placeholder="如 3.5-8.0 · 留空用整段" data-tip="片段截取 · 仅 Audio 1 · 输入起始秒-结束秒" oninput="stOnCompatChange()" />
+                </div>
+              </div>
+              <div class="st-slot-group hidden jv-dropzone" data-drop="stSlots:image" data-drop-accept="image/*" id="stFlGroup">
+                <div class="st-hub-fl" id="stFlSlots"></div>
+                <div class="st-hub-fl-opt" id="stFlOptions" data-tip="首帧图像比例：按首图宽高比与分辨率档位计算尺寸，向下对齐到 32 的倍数；勾选后自定义宽高不生效">
+                  <label class="st-switch">
+                    <input type="checkbox" id="stFirstFrameRatio" onchange="stOnFirstFrameRatio()" />
+                    <span class="st-switch-track"></span>
+                    <span class="st-switch-label" data-i18n-key="stFirstFrameRatio.label">首帧图像比例</span>
+                  </label>
+                  <div class="st-hint" id="stFirstFrameNote" style="margin-top:5px;line-height:1.5;">按首图宽高比 + 上方分辨率档位计算<br />自定义宽高不生效</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- 右：提示词输入区 -->
+          <div class="st-hub-right" id="stHubRight">
+            <div class="st-pin-head">
+              <label class="st-switch st-pin-capsule" id="stPinSwitchWrap" title="关键帧钉帧：把参考图片锚定到指定输出帧（仅单段生成可用；可与参考视频/音频共存）" data-tip="关键帧钉帧 · 使用帮助&#10;1. 仅「单视频片段生成」可用：多视频片段、首尾帧模式不能钉帧；参考视频/音频不影响钉帧，可正常共存。&#10;2. 先把需要钉帧的图像从媒体库载入到素材库的候选媒体格子里。&#10;3. 拖滑块或填秒数/帧号定位锚点，点「插入帧」生成卡片，在卡片里列出的候选图像中选一张图片。&#10;4. 钉过的图会自动挪到素材格最前面并变紫色标记，仍可被提示词 @ 引用（一图多用）；提示词里原有的图片序号可能会自动改号。&#10;5. 同一帧号不能钉两次，也不能和首帧(0)、尾帧(末帧)撞号。">
+                <span class="st-switch-label">关键帧钉帧</span>
+                <input type="checkbox" id="stPinEnable" onchange="stPinToggleRequest(this)" />
+                <span class="st-switch-track"></span>
+              </label>
+              <label class="st-switch st-pin-capsule" id="stCommonSwitchWrap" title="公共素材：给多视频片段共用的一组角色/声音素材。开启后素材库与提示词区切换为公共编辑视图（橙色），公共提示词里 subject_definitions: 之后的内容会自动注入到每个视频片段。与关键帧钉帧互斥。">
+                <span class="st-switch-label">公共素材</span>
+                <input type="checkbox" id="stCommonOn" onchange="stCommonToggleRequest(this)" />
+                <span class="st-switch-track"></span>
+              </label>
+              <label class="st-switch st-pin-capsule" id="stOnlyRefSwitchWrap" title="仅注入引用素材：开启后，素材格里的素材只有在提示词里 @ 引用过（<Picture N>/<Video N>/<Audio N>）才会送进模型；未引用的格子不消耗算力，引用过的格子会高亮。首尾帧/多视频片段模式不适用。">
+                <span class="st-switch-label">仅注入引用素材</span>
+                <input type="checkbox" id="stOnlyRefInject" onchange="stOnOnlyRefToggle()" />
+                <span class="st-switch-track"></span>
+              </label>
+            </div>
+            <div id="stPinPanel" class="hidden">
+              <div class="st-pin-toolbar">
+                <span>锚点</span>
+                <input type="range" id="stPinFrame" min="0" max="121" value="0" step="1" oninput="stOnPinRange()" />
+                <span class="st-pin-unit"><input class="st-pin-num" id="stPinSec" type="number" min="0" step="0.04" value="0" onchange="stOnPinSecInput()" title="秒数，与帧号联动" /><span>秒</span></span>
+                <span class="st-pin-unit"><input class="st-pin-num" id="stPinFrameNo" type="number" min="0" step="1" value="0" onchange="stOnPinFrameInput()" title="帧号，0 起算" /><span>帧</span></span>
+                <span class="st-pin-time" id="stPinTimeLabel">📍0.00s / 0f</span>
+                <button type="button" class="st-btn" onclick="stPinInsert()">＋ 插入帧</button>
+              </div>
+              <div class="st-pin-cards" id="stPinCardsBox" data-placeholder="点「插入帧」后，在卡片里输入 @ 引用图片"></div>
+              <div class="st-pin-pick-menu hidden" id="stPinPickMenu"></div>
+            </div>
+            <div class="st-hub-col-hd">
+              <span id="stPromptTitleText">提示词输入区</span>
+              <span class="st-hd-right">
+                <span class="st-rich-undo-btns">
+                  <button type="button" id="stRichUndoBtn" onclick="stRichUndo()" data-tip="撤销 (Ctrl+Z)" data-i18n-skip aria-label="撤销" disabled>↶</button>
+                  <button type="button" id="stRichRedoBtn" onclick="stRichRedo()" data-tip="重做 (Ctrl+Y / Ctrl+Shift+Z)" data-i18n-skip aria-label="重做" disabled>↷</button>
+                </span>
+                <span class="sub" id="stPromptCount">支持 @ 引用素材栏</span>
+              </span>
+            </div>
+            <div id="stSinglePromptBox">
+              <div id="stCommonPromptCard" class="st-common-prompt-card hidden">
+                <div class="st-cpc-hd"><span>📌 公共提示词（所有视频片段复用 · 不可编辑）</span><span class="st-cpc-hint" onclick="stGotoCommonEdit()" data-tip="回到公共素材区编辑">去编辑 →</span></div>
+                <div class="st-cpc-body" id="stCommonPromptCardBody"></div>
+              </div>
+              <div style="position:relative;flex:1 1 0;min-height:0;display:flex;">
+                <div id="stPromptRich" class="st-prompt-rich" contenteditable="true" data-placeholder="描述镜头运动、主体动作、环境氛围与想要的声音或台词… 输入 @ 引用素材，或粘贴含 <Picture N>/<Video N>/<Audio N> 的提示词" onfocus="stSetEditorWhich('shot')" oninput="stOnPromptRichInput()" onpaste="stOnPromptRichPaste(event)" oncopy="stOnPromptRichCopy(event)" oncut="stOnPromptRichCopy(event)" onkeydown="stOnPromptRichKeyDown(event)" onclick="stOnPromptRichClick(event)" spellcheck="false"></div>
+                <div id="stCommonPrompt" class="st-prompt-rich st-common-prompt-ta hidden" contenteditable="true" data-placeholder="公共提示词：所有视频片段复用。输入 @ 引用公共素材，或粘贴含 <Picture N>/<Video N>/<Audio N> 的提示词" onfocus="stSetEditorWhich('common')" oninput="stOnCommonPromptInput()" onpaste="stOnPromptRichPaste(event,'common')" oncopy="stOnPromptRichCopy(event,'common')" oncut="stOnPromptRichCopy(event,'common')" onkeydown="stOnPromptRichKeyDown(event,'common')" onclick="stOnPromptRichClick(event,'common')" spellcheck="false">subject_definitions:
+&lt;Subject N&gt;可复用视频主体，由&lt;Picture N&gt;定义外形，&lt;Video N&gt;提供动态运动参考，&lt;Audio N&gt;绑定对应声效时序，确保跨帧特征稳定统一。</div>
+                <textarea id="stPrompt" rows="5" style="display:none;"></textarea>
+                <div id="stAtMenu" class="st-at-menu hidden"></div>
+              </div>
+              <div class="st-hub-ft">
+                <button class="st-btn primary" onclick="stOpenAiExpand()">✦ AI 提示词强化</button>
+                <button class="st-btn st-tpl-btn" id="stNegBtn" onclick="stOpenNegPrompt('video')" data-tip="添加负向提示词（CFG>1 生效）">⊘ 负向提示词</button>
+                <span style="position:relative;"><button class="st-btn st-tpl-btn" id="stSaveTplBtn" onclick="stToggleTplPanel('save')" data-tip="把当前提示词保存到模板"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>保存到模板</button><div class="st-tpl-panel hidden" id="stTplSavePanel"></div></span>
+                <span style="position:relative;"><button class="st-btn st-tpl-btn" id="stInsertTplBtn" onclick="stToggleTplPanel('insert')" data-tip="从模板载入提示词到输入框"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6m0 0-2.2-2.2M12 17l2.2-2.2"/></svg>从模板载入</button><div class="st-tpl-panel hidden" id="stTplInsertPanel"></div></span>
+                <button class="st-btn st-tpl-btn" id="stSixTplBtn" onclick="stInsertSixSectionTpl()" data-tip="在输入框插入六段式提示词基础框架"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>六段式模板</button>
+                <button class="st-btn st-tpl-btn" id="stSimpleTplBtn" onclick="stInsertSimpleTpl()" data-tip="插入简易格式模板（主体/参考/对白/声音）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>简易模板</button>
+                <span class="st-ft-right">
+                  <label class="st-switch" title="视频片段过渡：开启后本片段承接上一片段的尾帧延续生成，衔接处默认取上一片段最后 39 帧作为过渡；关闭则本片段独立起段">
+                    <input type="checkbox" id="stShotTransition" checked onchange="stOnShotTransition(this.checked)" />
+                    <span class="st-switch-track"></span>
+                    <span class="st-switch-label">视频片段过渡</span>
+                  </label>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 附加素材悬浮九宫格：图像/视频/音频各自独立，可同时打开并横向排列；标题栏拖动、叉关闭；格子沿用主 UI 样式与素材库序号 -->
+      <div class="st-extra-panel hidden" id="stExtraPanel-image" data-kind="image">
+        <div class="st-extra-panel-hd" onpointerdown="stExtraPanelDragStart(event,'image')">
+          <span class="st-extra-panel-title">添加图像</span>
+          <button type="button" class="st-extra-panel-x" onclick="stCloseExtraPanel('image')" title="关闭面板">×</button>
+        </div>
+        <div class="st-extra-panel-bd st-hub-grid" id="stExtraPanelGrid-image"></div>
+      </div>
+      <div class="st-extra-panel hidden" id="stExtraPanel-video" data-kind="video">
+        <div class="st-extra-panel-hd" onpointerdown="stExtraPanelDragStart(event,'video')">
+          <span class="st-extra-panel-title">添加视频</span>
+          <button type="button" class="st-extra-panel-x" onclick="stCloseExtraPanel('video')" title="关闭面板">×</button>
+        </div>
+        <div class="st-extra-panel-bd st-hub-grid" id="stExtraPanelGrid-video"></div>
+      </div>
+      <div class="st-extra-panel hidden" id="stExtraPanel-audio" data-kind="audio">
+        <div class="st-extra-panel-hd" onpointerdown="stExtraPanelDragStart(event,'audio')">
+          <span class="st-extra-panel-title">添加音频</span>
+          <button type="button" class="st-extra-panel-x" onclick="stCloseExtraPanel('audio')" title="关闭面板">×</button>
+        </div>
+        <div class="st-extra-panel-bd st-hub-grid" id="stExtraPanelGrid-audio"></div>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-top:18px;">
+        <button class="st-cta" style="margin-top:0;flex:1 1 0;" onclick="stStartGenerate('video')">开始生成</button>
+        <button class="st-cta" id="stLatentDecodeBtn" data-cap="decode_subcommand" style="margin-top:0;flex:1 1 0;background:var(--surface);color:var(--purple);border:1.5px solid var(--purple);box-shadow:none;" onclick="latentDecodeOpen()">Latent 文件解码</button>
+      </div>
+    </div>
+

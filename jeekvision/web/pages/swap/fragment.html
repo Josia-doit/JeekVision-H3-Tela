@@ -1,0 +1,582 @@
+    <!-- ============ SWAP (人物替换) GENERATION PAGE ============ -->
+    <!-- ============ 其他玩法 · 全新工作台（顶端标签保留，分隔线以下重做） ============ -->
+    <div class="st-page" id="stPageSwap" data-pane="swap">
+      <div class="st-sp-tabs" id="stSpTabs">
+        <span class="st-sp-tab-ic" id="stSpTabIcon" aria-hidden="true"></span>
+        <button type="button" class="st-sp-tab active" data-pane="swap" onclick="stSpSwitch('swap')" data-i18n-key="sp.shortSwap" data-tip="人物替换：上传一张角色图与一段原视频，把视频里的角色换成参考角色，保留原来的动作、表情与镜头。底层用 Viggle Remake Swap（--remake on），配官方六段式提示词锁定身份。">人物替换</button>
+        <button type="button" class="st-sp-tab" data-pane="remake" onclick="stSpSwitch('remake')" data-i18n-key="sp.shortRemake" data-tip="动作迁移：上传一张角色图与一段动作视频，让参考图的人物与背景按视频的精确动作、表情、口型与运镜表演。底层走 Viggle Remake 视频画布精确动作，提示词把参考图人物与背景换入成片，原声 1:1 复用。">动作迁移</button>
+        <button type="button" class="st-sp-tab" data-pane="avatar" onclick="stSpSwitch('avatar')" data-i18n-key="sp.shortAvatar" data-tip="数字人：上传数字人图像与音频，把图像钉帧锁住首帧，音频 1:1 复用并驱动口型同步，生成对口型表演视频。">数字人</button>
+        <button type="button" class="st-sp-tab" data-pane="extend" onclick="stSpSwitch('extend')" data-i18n-key="sp.shortExtend" data-tip="视频续写：上传原片视频，选后向续写（接在后面）或前向续写（接在前面），设置重叠过渡帧数与续写时长，支持自动/手动分段与图像、视频、音频参考素材。">视频续写</button>
+        <button type="button" class="st-sp-tab wip-disabled" data-pane="edit" onclick="stSpSwitch('edit')" data-i18n-key="sp.shortEdit">视频编辑</button>
+        <button type="button" class="st-sp-tab wip-disabled" data-pane="dub" onclick="stSpSwitch('dub')" data-i18n-key="sp.shortDub">视频配音</button>
+        <button type="button" class="st-sp-tab wip-disabled" data-pane="facefix" onclick="stSpSwitch('facefix')" data-i18n-key="sp.shortFacefix">面部修复</button>
+        <div class="st-sp-clean-btns">
+          <button type="button" class="st-sp-clean-btn" onclick="jvDockCleanProgram()" title="释放模型和缓存：清理本程序临时缓存并回收内存" aria-label="释放模型和缓存"><svg viewBox="0 0 48 48"><path fill-rule="evenodd" clip-rule="evenodd" d="M20 5.91406H28V13.9141H43V21.9141H5V13.9141H20V5.91406Z"/><path d="M8 40H40V22H8V40Z"/><path d="M16 39.8976V33.9141"/><path d="M24 39.8977V33.8977"/><path d="M32 39.8976V33.9141"/><path d="M12 40H36"/></svg></button>
+          <button type="button" class="st-sp-clean-btn accel" onclick="jvDockCleanSystem()" title="智能加速：临时腾出可用内存，程序再次访问时可能短暂卡顿" aria-label="智能加速"><svg viewBox="0 0 48 48"><path d="M20.906 6.06267L22.3359 5.1094C23.3436 4.4376 24.6564 4.4376 25.6641 5.1094L27.094 6.06267C32.658 9.77199 36 16.0166 36 22.7037V33H12V22.7037C12 16.0166 15.342 9.77199 20.906 6.06267Z"/><circle cx="24" cy="20" r="6"/><path d="M12 22L6 28.2174V33H42V28.2174L36 22"/><path d="M24 38V44"/><path d="M16 40V42"/><path d="M32 40V42"/></svg></button>
+          <button type="button" class="st-sp-clean-btn" id="jvSwResetTopBtn" onclick="jvSwAskReset()" title="重置本页：清空所有参数并恢复初始状态" aria-label="重置本页"><svg viewBox="0 0 48 48"><path d="M42 24a18 18 0 0 0-18-18 19.5 19.5 0 0 0-13.48 5.48L6 16"/><path d="M6 6v10h10"/><path d="M6 24a18 18 0 0 0 18 18 19.5 19.5 0 0 0 13.48-5.48L42 32"/><path d="M32 32h10v10"/></svg></button>
+        </div>
+      </div>
+
+      <div class="st-sp-pane st-wip-pane hidden" id="stWipPane">
+        <div class="st-wip-card">
+          <svg class="st-wip-screen" viewBox="0 0 300 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="施工中">
+            <rect x="6" y="6" width="288" height="156" rx="12" fill="#312e42" stroke="#8b7fc0" stroke-width="2"/>
+            <rect x="16" y="16" width="268" height="136" rx="7" fill="#23222f"/>
+            <circle cx="30" cy="28" r="3.6" fill="#fb7185"/>
+            <circle cx="43" cy="28" r="3.6" fill="#fbbf24"/>
+            <circle cx="56" cy="28" r="3.6" fill="#34d399"/>
+            <g fill-opacity=".85">
+              <rect x="26" y="44" width="70" height="6" rx="3" fill="#A78BFA"/>
+              <rect x="100" y="44" width="48" height="6" rx="3" fill="#60a5fa"/>
+              <rect x="152" y="44" width="90" height="6" rx="3" fill="#34d399"/>
+              <rect x="246" y="44" width="28" height="6" rx="3" fill="#fbbf24"/>
+              <rect x="26" y="59" width="50" height="6" rx="3" fill="#f472b6"/>
+              <rect x="80" y="59" width="110" height="6" rx="3" fill="#A78BFA"/>
+              <rect x="194" y="59" width="80" height="6" rx="3" fill="#60a5fa"/>
+              <rect x="26" y="74" width="95" height="6" rx="3" fill="#34d399"/>
+              <rect x="125" y="74" width="60" height="6" rx="3" fill="#fbbf24"/>
+              <rect x="189" y="74" width="85" height="6" rx="3" fill="#f472b6"/>
+              <rect x="26" y="89" width="40" height="6" rx="3" fill="#60a5fa"/>
+              <rect x="70" y="89" width="72" height="6" rx="3" fill="#34d399"/>
+              <rect x="146" y="89" width="100" height="6" rx="3" fill="#A78BFA"/>
+              <rect x="250" y="89" width="24" height="6" rx="3" fill="#fbbf24"/>
+              <rect x="26" y="104" width="120" height="6" rx="3" fill="#A78BFA"/>
+              <rect x="150" y="104" width="55" height="6" rx="3" fill="#f472b6"/>
+              <rect x="209" y="104" width="65" height="6" rx="3" fill="#60a5fa"/>
+              <rect x="26" y="119" width="68" height="6" rx="3" fill="#fbbf24"/>
+              <rect x="98" y="119" width="88" height="6" rx="3" fill="#60a5fa"/>
+              <rect x="190" y="119" width="84" height="6" rx="3" fill="#34d399"/>
+              <rect x="26" y="134" width="95" height="6" rx="3" fill="#f472b6"/>
+              <rect x="125" y="134" width="45" height="6" rx="3" fill="#A78BFA"/>
+              <rect x="174" y="134" width="100" height="6" rx="3" fill="#22d3ee"/>
+            </g>
+            <circle cx="45" cy="46" r="20" fill="#F59E0B" stroke="#fff" stroke-width="2"/>
+            <text x="45" y="52" text-anchor="middle" font-family="monospace" font-size="14" font-weight="700" fill="#fff">&lt;/&gt;</text>
+            <g transform="translate(238 116)">
+              <g class="st-wip-gear">
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED"/>
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED" transform="rotate(45)"/>
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED" transform="rotate(90)"/>
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED" transform="rotate(135)"/>
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED" transform="rotate(180)"/>
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED" transform="rotate(225)"/>
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED" transform="rotate(270)"/>
+                <rect x="-6" y="-37" width="12" height="15" rx="2" fill="#7C3AED" transform="rotate(315)"/>
+                <circle r="28" fill="#7C3AED"/>
+                <circle r="19" fill="#8B5CF6"/>
+                <circle r="10" fill="#23222f"/>
+              </g>
+            </g>
+            <rect x="126" y="162" width="48" height="8" rx="3" fill="#8b7fc0"/>
+            <rect x="104" y="170" width="92" height="7" rx="3.5" fill="#a99df0"/>
+          </svg>
+          <div class="st-wip-title" id="stWipTitle" data-i18n-skip></div>
+          <div class="st-wip-desc" id="stWipDesc" data-i18n-skip></div>
+        </div>
+      </div>
+      <div class="jv-sw-layout" id="jvSwapLayout">
+        <!-- 1. 顶部主要设置栏 -->
+        <div class="jv-sw-configbar" id="jvSwConfigBar">
+          <select class="jv-sw-mode-sel" id="jvSwCfgModeSel" onchange="jvSwSetCfgMode(this.value)" aria-label="配置模式"><option value="auto">自动配置</option><option value="manual">手动配置</option></select>
+          <div class="jv-sw-cfg-auto" id="jvSwCfgAuto">
+            <span class="jv-sw-model-status" id="jvSwModelStatus">⏳ 正在识别硬件与模型…</span>
+            <span class="jv-sw-model-names" id="jvSwModelNames"></span>
+            <button type="button" class="jv-sw-pill warn jv-sw-blink jv-sw-hidden" id="jvSwSwapRecBtn" onclick="jvSwSwitchToRecommended()">可更换推荐模型</button>
+            <button type="button" class="jv-sw-pill danger jv-sw-hidden" id="jvSwGetModelBtn" onclick="jvSwJumpGetModels()">获取模型</button>
+          </div>
+          <div class="jv-sw-cfg-manual jv-sw-hidden" id="jvSwCfgManual">
+            <select id="jvSwManualCkpt" onchange="jvSwOnManualChange()" data-tip="主模型底模（仅排除图像生成模型）"></select>
+            <select id="jvSwManualTe" onchange="jvSwOnManualChange()" data-tip="文本编码器"></select>
+            <select id="jvSwManualLora" onchange="jvSwOnManualChange()" data-tip="LoRA（全部已安装 LoRA 可选）"></select>
+          </div>
+          <select class="jv-sw-mode-sel" id="jvSwPreloadCodecs" onchange="jvSwSyncStatus()" data-tip="编码器预载到主机内存（--preload-codecs）：内存充裕时可加快文本编码；32GB 内存下引擎可能因宿主内存不足自动降级回磁盘。默认与引擎一致（off）。">
+            <option value="">预载：默认</option>
+            <option value="on">预载：开</option>
+            <option value="off">预载：关</option>
+          </select>
+        </div>
+
+        <!-- 2. 双播放器窗口 -->
+        <div class="jv-sw-players">
+          <div class="jv-sw-player jv-dropzone" id="jvSwSrcBox" data-drop="jvSwVid" data-drop-accept="video/*" data-drop-hint="松手导入视频原片">
+            <div class="jv-sw-player-empty" id="jvSwSrcEmpty" onclick="jvSwPickVideo()">
+              <svg viewBox="0 0 68 54" aria-hidden="true"><rect x="3" y="3" width="62" height="48" rx="7"/><path d="M28 19l14 8-14 8V19Z" fill="currentColor" stroke="none"/></svg>
+              <span id="jvSwSrcLbl">视频原片</span>
+              <small id="jvSwSrcHint">上传原片视频，提供镜头、动作、表情与原声。推荐与参考图同比例的清晰片段</small>
+            </div>
+            <video id="jvSwSrcVideo" class="jv-sw-video jv-sw-hidden" muted playsinline controls preload="metadata"></video>
+            <audio id="jvSwSrcAudio" class="jv-sw-hidden" controls preload="metadata" style="width:86%;"></audio>
+            <span class="jv-sw-res-badge jv-sw-hidden" id="jvSwSrcRes"></span>
+            <div class="jv-sw-player-acts jv-sw-hidden" id="jvSwSrcActs">
+              <button type="button" class="jv-sw-hidden" id="jvSwAlignBtn" onclick="jvSwToggleAlign()" title="切换对齐时长 / 原片时长">⏱ 对齐时长</button>
+              <button type="button" onclick="jvSwPickVideo()" title="更换视频">🔄 更换</button>
+              <button type="button" onclick="jvSwClearVideo()" title="关闭视频">✕</button>
+            </div>
+          </div>
+          <div class="jv-sw-player" id="jvSwOutBox">
+            <div class="jv-sw-player-empty jv-dropzone" id="jvSwOutEmpty" data-drop="jvSwPin" data-drop-accept="image/*" data-drop-hint="松手上传首帧画面" onclick="jvSwPickPin()">
+              <svg viewBox="0 0 68 54" aria-hidden="true"><rect x="3" y="3" width="62" height="48" rx="7"/><circle cx="22" cy="20" r="6"/><path d="M8 45l16-18 11 12 9-9 16 15"/></svg>
+              <span id="jvSwOutLbl" data-i18n-key="sp.pinLabelOptional">首帧画面（可选）</span>
+              <small id="jvSwPinHint" data-i18n-key="sp.pinHintOptional">上传图像，锁定首帧画面，避免最终生成视频内的角色替换失败。</small>
+            </div>
+            <img id="jvSwPinImg" class="jv-sw-pin-preview jv-sw-hidden" alt="首帧画面" />
+            <div class="jv-sw-player-acts jv-sw-hidden" id="jvSwPinActs">
+              <button type="button" onclick="jvSwPickPin()" title="更换首帧画面">🔄 更换</button>
+              <button type="button" onclick="jvSwClearPin()" title="清除首帧画面">✕</button>
+            </div>
+            <div class="jv-sw-pv-wrap jv-sw-hidden" id="jvSwPvWrap">
+              <div class="jv-sw-pv-hint" id="jvSwPvHint">正在启动线性预览…</div>
+              <div id="jvSwPvPicBox" class="jv-sw-pv-box"><div id="jvSwPvCanvas" class="jv-sw-pv-canvas"><div id="jvSwPvFrame" class="jv-sw-pv-frame"><canvas id="jvSwPvBitmap"></canvas></div></div></div>
+            </div>
+            <video id="jvSwOutVideo" class="jv-sw-video jv-sw-hidden" muted playsinline controls preload="metadata"></video>
+            <span class="jv-sw-res-badge jv-sw-hidden" id="jvSwOutRes"></span>
+            <div class="jv-sw-player-acts jv-sw-hidden" id="jvSwOutActs">
+              <button type="button" onclick="jvSwSyncPlay()" title="从第一帧开始同步原片与成品">🔗 同步播放</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. 使用帮助（独立容器） + 状态条/进度条（中间，42px，空闲/生成两态） + 运行日志（独立容器） -->
+        <div class="jv-sp-help-row">
+          <button type="button" class="st-sp-help-btn" onclick="stSpOpenGuide()" data-tip="查看当前玩法使用说明"><span class="st-sp-help-ico">📖</span><span data-i18n-key="spGuide.helpBtn">使用帮助</span></button>
+          <div class="jv-ex-prog-bar" id="jvSwProgBar" data-state="idle">
+            <div class="jv-ex-status-row" id="jvSwStatusRow">
+              <span class="jv-sw-status-dot" id="jvSwStatusDot"></span>
+              <span class="txt" id="jvSwStatusText" data-i18n-skip>就绪 · 请上传视频原片与角色参考图</span>
+              <span class="meta" id="jvSwStatusMeta" data-i18n-skip></span>
+            </div>
+            <div class="jv-ex-prog-inner" id="jvSwProgInner">
+              <div class="jv-ex-prog-top">
+                <span class="txt" id="jvSwProgText" data-i18n-skip></span>
+                <span class="pct" id="jvSwProgPct">0%</span>
+              </div>
+              <div class="jv-ex-prog-track"><div class="jv-ex-prog-fill" id="jvSwProgFill"></div></div>
+              <div class="jv-ex-prog-bot">
+                <span class="jv-ex-prog-log" id="jvSwProgLog" data-i18n-skip></span>
+                <span class="jv-ex-prog-time" id="jvSwProgTime"></span>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="st-sp-help-btn jv-ex-log-btn" onclick="jvSwToggleLog()" data-tip="查看运行日志"><span class="st-sp-help-ico">📄</span><span data-i18n-key="ex.logBtnText">运行日志</span></button>
+        </div>
+
+        <!-- 4. 底部提示词输入区 -->
+        <div class="jv-sw-promptbox">
+          <div class="jv-sw-prompt-main">
+            <div class="jv-sw-pic-stack jv-dropzone" id="jvSwPicStack" data-drop="jvSwReplace" data-drop-accept="image/*" data-drop-hint="松手替换主图" onclick="jvSwOnPicClick()" onmouseenter="jvSwThumbsHover(true)" onmouseleave="jvSwThumbsHover(false)">
+              <div class="jv-sw-thumbs jv-dropzone" id="jvSwThumbs" data-drop="jvSwRefs" data-drop-accept="image/*" onclick="event.stopPropagation()" onmouseenter="jvSwThumbsHover(true)" onmouseleave="jvSwThumbsHover(false)"></div>
+              <div class="jv-sw-pic-card c1"><svg viewBox="0 0 36 36"><rect x="3" y="3" width="30" height="30" rx="5"/><circle cx="12" cy="13" r="3"/><path d="M5 28l9-10 6 6 5-5 6 9"/></svg></div>
+              <div class="jv-sw-pic-card c2"><svg viewBox="0 0 36 36"><rect x="3" y="3" width="30" height="30" rx="5"/><circle cx="12" cy="13" r="3"/><path d="M5 28l9-10 6 6 5-5 6 9"/></svg></div>
+              <div class="jv-sw-pic-card c3" id="jvSwPicTop"><svg viewBox="0 0 36 36"><rect x="3" y="3" width="30" height="30" rx="5"/><circle cx="12" cy="13" r="3"/><path d="M5 28l9-10 6 6 5-5 6 9"/></svg><span class="jv-sw-pic-lbl">&lt;Picture 1&gt;</span></div>
+            </div>
+            <div class="jv-sw-prompt-right">
+              <div class="jv-sw-prompt-rich" id="jvSwPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述你想怎么替换角色… 输入 @ 引用素材，多人可写「图1换左边的角色，图2换蓝衣服的角色」" oninput="jvSwPromptRichInput()" onkeydown="jvSwPromptRichKeyDown(event)" onpaste="jvSwPromptRichPaste(event)" onclick="jvSwPromptRichClick(event)" oncopy="jvSwOnPromptCopy(event)" oncut="jvSwOnPromptCopy(event)">把 &lt;Video 1&gt; 里的角色换成 &lt;Picture 1&gt; 里的角色，保留原视频的镜头、背景、动作、光影不变。</div>
+              <textarea id="jvSwPrompt" class="jv-sw-hidden" aria-hidden="true">把 &lt;Video 1&gt; 里的角色换成 &lt;Picture 1&gt; 里的角色，保留原视频的镜头、背景、动作、光影不变。</textarea>
+              <div class="jv-sw-at-pop jv-sw-hidden" id="jvSwAtPop"></div>
+              <div class="jv-sw-tools">
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvSwAssetBtn" onclick="jvSwPop('jvSwPopAssetType')">👤 素材类型：人像</button>
+                  <div class="jv-sw-pop jv-sw-hidden" id="jvSwPopAssetType">
+                    <h4>素材类型</h4>
+                    <div class="jv-sw-opt active" data-val="portrait" onclick="jvSwSetAssetType('portrait')">👤 人像</div>
+                    <div class="jv-sw-opt" data-val="turnaround" onclick="jvSwSetAssetType('turnaround')">🎭 多视图（三视图 / 四视图设定图）</div>
+                  </div>
+                </span>
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvSwNegBtn" onclick="jvSwPop('jvSwPopNeg')">📝 负向提示词</button>
+                  <div class="jv-sw-pop jv-sw-hidden" id="jvSwPopNeg">
+                    <h4>负向提示词</h4>
+                    <textarea id="jvSwNeg" rows="3" placeholder="不希望出现的内容，可留空"></textarea>
+                  </div>
+                </span>
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvSwDurBtn" onclick="jvSwPop('jvSwPopDur')">⌛️ 测试 5s</button>
+                  <div class="jv-sw-pop jv-sw-hidden" id="jvSwPopDur">
+                    <h4>生成时长</h4>
+                    <div class="jv-sw-opt active" data-val="preview_5s" onclick="jvSwSetDur('preview_5s')">⌛️ 测试 5 秒（快速试片）</div>
+                    <div class="jv-sw-opt" id="jvSwDurFullOpt" data-val="full" onclick="jvSwSetDur('full')">🎬 完整视频（跟随原片时长）</div>
+                    <div class="jv-sw-seg-toggle">
+                      <label class="st-switch"><input type="checkbox" id="jvSwAutoSeg" checked onchange="jvSwSyncAutoSeg()" /><span class="st-switch-track"></span><span class="st-switch-label" id="jvSwAutoSegLbl">自动分段</span></label>
+                      <span class="jv-sw-seg-hint" id="jvSwAutoSegHint">完整视频太长时，按视频生成的自动分段规则拆分；关闭则整段一次直出</span>
+                    </div>
+                  </div>
+                </span>
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvSwCanvasBtn" onclick="jvSwPop('jvSwPopCanvas')">🎬 画面设置：原比例 · 原画</button>
+                  <div class="jv-sw-pop wide jv-sw-hidden" id="jvSwPopCanvas">
+                    <h4>比例</h4>
+                    <div class="jv-sw-ratio-grid" id="jvSwRatioGrid">
+                      <button type="button" class="jv-sw-ratio active" data-val="auto" onclick="jvSwSetAspect('auto')"><span class="jv-sw-r-ic"></span>原比例</button>
+                      <button type="button" class="jv-sw-ratio" data-val="21:9" onclick="jvSwSetAspect('21:9')"><span class="jv-sw-r-ic" style="width:20px;height:9px"></span>21:9</button>
+                      <button type="button" class="jv-sw-ratio" data-val="16:9" onclick="jvSwSetAspect('16:9')"><span class="jv-sw-r-ic" style="width:18px;height:10px"></span>16:9</button>
+                      <button type="button" class="jv-sw-ratio" data-val="4:3" onclick="jvSwSetAspect('4:3')"><span class="jv-sw-r-ic" style="width:15px;height:11px"></span>4:3</button>
+                      <button type="button" class="jv-sw-ratio" data-val="1:1" onclick="jvSwSetAspect('1:1')"><span class="jv-sw-r-ic" style="height:12px"></span>1:1</button>
+                      <button type="button" class="jv-sw-ratio" data-val="3:4" onclick="jvSwSetAspect('3:4')"><span class="jv-sw-r-ic" style="width:10px;height:14px"></span>3:4</button>
+                      <button type="button" class="jv-sw-ratio" data-val="9:16" onclick="jvSwSetAspect('9:16')"><span class="jv-sw-r-ic" style="width:8px;height:15px"></span>9:16</button>
+                      <button type="button" class="jv-sw-ratio" data-val="4:5" onclick="jvSwSetAspect('4:5')"><span class="jv-sw-r-ic" style="width:11px;height:14px"></span>4:5</button>
+                      <button type="button" class="jv-sw-ratio" data-val="5:4" onclick="jvSwSetAspect('5:4')"><span class="jv-sw-r-ic" style="width:14px;height:11px"></span>5:4</button>
+                      <button type="button" class="jv-sw-ratio" data-val="custom" onclick="jvSwSetAspect('custom')"><span class="jv-sw-r-ic" style="width:12px;height:12px;border-style:dashed"></span>自定义</button>
+                    </div>
+                    <h4 style="margin-top:10px;" id="jvSwResTitle">清晰度</h4>
+                    <div class="jv-sw-res-grid" id="jvSwResGrid">
+                      <button type="button" class="jv-sw-res active" data-val="auto" onclick="jvSwSetRes('auto')" data-i18n-key="cfg.sw.auto">原画</button>
+                      <button type="button" class="jv-sw-res" data-val="480P" onclick="jvSwSetRes('480P')">480P</button>
+                      <button type="button" class="jv-sw-res" data-val="544P" onclick="jvSwSetRes('544P')">544P</button>
+                      <button type="button" class="jv-sw-res" data-val="640P" onclick="jvSwSetRes('640P')">640P</button>
+                      <button type="button" class="jv-sw-res" data-val="736P" onclick="jvSwSetRes('736P')">736P</button>
+                      <button type="button" class="jv-sw-res" data-val="864P" onclick="jvSwSetRes('864P')">864P</button>
+                      <button type="button" class="jv-sw-res" data-val="1088P" onclick="jvSwSetRes('1088P')">1088P</button>
+                      <button type="button" class="jv-sw-res" data-val="1440P" onclick="jvSwSetRes('1440P')">1440P</button>
+                    </div>
+                    <h4 class="jv-sw-hidden" id="jvSwCustTitle" style="margin-top:10px;">手动宽高</h4>
+                    <div class="jv-sw-cust-row jv-sw-hidden" id="jvSwCustRow">
+                      <input type="number" id="jvSwCustH" min="64" max="4096" step="16" value="1312" oninput="jvSwCustEdit('h')" />
+                      <button type="button" class="jv-sw-swap" onclick="jvSwCustSwap()" title="互换宽高">⇄</button>
+                      <input type="number" id="jvSwCustW" min="64" max="4096" step="16" value="736" oninput="jvSwCustEdit('w')" />
+                      <span class="jv-sw-mp" id="jvSwCustMp">0.97MP</span>
+                    </div>
+                  </div>
+                </span>
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvSwSampBtn" onclick="jvSwPop('jvSwPopSampling')">⚙️采样设置</button>
+                  <div class="jv-sw-pop wide jv-sw-hidden" id="jvSwPopSampling">
+                    <h4>采样设置（自动时按底模与加速 LoRA 匹配）</h4>
+                    <div class="jv-sw-samp-grid">
+                      <div class="jv-sw-field"><label>采样步数（0=自动）</label><input type="number" id="jvSwSteps" min="0" max="60" value="0" oninput="jvSwSyncSampLabel()" /></div>
+                      <div class="jv-sw-field"><label>CFG</label><input type="number" id="jvSwCfg" min="0" max="20" step="0.1" value="1" oninput="jvSwSyncSampLabel()" /></div>
+                      <div class="jv-sw-field"><label>采样器</label><select id="jvSwSampler" onchange="jvSwSyncSampLabel()"><option value="auto">自动</option><option value="lcm">lcm</option><option value="euler">euler</option><option value="dpmpp_2m">dpmpp_2m</option></select></div>
+                      <div class="jv-sw-field"><label>Shift 偏移</label><input type="text" id="jvSwShift" placeholder="留空自动（无官方指导时 12/3）" /></div>
+                      <div class="jv-sw-field"><label>种子（-1=随机）</label><input type="number" id="jvSwSeed" value="-1" /></div>
+                      <div class="jv-sw-field"><label>分段模式</label><select id="jvSwWinMode"><option value="auto">自动</option><option value="off">关闭</option><option value="manual">手动</option></select></div>
+                    </div>
+                    <p style="font-size:10.5px;color:var(--ink-3);margin:8px 0 0;">人物替换与动作迁移均走 Viggle Remake（--remake on）官方 6 步配方，无需 LoRA；动作迁移默认沿用动作视频画幅以保证动作逐帧对齐。</p>
+                  </div>
+                </span>
+                <button type="button" class="jv-sw-tool active-pill" id="jvSwAutoPromptBtn" onclick="jvSwToggleAutoPrompt()">✨ 自动完善提示词</button>
+                <button type="button" class="jv-sw-tool" id="jvSwPreviewPromptBtn" onclick="jvSwPreviewPrompt()">📄预览提示词</button>
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvSwApiBtn" onclick="jvSwOpenApiPop()">🤖 AI 改写</button>
+                  <div class="jv-sw-pop wide jv-sw-hidden" id="jvSwPopApi">
+                    <h4>AI 提示词改写（与提示词强化共用）</h4>
+                    <div class="jv-sw-api-row">
+                      <label class="st-switch"><input type="checkbox" id="jvSwApiEnable" onchange="jvSwApiToggle()" /><span class="st-switch-track"></span><span class="st-switch-label">启用 AI 提示词改写</span></label>
+                      <span id="jvSwApiState" style="font-size:10.5px;color:var(--ink-3);">已关闭 · 使用默认提示词</span>
+                    </div>
+                    <div class="jv-sw-samp-grid">
+                      <div class="jv-sw-field"><label>API 提供商</label><select id="jvSwApiProvider" onchange="jvSwApiProviderChange()"></select></div>
+                      <div class="jv-sw-field"><label>视觉模型（需支持看图）</label><select id="jvSwApiModel" onchange="jvSwApiModelChange()"></select><input type="text" id="jvSwApiModelCustom" class="jv-sw-hidden" placeholder="自定义模型名称" /></div>
+                      <div class="jv-sw-field"><label>Base URL</label><input type="text" id="jvSwApiBase" placeholder="https://.../v1" /></div>
+                      <div class="jv-sw-field"><label>API Key</label><input type="password" id="jvSwApiKey" placeholder="留空沿用已保存 Key" /></div>
+                    </div>
+                    <p class="jv-sw-api-status" id="jvSwApiTestStatus">关闭时不调用任何线上接口；测试通过后可启用 AI 整体改写提示词。</p>
+                    <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px;">
+                      <button type="button" class="jv-sw-tool" id="jvSwApiTestBtn" onclick="jvSwApiTest()">测试连通性</button>
+                      <button type="button" class="jv-sw-tool" style="color:var(--purple);font-weight:700;" id="jvSwApiSaveBtn" onclick="jvSwApiSave()">保存并改写</button>
+                    </div>
+                  </div>
+                </span>
+                <div class="jv-sw-tools-right">
+                  <button type="button" class="jv-sw-gen" id="jvSwGenBtn" onclick="jvSwStart()">开始生成</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 浮动运行日志与提示词预览面板：人物替换 / 动作迁移各自独立 DOM，绝不跨页共用 -->
+          <div class="jv-sw-float jv-sw-log-panel jv-sw-hidden" id="jvSwLogPanel">
+            <div class="jv-sw-float-hd"><span>📄 运行日志 · 人物替换</span><button type="button" onclick="jvSwToggleLog(false)">✕</button></div>
+            <div class="jv-sw-log-info" id="jvSwLogInfo">任务信息 · 等待任务</div>
+            <div class="jv-sw-float-bd" id="jvSwLogBody">暂无运行日志。</div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwPaneEl('jvSwLogBody').textContent=''">清空</button><button type="button" class="primary" onclick="jvSwToggleLog(false)">关闭</button></div>
+          </div>
+          <div class="jv-sw-float jv-sw-prompt-modal jv-sw-hidden" id="jvSwPromptModal">
+            <div class="jv-sw-float-hd"><span>🤖 最终生成提示词 · 人物替换</span><button type="button" onclick="jvSwClosePromptPreview()">✕</button></div>
+            <div class="jv-sw-prompt-status" id="jvSwPromptStatus"><span class="jv-sw-spin"></span><span id="jvSwPromptStatusText">准备就绪</span></div>
+            <div class="jv-sw-float-bd" id="jvSwPromptPreview"></div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwResetPromptDefault()">↩️ 恢复默认</button><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtn" onclick="jvSwRetryRewrite()">🔄 重新改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
+          </div>
+          <div class="jv-sw-float jv-sw-log-panel jv-sw-hidden" id="jvSwLogPanelRemake">
+            <div class="jv-sw-float-hd"><span>📄 运行日志 · 动作迁移</span><button type="button" onclick="jvSwToggleLog(false)">✕</button></div>
+            <div class="jv-sw-log-info" id="jvSwLogInfoRemake">任务信息 · 等待任务</div>
+            <div class="jv-sw-float-bd" id="jvSwLogBodyRemake">暂无运行日志。</div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwPaneEl('jvSwLogBody').textContent=''">清空</button><button type="button" class="primary" onclick="jvSwToggleLog(false)">关闭</button></div>
+          </div>
+          <div class="jv-sw-float jv-sw-prompt-modal jv-sw-hidden" id="jvSwPromptModalRemake">
+            <div class="jv-sw-float-hd"><span>🤖 最终生成提示词 · 动作迁移</span><button type="button" onclick="jvSwClosePromptPreview()">✕</button></div>
+            <div class="jv-sw-prompt-status" id="jvSwPromptStatusRemake"><span class="jv-sw-spin"></span><span id="jvSwPromptStatusTextRemake">准备就绪</span></div>
+            <div class="jv-sw-float-bd" id="jvSwPromptPreviewRemake"></div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwResetPromptDefault()">↩️ 恢复默认</button><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtnRemake" onclick="jvSwRetryRewrite()">🔄 重新改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
+          </div>
+          <div class="jv-sw-float jv-sw-log-panel jv-sw-hidden" id="jvSwLogPanelAvatar">
+            <div class="jv-sw-float-hd"><span>📄 运行日志 · 数字人</span><button type="button" onclick="jvSwToggleLog(false)">✕</button></div>
+            <div class="jv-sw-log-info" id="jvSwLogInfoAvatar">任务信息 · 等待任务</div>
+            <div class="jv-sw-float-bd" id="jvSwLogBodyAvatar">暂无运行日志。</div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwPaneEl('jvSwLogBody').textContent=''">清空</button><button type="button" class="primary" onclick="jvSwToggleLog(false)">关闭</button></div>
+          </div>
+          <div class="jv-sw-float jv-sw-prompt-modal jv-sw-hidden" id="jvSwPromptModalAvatar">
+            <div class="jv-sw-float-hd"><span>🤖 最终生成提示词 · 数字人</span><button type="button" onclick="jvSwClosePromptPreview()">✕</button></div>
+            <div class="jv-sw-prompt-status" id="jvSwPromptStatusAvatar"><span class="jv-sw-spin"></span><span id="jvSwPromptStatusTextAvatar">准备就绪</span></div>
+            <div class="jv-sw-float-bd" id="jvSwPromptPreviewAvatar"></div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="jvSwResetPromptDefault()">↩️ 恢复默认</button><button type="button" onclick="jvSwCopyPromptPreview()">📋 复制提示词</button><button type="button" id="jvSwRetryRewriteBtnAvatar" onclick="jvSwRetryRewrite()">🔄 重新改写</button><button type="button" class="primary" onclick="jvSwClosePromptPreview()">知道了</button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 视频续写独立工作台 ============ -->
+      <div class="st-sp-pane hidden" id="stSpPaneExtend">
+        <!-- 1. 自动 / 手动配置模型 -->
+        <div class="jv-sw-configbar" id="jvExConfigBar">
+          <select class="jv-sw-mode-sel" id="jvExCfgModeSel" onchange="jvExSetCfgMode(this.value)" aria-label="配置模式">
+            <option value="auto" data-i18n-key="ex.cfgAuto">自动配置</option>
+            <option value="manual" data-i18n-key="ex.cfgManual">手动配置</option>
+          </select>
+          <div class="jv-sw-cfg-auto" id="jvExCfgAuto">
+            <span class="jv-sw-model-status" id="jvExModelStatus">⏳ 正在识别硬件与模型…</span>
+            <span class="jv-sw-model-names" id="jvExModelNames"></span>
+            <button type="button" class="jv-sw-pill danger jv-sw-hidden" id="jvExGetModelBtn" onclick="jvExJumpGetModels()" data-i18n-key="ex.getModel">获取模型</button>
+          </div>
+          <div class="jv-sw-cfg-manual jv-sw-hidden" id="jvExCfgManual">
+            <select id="jvExManualCkpt" onchange="jvExOnManualChange()" data-tip="主模型底模"></select>
+            <select id="jvExManualTe" onchange="jvExOnManualChange()" data-tip="文本编码器"></select>
+            <select id="jvExManualLora" onchange="jvExOnManualChange()" data-tip="LoRA"></select>
+          </div>
+          <select class="jv-sw-mode-sel" id="jvExPreloadCodecs" onchange="jvExSyncStatus()" data-tip="编码器预载到主机内存（--preload-codecs）：默认与引擎一致（off）。">
+            <option value="" data-i18n-key="ex.preloadDefault">预载：默认</option>
+            <option value="on" data-i18n-key="ex.preloadOn">预载：开</option>
+            <option value="off" data-i18n-key="ex.preloadOff">预载：关</option>
+          </select>
+        </div>
+
+        <!-- 2. 工具条：方向 / 续写时长 / 分段 / 画面 / 采样 -->
+        <div class="jv-ex-toolbar" id="jvExToolbar">
+          <span class="jv-ex-seg" id="jvExDirSeg">
+            <button type="button" class="jv-ex-seg-btn" data-val="before" onclick="jvExSetDir('before')" data-i18n-key="ex.dirBefore" data-tip="前向续写：从原片开头截取重叠帧，接到新视频结尾（新内容在原片之前，原片窗口显示在右侧）。">前向续写</button>
+            <button type="button" class="jv-ex-seg-btn active" data-val="after" onclick="jvExSetDir('after')" data-i18n-key="ex.dirAfter" data-tip="后向续写：从原片结尾截取重叠帧，接到新视频开头（新内容在原片之后，原片窗口显示在左侧，默认）。">后向续写</button>
+          </span>
+          <span class="jv-ex-dur" data-tip="续写时长：秒与帧互相联动，按 MiniMax-H3 5+17k 相位网格自动对齐。">
+            <span data-i18n-key="ex.durLabel">续写时长</span>
+            <input type="number" id="jvExSeconds" min="1" max="120" step="1" value="5" oninput="jvExOnSeconds()" aria-label="续写秒数" />
+            <span data-i18n-key="ex.sec">秒</span>
+            <span class="jv-ex-dur-eq">⇄</span>
+            <input type="number" id="jvExDurFrames" min="22" max="2885" step="1" value="124" oninput="jvExOnDurFramesInput()" onblur="jvExOnDurFramesBlur()" aria-label="续写帧数" />
+            <span data-i18n-key="ex.frame">帧</span>
+          </span>
+          <span class="jv-ex-seg" id="jvExSegModeSeg">
+            <button type="button" class="jv-ex-seg-btn active" data-val="auto" onclick="jvExSetSegMode('auto')" data-i18n-key="ex.segAuto">自动分段</button>
+            <button type="button" class="jv-ex-seg-btn" data-val="manual" onclick="jvExSetSegMode('manual')" data-i18n-key="ex.segManual">手动分段</button>
+            <button type="button" class="jv-ex-seg-btn" data-val="off" onclick="jvExSetSegMode('off')" data-i18n-key="ex.segOff" data-tip="整段直出：不分段，整段一次生成完成；仅适合短时长或显存充足的情况。">整段直出</button>
+          </span>
+          <span class="jv-sw-tool-wrap" id="jvExSegCountWrap">
+            <button type="button" class="jv-sw-tool jv-ex-tool-btn jv-ex-seg-count is-readonly" id="jvExSegCountBtn" onclick="jvExOnSegCountClick()" data-i18n-skip data-tip="*分段数量：自动分段时按续写时长与显存自动判断（不分段显示整段直出，分段显示分几段）；手动分段时点击可打开分段参数面板，面板改动后这里实时显示分了几段；整段直出模式固定不分段。">整段直出</button>
+            <div class="jv-sw-pop" id="jvExPopManualSeg">
+              <h4 data-i18n-key="ex.segDetailTitle">手动分段参数</h4>
+              <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segFramesLbl">每段帧数</span><b id="jvExSegFramesVal">175</b><button type="button" class="st-win-reset" onclick="jvExResetSegVal('frames')" data-tip="恢复默认 175" aria-label="恢复默认每段帧数">🔄</button></label><input type="range" id="jvExSegFrames" min="73" max="389" step="17" value="175" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segFramesHint">每个生成窗口的长度（帧），越短越省显存</small></div>
+              <div class="jv-ex-slider-row"><label><span data-i18n-key="ex.segOverlapLbl">段间重叠帧数</span><b id="jvExSegOverlapVal">39</b><button type="button" class="st-win-reset" onclick="jvExResetSegVal('overlap')" data-tip="恢复默认 39" aria-label="恢复默认段间重叠帧数">🔄</button></label><input type="range" id="jvExSegOverlap" min="22" max="56" step="17" value="39" oninput="jvExOnManualSeg()" /><small data-i18n-key="ex.segOverlapHint">相邻分段之间衔接的冻结帧数</small></div>
+            </div>
+          </span>
+          <span class="jv-sw-tool-wrap">
+            <button type="button" class="jv-sw-tool jv-ex-tool-btn" id="jvExCanvasBtn" onclick="jvSwPop('jvExPopCanvas')" data-i18n-key="ex.canvasBtn">🎬 画面设置：自动</button>
+            <div class="jv-sw-pop wide jv-sw-hidden" id="jvExPopCanvas">
+              <h4 data-i18n-key="ex.aspectTitle">比例</h4>
+              <div class="jv-sw-ratio-grid" id="jvExRatioGrid">
+                <button type="button" class="jv-sw-ratio active" data-val="auto" onclick="jvExSetAspect('auto')"><span class="jv-sw-r-ic"></span>原比例</button>
+                <button type="button" class="jv-sw-ratio" data-val="16:9" onclick="jvExSetAspect('16:9')"><span class="jv-sw-r-ic" style="width:18px;height:10px"></span>16:9</button>
+                <button type="button" class="jv-sw-ratio" data-val="9:16" onclick="jvExSetAspect('9:16')"><span class="jv-sw-r-ic" style="width:8px;height:15px"></span>9:16</button>
+                <button type="button" class="jv-sw-ratio" data-val="4:3" onclick="jvExSetAspect('4:3')"><span class="jv-sw-r-ic" style="width:15px;height:11px"></span>4:3</button>
+                <button type="button" class="jv-sw-ratio" data-val="3:4" onclick="jvExSetAspect('3:4')"><span class="jv-sw-r-ic" style="width:10px;height:14px"></span>3:4</button>
+                <button type="button" class="jv-sw-ratio" data-val="1:1" onclick="jvExSetAspect('1:1')"><span class="jv-sw-r-ic" style="height:12px"></span>1:1</button>
+                <button type="button" class="jv-sw-ratio" data-val="custom" onclick="jvExSetAspect('custom')"><span class="jv-sw-r-ic" style="width:12px;height:12px;border-style:dashed"></span>自定义</button>
+              </div>
+              <h4 style="margin-top:10px;" data-i18n-key="ex.resTitle">清晰度</h4>
+              <div class="jv-sw-res-grid" id="jvExResGrid">
+                <button type="button" class="jv-sw-res active" data-val="auto" onclick="jvExSetRes('auto')" data-i18n-key="cfg.sw.auto">原画</button>
+                <button type="button" class="jv-sw-res" data-val="480P" onclick="jvExSetRes('480P')">480P</button>
+                <button type="button" class="jv-sw-res" data-val="544P" onclick="jvExSetRes('544P')">544P</button>
+                <button type="button" class="jv-sw-res" data-val="640P" onclick="jvExSetRes('640P')">640P</button>
+                <button type="button" class="jv-sw-res" data-val="736P" onclick="jvExSetRes('736P')">736P</button>
+                <button type="button" class="jv-sw-res" data-val="864P" onclick="jvExSetRes('864P')">864P</button>
+                <button type="button" class="jv-sw-res" data-val="1088P" onclick="jvExSetRes('1088P')">1088P</button>
+                <button type="button" class="jv-sw-res" data-val="1440P" onclick="jvExSetRes('1440P')">1440P</button>
+              </div>
+              <h4 class="jv-sw-hidden" id="jvExCustTitle" style="margin-top:10px;" data-i18n-key="ex.custTitle">手动宽高</h4>
+              <div class="jv-sw-cust-row jv-sw-hidden" id="jvExCustRow">
+                <input type="number" id="jvExCustH" min="64" max="4096" step="16" value="1312" oninput="jvExTargetSize()" />
+                <button type="button" class="jv-sw-swap" onclick="jvExSwapWH()" title="互换宽高">⇄</button>
+                <input type="number" id="jvExCustW" min="64" max="4096" step="16" value="736" oninput="jvExTargetSize()" />
+                <span class="jv-sw-mp" id="jvExCustMp">0.97MP</span>
+              </div>
+            </div>
+          </span>
+          <span class="jv-sw-tool-wrap">
+            <button type="button" class="jv-sw-tool jv-ex-tool-btn" id="jvExSampBtn" onclick="jvSwPop('jvExPopSampling')" data-i18n-key="ex.sampBtn">⚙️ 采样设置：自动</button>
+            <div class="jv-sw-pop wide jv-sw-hidden" id="jvExPopSampling">
+              <h4 data-i18n-key="ex.sampTitle">采样设置（自动时按底模与加速 LoRA 匹配）</h4>
+              <div class="jv-sw-samp-grid">
+                <div class="jv-sw-field"><label data-i18n-key="ex.stepsLbl">采样步数（0=自动）</label><input type="number" id="jvExSteps" min="0" max="60" value="0" oninput="jvExSyncSampLabel()" /></div>
+                <div class="jv-sw-field"><label>CFG</label><input type="number" id="jvExCfg" min="0" max="20" step="0.1" value="1" oninput="jvExSyncSampLabel()" /></div>
+                <div class="jv-sw-field"><label data-i18n-key="ex.samplerLbl">采样器</label><select id="jvExSampler" onchange="jvExSyncSampLabel()"><option value="auto" data-i18n-key="opt.auto">自动</option><option value="lcm">lcm</option><option value="euler">euler</option><option value="dpmpp_2m">dpmpp_2m</option></select></div>
+                <div class="jv-sw-field"><label data-i18n-key="ex.shiftLbl">Shift 偏移</label><input type="text" id="jvExShift" placeholder="留空自动" /></div>
+                <div class="jv-sw-field"><label data-i18n-key="ex.seedLbl">种子（-1=随机）</label><input type="number" id="jvExSeed" value="-1" /></div>
+                <div class="jv-sw-field"><label data-i18n-key="ex.prefixNoiseLbl">冻结前缀加噪增强 (0–0.5)</label><input type="number" id="jvExPrefixNoiseAug" min="0" max="0.5" step="0.01" placeholder="留空关闭 · 如 0.1" data-tip="*给续写冻结的前缀帧注入非对称噪声，减轻衔接处僵硬/接缝感，常用 0.05~0.10；留空关闭。" /></div>
+              </div>
+            </div>
+          </span>
+        </div>
+
+        <!-- 3. 三栏：原片 / 过渡帧示意 / 续写 -->
+        <div class="jv-ex-players" id="jvExPlayers">
+          <div class="jv-sw-player jv-dropzone" id="jvExSrcBox" style="order:1;" data-drop="jvExVid" data-drop-accept="video/*,.safetensors" data-drop-hint="松手导入续写原片视频 / Latent 文件">
+            <div class="jv-sw-player-empty" id="jvExSrcEmpty" onclick="jvExPickVideo()">
+              <svg viewBox="0 0 68 54" aria-hidden="true"><rect x="3" y="3" width="62" height="48" rx="7"/><path d="M28 19l14 8-14 8V19Z" fill="currentColor" stroke="none"/></svg>
+              <span data-i18n-key="ex.srcLabel">视频原片</span>
+              <small data-i18n-key="ex.srcHint">上传要续写的视频；上传后自动变为播放器预览</small>
+            </div>
+            <video id="jvExSrcVideo" class="jv-sw-video jv-sw-hidden" muted playsinline controls preload="metadata"></video>
+            <div class="jv-sw-hidden" id="jvExSrcLatent"></div>
+            <span class="jv-sw-res-badge jv-sw-hidden" id="jvExSrcRes"></span>
+            <div class="jv-sw-player-acts jv-sw-hidden" id="jvExSrcActs">
+              <button type="button" onclick="jvExPickVideo()" data-i18n-key="ex.replace">🔄 更换</button>
+              <button type="button" onclick="jvExClearVideo()" data-i18n-key="ex.clear">✕</button>
+            </div>
+          </div>
+          <div class="jv-ex-bridge" id="jvExBridge" style="order:2;">
+            <div class="jv-ex-bridge-top" data-tip="*参考帧数：截取参考视频并冻结到新视频的帧数（22 / 39 / 56 帧）；22 帧只续写画面，不续写原声。">
+              <div class="jv-ex-bridge-cap" data-i18n-key="ex.refFramesLbl">参考帧数</div>
+              <div class="jv-ex-bridge-hint" data-i18n-key="ex.refFramesHint" data-tip="*参考帧数：截取参考视频并冻结到新视频的帧数（22 / 39 / 56 帧）；22 帧只续写画面，不续写原声。">截取参考视频的过渡帧</div>
+              <span class="jv-ex-seg jv-ex-frames-seg" id="jvExFramesSeg">
+                <button type="button" class="jv-ex-seg-btn" data-val="22" onclick="jvExSetOverlap(22)" data-tip="*22 帧（截取参考视频）：只续写画面，不续写原声。">22</button>
+                <button type="button" class="jv-ex-seg-btn active" data-val="39" onclick="jvExSetOverlap(39)" data-tip="*39 帧（截取参考视频）：约 1.6 秒，可续接原声（默认）。">39</button>
+                <button type="button" class="jv-ex-seg-btn" data-val="56" onclick="jvExSetOverlap(56)" data-tip="*56 帧（截取参考视频）：约 2.3 秒，可续接原声。">56</button>
+              </span>
+              <span class="jv-ex-seg jv-ex-include-seg" id="jvExIncludeSeg" data-tip="*过渡帧是否计入续写时长：包含在内=39 帧含在 124 帧里（实际新内容约 85 帧）；不包含=在 124 帧之外额外加 39 帧（总帧数 163 帧，默认）。">
+                <button type="button" class="jv-ex-seg-btn" data-val="inside" onclick="jvExSetOverlapIncluded(true)" data-i18n-key="ex.ovIncluded">包含在内</button>
+                <button type="button" class="jv-ex-seg-btn active" data-val="outside" onclick="jvExSetOverlapIncluded(false)" data-i18n-key="ex.ovExcluded">不包含</button>
+              </span>
+            </div>
+            <div class="jv-ex-bridge-mid" id="jvExBridgeDir" onclick="jvExSetDir(jvEx.dir === 'after' ? 'before' : 'after')" data-tip="*点击切换前向续写 / 后向续写；箭头朝向表示续写方向，高亮格表示从原片截取并冻结的过渡帧位置。">
+              <svg class="jv-ex-arrow" id="jvExArrow" viewBox="0 0 48 34" aria-hidden="true"><path d="M4 11h26V4l14 13-14 13v-7H4z"/></svg>
+              <div class="jv-ex-film" id="jvExFilm"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="jv-ex-film-cap" id="jvExFilmCap" data-i18n-skip>过渡帧 39 帧 · 原片尾部</div>
+              <div class="jv-ex-film-cap jv-ex-total-cap" id="jvExTotalFramesCap" data-i18n-skip>视频总帧数 163 帧</div>
+            </div>
+            <div class="jv-ex-bridge-bot">
+              <div class="jv-ex-prompt-icon-wrap" id="jvExMediaWrap">
+                <button type="button" class="jv-ex-prompt-icon" id="jvExMediaBtn" onclick="jvExToggleMedia()" data-tip="*素材库（续写页独立，可拖动面板）：点击打开图像 / 视频 / 音频素材，在提示词框输入 @ 引用。">
+                  <svg viewBox="-6 -2 92 92" aria-hidden="true">
+                    <rect x="17" y="8" width="52" height="70" rx="5" transform="rotate(7 43 43)" fill="var(--surface)" stroke="currentColor" stroke-width="1.8" opacity=".5"/>
+                    <rect x="11" y="10" width="52" height="70" rx="5" transform="rotate(-5 37 45)" fill="var(--surface)" stroke="currentColor" stroke-width="1.8" opacity=".72"/>
+                    <rect x="14" y="12" width="54" height="70" rx="5" fill="var(--surface)" stroke="currentColor" stroke-width="2"/>
+                    <rect x="20" y="19" width="24" height="24" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    <circle cx="27" cy="26" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M22 40l7-8 5 5 4-4 5 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+                    <rect x="20" y="46" width="22" height="20" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M28 51l9 5-9 5v-10Z" fill="currentColor"/>
+                    <rect x="45" y="39" width="19" height="19" rx="4" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                    <path d="M52 50v-7l8-2v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="50" cy="51" r="2.2" fill="currentColor"/>
+                    <circle cx="58" cy="49" r="2.2" fill="currentColor"/>
+                    <text x="41" y="77" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">Media</text>
+                  </svg>
+                </button>
+                <div class="jv-ex-media-float jv-sw-hidden" id="jvExMediaFloat" data-drop="jvExMedia" data-drop-accept="image/*,video/*,audio/*" data-drop-hint="松手导入图片 / 视频 / 音频">
+                  <div class="jv-ex-media-hd" id="jvExMediaHd"><span data-i18n-key="ex.assetsTitle">素材库 · 图像 / 视频 / 音频</span>
+                    <button type="button" class="jv-sw-tool" onclick="jvExPickMedia('image')" data-i18n-key="ex.addImage">+ 图片</button>
+                    <button type="button" class="jv-sw-tool" onclick="jvExPickMedia('video')" data-i18n-key="ex.addVideo">+ 视频</button>
+                    <button type="button" class="jv-sw-tool" onclick="jvExPickMedia('audio')" data-i18n-key="ex.addAudio">+ 音频</button>
+                    <label class="st-switch st-pin-capsule" data-tip="*仅注入引用素材：开启后，只有在提示词里用 @ 引用过（Picture N / Video N / Audio N）的素材才会注入引擎；关闭则全部素材都注入。">
+                      <span class="st-switch-label" data-i18n-key="ex.onlyRefFull">仅注入引用素材</span>
+                      <input type="checkbox" id="jvExOnlyRef" checked onchange="jvExRenderAssets()" />
+                      <span class="st-switch-track"></span>
+                    </label>
+                    <button type="button" class="jv-sw-tool" onclick="jvExToggleMedia(false)" data-i18n-key="ex.mediaClose">收起</button>
+                  </div>
+                  <div class="jv-ex-media-grid" id="jvExMediaGrid"></div>
+                </div>
+              </div>
+              <div class="jv-ex-media-label" data-i18n-key="ex.mediaBtnLabel" onclick="jvExToggleMedia()">添加媒体素材</div>
+            </div>
+          </div>
+          <div class="jv-sw-player" id="jvExOutBox" style="order:3;">
+            <div class="jv-sw-player-empty" id="jvExOutEmpty">
+              <svg viewBox="0 0 68 54" aria-hidden="true"><rect x="3" y="3" width="62" height="48" rx="7"/><path d="M28 19l14 8-14 8V19Z" fill="currentColor" stroke="none"/></svg>
+              <span data-i18n-key="ex.outLabel">续写视频</span>
+              <small data-i18n-key="ex.outHint">生成时显示预览，完成后播放成品</small>
+            </div>
+            <div class="jv-sw-pv-wrap jv-ex-pv-stage jv-sw-hidden" id="jvExPvWrap">
+              <div class="jv-sw-pv-hint jv-ex-pv-hint" id="jvExPvHint"><span id="jvExPvHintText" data-i18n-skip></span></div>
+              <div id="jvExPvPicBox" class="jv-sw-pv-box hidden"><div id="jvExPvCanvas" class="jv-sw-pv-canvas"><div id="jvExPvFrame" class="jv-sw-pv-frame"><canvas id="jvExPvBitmap"></canvas></div></div></div>
+            </div>
+            <video id="jvExOutVideo" class="jv-sw-video jv-ex-out-video jv-sw-hidden" muted playsinline controls preload="metadata"></video>
+            <button type="button" class="jv-ex-pv-close jv-sw-hidden" id="jvExCloseOutBtn" onclick="jvExClearOutput()" data-tip="关闭成品视频，恢复预览空态" aria-label="关闭成品视频"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-i18n-key="nb.closePreview">关闭</span></button>
+            <span class="jv-sw-res-badge jv-sw-hidden" id="jvExOutRes"></span>
+            <div class="jv-sw-player-acts jv-sw-hidden" id="jvExOutActs">
+              <button type="button" onclick="jvExClearOutput()" data-i18n-key="ex.clearOut">✕</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. 使用帮助（独立容器） + 状态条/进度条（中间，42px） + 运行日志（独立容器） -->
+        <div class="jv-sp-help-row">
+          <button type="button" class="st-sp-help-btn" onclick="stSpOpenGuide()" data-tip="查看当前玩法使用说明"><span class="st-sp-help-ico">📖</span><span data-i18n-key="spGuide.helpBtn">使用帮助</span></button>
+          <div class="jv-ex-prog-bar" id="jvExProgBar" data-state="idle">
+            <div class="jv-ex-status-row" id="jvExStatusRow">
+              <span class="jv-ex-status-dot" id="jvExStatusDot"></span>
+              <span class="txt" id="jvExStatusText" data-i18n-skip>就绪 · 请上传续写原片视频</span>
+              <span class="meta" id="jvExStatusMeta"></span>
+            </div>
+            <div class="jv-ex-prog-inner" id="jvExProgInner">
+              <div class="jv-ex-prog-top">
+                <span class="txt" id="jvExProgText" data-i18n-skip>就绪 · 请上传续写原片视频</span>
+                <span class="pct" id="jvExProgPct">0%</span>
+              </div>
+              <div class="jv-ex-prog-track"><div class="jv-ex-prog-fill" id="jvExProgFill"></div></div>
+              <div class="jv-ex-prog-bot">
+                <span class="jv-ex-prog-log" id="jvExProgLog"></span>
+                <span class="jv-ex-prog-time" id="jvExProgTime"></span>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="st-sp-help-btn jv-ex-log-btn" onclick="jvExToggleLog()" data-tip="查看运行日志"><span class="st-sp-help-ico">📄</span><span data-i18n-key="ex.logBtnText">运行日志</span></button>
+        </div>
+
+        <!-- 5. 提示词框：@ 引用媒体素材 -->
+        <div class="jv-sw-promptbox" id="jvExPromptBox">
+          <div class="jv-sw-prompt-main">
+            <div class="jv-sw-prompt-right">
+              <div class="jv-sw-prompt-rich" id="jvExPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述续写的新画面… 输入 @ 或 TRY 引用已添加的图像 / 视频 / 音频素材（留空也可直接生成）" oninput="jvExPromptRichInput()" onkeydown="jvExPromptRichKeyDown(event)" onpaste="jvExPromptRichPaste(event)" onclick="jvExPromptRichClick(event)" oncopy="jvExOnPromptCopy(event)" oncut="jvExOnPromptCopy(event)">从 &lt;Video 1&gt; 结尾自然延续：黑色长发、红色皮夹克的同一位年轻女性在同一条走廊与相同光线下继续向前走，身份、服装、场景与镜头方向保持一致，不新增人物，动作与 &lt;Video 1&gt; 不重复。</div>
+              <textarea id="jvExPrompt" class="jv-sw-hidden" aria-hidden="true">从 &lt;Video 1&gt; 结尾自然延续：黑色长发、红色皮夹克的同一位年轻女性在同一条走廊与相同光线下继续向前走，身份、服装、场景与镜头方向保持一致，不新增人物，动作与 &lt;Video 1&gt; 不重复。</textarea>
+              <div class="jv-sw-at-pop jv-sw-hidden" id="jvExAtPop"></div>
+              <div class="jv-sw-tools">
+                <button type="button" class="jv-sw-tool" id="jvExAiBtn" onclick="jvExOpenAiExpand()" data-i18n-key="ex.aiPrompt">✦ AI 提示词强化</button>
+                <button type="button" class="jv-sw-tool" id="jvExSixTplBtn" onclick="jvExInsertTpl('six')" data-i18n-key="ex.sixTpl">六段式模板</button>
+                <button type="button" class="jv-sw-tool" id="jvExSimpleTplBtn" onclick="jvExInsertTpl('simple')" data-i18n-key="ex.simpleTpl">简易模板</button>
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvExNegBtn" onclick="jvSwPop('jvExPopNeg')" data-i18n-key="ex.negBtn">📝 负向提示词</button>
+                  <div class="jv-sw-pop jv-sw-hidden" id="jvExPopNeg">
+                    <h4 data-i18n-key="ex.negTitle">负向提示词</h4>
+                    <textarea id="jvExNeg" rows="3" placeholder="不希望出现的内容，可留空"></textarea>
+                  </div>
+                </span>
+                <span class="jv-sw-tool-wrap">
+                  <button type="button" class="jv-sw-tool" id="jvExPreviewPromptBtn" onclick="jvSwPop('jvExPopPromptPreview')" data-i18n-key="ex.previewPrompt">📄 预览提示词</button>
+                  <div class="jv-sw-pop wide jv-sw-hidden" id="jvExPopPromptPreview">
+                    <h4 data-i18n-key="ex.previewPromptTitle">最终生成提示词</h4>
+                    <div id="jvExPromptPreview" style="font-size:11.5px;line-height:1.6;white-space:pre-wrap;color:var(--ink-2);max-height:220px;overflow-y:auto;"></div>
+                  </div>
+                </span>
+                <div class="jv-sw-tools-right">
+                  <button type="button" class="jv-sw-gen" id="jvExGenBtn" onclick="jvExStart()" data-i18n-skip>开始生成</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="jv-sw-float jv-sw-log-panel jv-sw-hidden" id="jvExLogPanel">
+            <div class="jv-sw-float-hd"><span data-i18n-key="ex.logTitle">📄 运行日志 · 视频续写</span><button type="button" onclick="jvExToggleLog(false)">✕</button></div>
+            <div class="jv-sw-log-info" id="jvExLogInfo">任务信息 · 等待任务</div>
+            <div class="jv-sw-float-bd" id="jvExLogBody">暂无运行日志。</div>
+            <div class="jv-sw-float-ft"><button type="button" onclick="document.getElementById('jvExLogBody').textContent=''" data-i18n-key="ex.logClear">清空</button><button type="button" class="primary" onclick="jvExToggleLog(false)" data-i18n-key="ex.logClose">关闭</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+

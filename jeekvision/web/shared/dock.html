@@ -1,0 +1,30 @@
+<div class="jv-scroll-dock" id="jvScrollDock" title="拖动手柄可左右移动 · 双击手柄收起 · 点击箭头快速到顶/到底">
+  <!-- 折叠圆 J：就在工具条内部，折叠时其它子项淡出、它淡入；双击圆展开 -->
+  <span class="jv-dock-fold-j" id="jvDockFoldJ" title="双击展开面板"><svg viewBox="370 280 1060 1240" xmlns="http://www.w3.org/2000/svg"><path d="M898 1221q-103 0-155.5-40T690 1051v-84q0-31-22-53t-53-22H466q-31 0-53 22t-22 53v48q0 58 16.5 120t55.5 127t95 115.5t144.5 83T898 1493t195.5-32.5t144.5-83t94.5-115.5t55-127t16.5-120V374q0-31-21.5-53t-52.5-22h-149q-31 0-53 22t-22 53v677q0 90-52.5 130T898 1221z"/></svg></span>
+  <span class="jv-dock-grip" id="jvDockGrip" title="按住左右拖动 · 双击收起为圆形"><svg viewBox="0 0 16 16"><circle cx="5" cy="3" r="1.3"/><circle cx="11" cy="3" r="1.3"/><circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="13" r="1.3"/><circle cx="11" cy="13" r="1.3"/></svg></span>
+  <button type="button" class="jv-dock-btn" onclick="jvScrollTo('top')" title="快速回到顶部" aria-label="回到顶部"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+  <button type="button" class="jv-dock-btn" onclick="jvScrollTo('bottom')" title="快速翻到底部" aria-label="翻到底部"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  <!-- 随机种子区：shuffle 独占整行高度 + 5 位液晶屏，下方 − / ⭕️ / + -->
+  <div class="jv-dock-seed" id="jvDockSeed">
+    <span class="jv-dock-seed-ico" title="随机种子：当前数值决定本次生成的画面；点右侧液晶屏可手动输入，下方 −/+ 微调，⭕️ 设为每次随机"><svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M16.22 2.58V5h-.75c-.6 0-1.16.26-1.54.72L10 10.44 6.07 5.72C5.69 5.26 5.13 5 4.53 5H2v2h2.53l4.17 5-4.17 5H2v2h2.53c.6 0 1.16-.26 1.54-.72L15.47 7h.75v2.42c0 .48.56.75.94.45L22 6l-4.84-3.87a.58.58 0 0 0-.94.45"></path><path d="M16.22 14.58V17h-.75l-2.86-3.44-1.3 1.56 2.63 3.16c.38.46.94.72 1.54.72h.75v2.42c0 .48.56.75.94.45L22.01 18l-4.84-3.87a.58.58 0 0 0-.94.45Z"></path></svg></span>
+    <div class="jv-dock-seed-right">
+      <div class="jv-dock-seed-top">
+        <div class="jv-dock-seed-val" id="jvDockSeedVal" title="">
+          <span class="jv-dock-seed-px" id="jvDockSeedPx"></span>
+        </div>
+      </div>
+      <div class="jv-dock-seed-ops">
+        <button type="button" class="jv-dock-seed-op" id="jvDockSeedMinus" title="种子 −1" aria-label="种子减一">−</button>
+        <button type="button" class="jv-dock-seed-op rnd" id="jvDockSeedRnd" title="设为随机(-1)" aria-label="设为随机">⭕️</button>
+        <button type="button" class="jv-dock-seed-op" id="jvDockSeedPlus" title="种子 +1" aria-label="种子加一">+</button>
+      </div>
+    </div>
+  </div>
+  <!-- 释放模型和缓存 / 智能加速：均在开始生成胶囊左边。 -->
+  <button type="button" class="jv-dock-btn" id="jvDockCleanProgramBtn" onclick="jvDockCleanProgram()" title="释放模型和缓存：清理本程序临时缓存并回收内存" aria-label="释放模型和缓存"><svg viewBox="0 0 48 48"><path fill-rule="evenodd" clip-rule="evenodd" d="M20 5.91406H28V13.9141H43V21.9141H5V13.9141H20V5.91406Z" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 40H40V22H8V40Z" stroke-width="4" stroke-linejoin="round"/><path d="M16 39.8976V33.9141" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 39.8977V33.8977" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 39.8976V33.9141" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 40H36" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button type="button" class="jv-dock-btn accel" id="jvDockCleanSystemBtn" onclick="jvDockCleanSystem()" title="智能加速：临时腾出可用内存，程序再次访问时可能短暂卡顿" aria-label="智能加速"><svg viewBox="0 0 48 48"><path d="M20.906 6.06267L22.3359 5.1094C23.3436 4.4376 24.6564 4.4376 25.6641 5.1094L27.094 6.06267C32.658 9.77199 36 16.0166 36 22.7037V33H12V22.7037C12 16.0166 15.342 9.77199 20.906 6.06267Z" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="20" r="6" stroke-width="4"/><path d="M12 22L6 28.2174V33H42V28.2174L36 22" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 38V44" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 40V42" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 40V42" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <!-- 开始生成：蓝色胶囊。运行视窗入口已移到顶栏系统监控行。 -->
+  <button type="button" class="jv-dock-gen" id="jvDockGenBtn" onclick="jvDockGenerate(event)" data-tip="按当前参数开始生成" aria-label="开始生成"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>开始生成</button>
+</div>
+<!-- 种子漫画气泡（body 层，避免被折叠隐藏） -->
+<div class="jv-seed-bubble" id="jvSeedBubble"><span id="jvSeedBubbleText"></span><input type="text" id="jvSeedBubbleInput" inputmode="numeric" style="display:none" /></div>

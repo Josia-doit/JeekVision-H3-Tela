@@ -1,0 +1,57 @@
+<!-- ========================================================================= -->
+<!-- 统一工作台（主工作区）                                                  -->
+<!-- ========================================================================= -->
+<div class="jv-shell" id="jvShell">
+  <!-- LEFT NAV: upper = work pages, lower = management -->
+  <aside class="st-nav" id="stNav">
+    <div class="st-nav-group">
+      <div class="st-nav-cap">创作</div>
+      <button class="st-nav-btn active" data-page="newbie" onclick="stSwitchPage('newbie')">
+        <svg viewBox="0 0 24 24"><path d="M12 11.2c2.9 0 5.6 2.2 5.6 5 0 2.4-2.1 3.9-5.6 3.9s-5.6-1.5-5.6-3.9c0-2.8 2.7-5 5.6-5z"/><ellipse cx="5.6" cy="8.6" rx="2.05" ry="2.6" transform="rotate(-18 5.6 8.6)"/><ellipse cx="9.6" cy="5.4" rx="2.05" ry="2.7" transform="rotate(-8 9.6 5.4)"/><ellipse cx="14.4" cy="5.4" rx="2.05" ry="2.7" transform="rotate(8 14.4 5.4)"/><ellipse cx="18.4" cy="8.6" rx="2.05" ry="2.6" transform="rotate(18 18.4 8.6)"/></svg>
+        <span data-i18n-key="nav.newbie">新手模式</span>
+      </button>
+      <button class="st-nav-btn" data-page="special" onclick="swOpen('ref2va')">
+        <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z"/></svg>
+        <span data-i18n-key="nav.swap">其他玩法</span>
+      </button>
+      <button class="st-nav-btn" data-page="video" onclick="stSwitchPage('video')">
+        <svg viewBox="0 0 24 24"><path d="M12 2.8 21 7.6l-9 4.8-9-4.8z"/><path d="M3 11.8l9 4.8 9-4.8"/><path d="M3 16l9 4.8 9-4.8"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/><circle cx="7" cy="18.3" r="1" fill="currentColor" stroke="none"/><circle cx="17" cy="18.3" r="1" fill="currentColor" stroke="none"/></svg>
+        <span data-i18n-key="nav.video">专业模式</span>
+      </button>
+      <button class="st-nav-btn" data-page="image" onclick="stSwitchPage('image')">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.6"/><path d="M4 18l5-5 3.5 3.5L16 13l4 5"/></svg>
+        <span data-i18n-key="nav.image">图像生成</span>
+      </button>
+      <button class="st-nav-btn" id="stNavUpscale" data-page="upscale" onclick="stSwitchPage('upscale')">
+        <svg viewBox="0 0 24 24"><path d="M8 3H3v5M3 3l6.5 6.5M16 21h5v-5M21 21l-6.5-6.5"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+        <span data-i18n-key="nav.upscale">超分放大</span>
+      </button>
+      <button class="st-nav-btn" data-page="assets" onclick="stSwitchPage('assets')">
+        <svg viewBox="0 0 24 24"><path d="M4 6h5l2 2h9v11H4z"/><path d="M4 10h16"/></svg>
+        <span data-i18n-key="nav.assets">资产库</span>
+      </button>
+    </div>
+    <div class="st-nav-group">
+      <div class="st-nav-cap">管理</div>
+      <button class="st-nav-btn" id="stNavLogs" data-page="logs" onclick="stSwitchPage('logs')">
+        <svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/></svg>
+        <span data-i18n-key="nav.logs">运行日志</span>
+      </button>
+      <button class="st-nav-btn" onclick="openEnvWizard(true)">
+        <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3-3a6 6 0 0 1-7.9 7.9l-6.4 6.4a2 2 0 0 1-2.8-2.8l6.4-6.4a6 6 0 0 1 7.9-7.9z"/></svg>
+        <span data-i18n-key="nav.env">环境管理</span>
+      </button>
+      <button class="st-nav-btn" onclick="openModal('modelsModal')">
+        <svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>
+        <span data-i18n-key="nav.models">模型管理</span>
+      </button>
+      <button class="st-nav-btn" onclick="openModal('settingsModal')">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.12.38.35.7.66.94.3.23.67.36 1.05.36H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+        <span data-i18n-key="nav.settings">设置</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- CENTER: pages -->
+  <main class="st-main" id="stMain">
+

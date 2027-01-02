@@ -1,0 +1,248 @@
+    <!-- ============ BEGINNER ONE-PAGE STUDIO ============ -->
+    <div class="st-page active" id="stPageNewbie">
+      <div class="jv-nb-studio">
+        <!-- LEFT: Composer -->
+        <div class="jv-nb-card">
+          <div class="jv-nb-left-scroll">
+            <div class="jv-nb-head">
+              <div>
+                <h2 class="jv-nb-title" data-i18n-key="nb.title">新手模式</h2>
+                <p class="jv-nb-sub" data-i18n-key="nb.subtitle">新手模式大部分参数自动设置，完整参数配置请使用专业模式。</p>
+              </div>
+            </div>
+
+            <!-- 第一层：选择生成方式 -->
+            <div class="jv-nb-card-sec">
+              <div class="jv-nb-modes">
+                <button type="button" class="jv-nb-mode active" data-mode="t2v" onclick="jvNbSetMode('t2v')">
+                  <span class="jv-nb-mode-ico"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h10M5 18h6"/><path d="M16 16l4 3-4 3" transform="translate(0,-2)"/></svg></span>
+                  <b data-i18n-key="nb.modeT2v">文生视频</b>
+                  <small data-i18n-key="nb.modeT2vDesc">纯文字直接生成</small>
+                </button>
+                <button type="button" class="jv-nb-mode" data-mode="fl2v" onclick="jvNbSetMode('fl2v')">
+                  <span class="jv-nb-mode-ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7" height="14" rx="1.5"/><rect x="14" y="5" width="7" height="14" rx="1.5"/><path d="M11.5 12h1"/></svg></span>
+                  <b data-i18n-key="nb.modeFl2v">首尾帧生视频</b>
+                  <small data-i18n-key="nb.modeFl2vDesc">指定首尾画面过渡</small>
+                </button>
+                <button type="button" class="jv-nb-mode" data-mode="ref2v" onclick="jvNbSetMode('ref2v')">
+                  <span class="jv-nb-mode-ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="12" height="12" rx="2"/><path d="M7 20h11a2 2 0 0 0 2-2V9"/><circle cx="8" cy="8" r="1.2"/><path d="M4 14l3-3 3 3 2-2 2 2"/></svg></span>
+                  <b data-i18n-key="nb.modeRef2v">参考生视频</b>
+                  <small data-i18n-key="nb.modeRef2vDesc">参考人物或风格</small>
+                </button>
+              </div>
+            </div>
+
+            <!-- 第二层：模型配置（自动 / 手动 + 画质 / 速度） -->
+            <div class="jv-nb-card-sec">
+              <div class="jv-nb-model-hd">
+                <div class="jv-nb-model-switches">
+                  <div class="jv-nb-pill-switch" id="jvNbAutoManSwitch">
+                    <button type="button" data-val="auto" class="active" onclick="jvNbSetConfigMode('auto')" data-i18n-key="nb.autoSetModel" data-tip="根据显卡显存、画质/速度偏好和当前玩法，自动挑选底座、CLIP、LoRA 与精度。">自动设置</button>
+                    <button type="button" data-val="manual" onclick="jvNbSetConfigMode('manual')" data-i18n-key="nb.manualSetModel" data-tip="自行选择主模型、CLIP、LoRA 与精度；适合已熟悉模型搭配的用户。">手动设置</button>
+                  </div>
+                  <div class="jv-nb-pill-switch" id="jvNbPrioritySwitch">
+                    <button type="button" data-val="quality" onclick="jvNbSetPriority('quality')" data-i18n-key="nb.speedQuality">画质优先</button>
+                    <button type="button" data-val="speed" class="active" onclick="jvNbSetPriority('speed')" data-i18n-key="nb.speedFirst">速度优先</button>
+                  </div>
+                  <button type="button" class="jv-nb-pill-get jv-nb-hide" id="jvNbGetModelBtn" onclick="jvNbGetMissingModels()" data-i18n-key="nb.getModel">获取模型</button>
+                </div>
+              </div>
+              <div class="jv-nb-plan-card" id="jvNbPlanCard" data-i18n-skip></div>
+            </div>
+
+            <!-- 基本设置 -->
+            <div class="jv-nb-card-sec jv-nb-basic-card">
+              <div class="jv-nb-field">
+                <div class="jv-nb-lbl" data-i18n-key="nb.duration" data-tip="设置生成视频的时长，可选 3 / 5 / 8 / 10 / 15 秒；越长耗时和显存占用越高。">视频时长</div>
+                <div class="jv-nb-seg" id="jvNbDurSeg">
+                  <button type="button" data-val="3" onclick="jvNbSetSeconds(3)">3s</button>
+                  <button type="button" data-val="5" class="active" onclick="jvNbSetSeconds(5)">5s</button>
+                  <button type="button" data-val="8" onclick="jvNbSetSeconds(8)">8s</button>
+                  <button type="button" data-val="10" onclick="jvNbSetSeconds(10)">10s</button>
+                  <button type="button" data-val="15" onclick="jvNbSetSeconds(15)">15s</button>
+                </div>
+              </div>
+              <div class="jv-nb-field">
+                <div class="jv-nb-lbl" data-tip="设置成片宽高比，默认 16:9，可选 16:9 / 9:16 / 1:1 / 4:3 / 3:4。" data-i18n-key="nb.aspect">画面比例</div>
+                <div class="jv-nb-seg" id="jvNbRatioSeg">
+                  <button type="button" data-val="16:9" class="active" onclick="jvNbSetAspect('16:9')">16:9</button>
+                  <button type="button" data-val="9:16" onclick="jvNbSetAspect('9:16')">9:16</button>
+                  <button type="button" data-val="1:1" onclick="jvNbSetAspect('1:1')">1:1</button>
+                  <button type="button" data-val="4:3" onclick="jvNbSetAspect('4:3')">4:3</button>
+                  <button type="button" data-val="3:4" onclick="jvNbSetAspect('3:4')">3:4</button>
+                </div>
+              </div>
+              <div class="jv-nb-field">
+                <div class="jv-nb-lbl" data-i18n-key="nb.quality" data-tip="设置成片像素总量（MP，百万像素）；越高画面越清晰，但生成越慢、越吃显存。">清晰度</div>
+                <div class="jv-nb-seg" id="jvNbQualitySeg">
+                  <button type="button" data-val="0.5" onclick="jvNbSetQuality('0.5')">0.5 MP</button>
+                  <button type="button" data-val="0.8" onclick="jvNbSetQuality('0.8')">0.8 MP</button>
+                  <button type="button" data-val="1.0" class="active" onclick="jvNbSetQuality('1.0')">1.0 MP</button>
+                  <button type="button" data-val="1.5" onclick="jvNbSetQuality('1.5')">1.5 MP</button>
+                </div>
+              </div>
+              <div class="jv-nb-param-grid">
+                <div class="jv-nb-param-box">
+                  <span class="jv-nb-param-lbl" data-i18n-key="nb.cfgLbl" data-tip="CFG（无分类器引导）控制画面贴合提示词的强度；使用加速 LoRA 时建议 1.0，此时负向提示词不生效。">CFG</span>
+                  <div class="jv-nb-pill-switch" id="jvNbCfgMode">
+                    <button type="button" data-val="auto" class="active" onclick="jvNbSetCfgMode('auto')" data-i18n-key="nb.autoVal" data-tip="自动：固定 CFG = 1，配合加速 LoRA 最稳、最快。">自动</button>
+                    <button type="button" data-val="manual" onclick="jvNbSetCfgMode('manual')" data-i18n-key="nb.manualVal" data-tip="手动：自行调整 CFG 数值（步进 1）；大于 1 时负向提示词才生效。">手动</button>
+                  </div>
+                  <input type="number" class="jv-nb-num-inp" id="jvNbCfgInp" value="1" min="1" max="10" step="1" readonly oninput="jvNbOnCfgInput()" data-tip="CFG 越高越贴合提示词，但过高可能过饱和或僵硬；加速 LoRA 下建议保持 1.0（负向提示词需 CFG > 1 才生效）。" />
+                </div>
+                <div class="jv-nb-param-box">
+                  <span class="jv-nb-param-lbl" data-i18n-key="nb.stepsShort" data-tip="步数是去噪采样次数：越少越快，越多细节越稳；自动会按当前加速 LoRA 选用推荐步数。">步数</span>
+                  <div class="jv-nb-pill-switch" id="jvNbStepsMode">
+                    <button type="button" data-val="auto" class="active" onclick="jvNbSetStepsMode('auto')" data-i18n-key="nb.autoVal" data-tip="自动：按当前加速 LoRA 使用推荐步数（如 6 步加速配 6 步），省时且稳定。">自动</button>
+                    <button type="button" data-val="manual" onclick="jvNbSetStepsMode('manual')" data-i18n-key="nb.manualVal" data-tip="手动：自行设定采样步数（1~50）；步数越多越慢，低于加速 LoRA 推荐值可能细节不足。">手动</button>
+                  </div>
+                  <input type="number" class="jv-nb-num-inp" id="jvNbStepsInp" value="6" min="1" max="50" step="1" readonly oninput="jvNbOnStepsInput()" data-tip="去噪采样步数：自动模式按当前加速 LoRA 显示推荐值；切到手动后可自行调整（步进 1）。" />
+                </div>
+              </div>
+              <div class="jv-nb-pill-switch" id="jvNbAudioSwitch" style="align-self:stretch;">
+                <button type="button" data-val="sound" style="flex:1;" onclick="jvNbSetAudioMode('sound')" data-i18n-key="nb.soundVideo" data-tip="有声视频（自动）：由引擎按提示词原生生成与画面同步的声音；提示词未写对白/配乐时，模型可能自行补出人声或配乐。想要纯音效请选「仅环境音效」。">有声视频</button>
+                <button type="button" data-val="ambient" class="active" style="flex:1;" onclick="jvNbSetAudioMode('ambient')" data-i18n-key="nb.ambientAudio" data-tip="仅环境音效：按官方三段式规范提示词，只生成画面内的自然音效（脚步声、衣物摩擦、雨声等），无对白、无配乐；提示词里写了台词则照常说话。">仅环境音效</button>
+                <button type="button" data-val="silent" style="flex:1;" onclick="jvNbSetAudioMode('silent')" data-i18n-key="nb.silentVideo" data-tip="无声视频：完全不生成音轨（--audio none），出片更快、占用更低。">无声视频</button>
+              </div>
+            </div>
+
+            <!-- 智能分段与只读时间轴（独立卡片） -->
+            <div class="jv-nb-card-sec jv-nb-seg-card">
+              <div class="jv-nb-pill-switch" id="jvNbSegSwitch" style="align-self:stretch;">
+                <button type="button" data-val="on" class="active" style="flex:1;" onclick="jvNbSetAutoSeg(true)" data-i18n-key="nb.autoSegLbl" data-tip="智能分段：仅按时长、清晰度与显存自动拆窗依次生成再衔接，更稳且不易爆显存，不接受手动分窗。">智能分段</button>
+                <button type="button" data-val="off" style="flex:1;" onclick="jvNbSetAutoSeg(false)" data-i18n-key="nb.fullPass" data-tip="整段直出：一次采样生成完整视频，画面更连贯；显存不足或时长较长时可能失败。">整段直出</button>
+              </div>
+              <div class="jv-nb-tl" id="jvNbTimeline" data-i18n-skip></div>
+            </div>
+
+
+          </div>
+        </div>
+
+        <!-- RIGHT STACK: Preview Card + Prompt Card (separate cards) -->
+        <div class="jv-nb-right-stack">
+          <div class="jv-nb-card jv-nb-stage-card">
+          <div class="jv-nb-stage-body">
+            <div class="jv-nb-canvas-wrap" id="jvNbCanvasWrap">
+              <!-- Idle empty state -->
+              <div class="jv-nb-idle" id="jvNbIdleBox">
+                <div class="jv-nb-idle-orb"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="14" height="14" rx="2.5"/><path d="M16.5 10l5-3v10l-5-3z"/></svg></div>
+                <h3 data-i18n-key="nb.idleTitle">你的下一段精彩视频，从这里开始</h3>
+                <p data-i18n-key="nb.idleDesc">在右下角写一句画面描述、点媒体图标上传参考素材、选好时长即可生成；模型、加速 LoRA、精度与显存调度全部自动完成。</p>
+                <div class="jv-nb-idle-spec" id="jvNbIdleSpec" data-i18n-skip></div>
+                <div class="jv-nb-idle-steps">
+                  <span data-i18n-key="nb.idleStep1">传素材</span><i>→</i><span data-i18n-key="nb.idleStep2">写提示词</span><i>→</i><span data-i18n-key="nb.idleStep3">点生成</span>
+                </div>
+                <div class="jv-nb-mode-guide" id="jvNbModeGuide" data-i18n-skip></div>
+              </div>
+              <!-- Live generation preview -->
+              <div class="jv-nb-pv-wrap jv-nb-hide" id="jvNbPvWrap">
+                <div class="jv-nb-pv-canvas" id="jvNbPvCanvas">
+                  <div class="jv-nb-pv-hint" id="jvNbPvHint">
+                    <div class="jv-nb-spinner"></div>
+                    <div id="jvNbPvHintText" data-i18n-skip></div>
+                  </div>
+                  <div class="jv-nb-pv-picbox hidden" id="jvNbPvPicBox">
+                    <div class="jv-nb-pv-frame" id="jvNbPvFrame"><canvas class="jv-nb-pv-bitmap hidden" id="jvNbPvBitmap"></canvas></div>
+                  </div>
+                </div>
+              </div>
+              <!-- Finished video -->
+              <video class="jv-nb-video hidden" id="jvNbOutVideo" controls playsinline preload="metadata"></video>
+              <!-- Error card -->
+              <div class="jv-nb-error-box jv-nb-hide" id="jvNbErrorBox" data-i18n-skip>
+                <h4 id="jvNbErrorTitle"></h4>
+                <div class="jv-nb-error-text" id="jvNbErrorText"></div>
+                <div class="jv-nb-error-acts">
+                  <button type="button" class="primary" onclick="jvNbRetry()" id="jvNbRetryBtn"></button>
+                  <button type="button" onclick="stSwitchPage('logs')" id="jvNbLogsBtn"></button>
+                </div>
+              </div>
+              <!-- Bottom progress overlay -->
+              <div class="jv-nb-prog-overlay jv-nb-hide" id="jvNbProgOverlay" data-i18n-skip>
+                <div class="jv-nb-prog-top">
+                  <span class="txt" id="jvNbProgText"></span>
+                  <span class="pct" id="jvNbProgPct">0%</span>
+                </div>
+                <div class="jv-nb-prog-track"><div class="jv-nb-prog-fill" id="jvNbProgFill"></div></div>
+                <div class="jv-nb-prog-bot">
+                  <span class="jv-nb-prog-log" id="jvNbProgLog"></span>
+                  <span class="jv-nb-prog-time" id="jvNbProgTime"></span>
+                </div>
+              </div>
+              <!-- Floating stage actions (only when finished) -->
+              <div class="jv-nb-stage-acts jv-nb-hide" id="jvNbStageActs">
+                <a class="jv-nb-act-btn" id="jvNbDlBtn" href="#" download>
+                  <svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4-4m4 4l4-4M5 19h14"/></svg><span data-i18n-key="nb.download">下载视频</span>
+                </a>
+                <button type="button" class="jv-nb-act-btn" onclick="jvNbFullscreen()">
+                  <svg viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg><span data-i18n-key="nb.fullscreen">全屏播放</span>
+                </button>
+                <button type="button" class="jv-nb-act-btn" onclick="stSwitchPage('assets')">
+                  <svg viewBox="0 0 24 24"><path d="M4 6h5l2 2h9v11H4z"/><path d="M4 10h16"/></svg><span data-i18n-key="nb.toAssets">资产库查看</span>
+                </button>
+                <button type="button" class="jv-nb-act-btn" onclick="jvNbCloseStageVideo()" data-tip="关闭成品视频，恢复初始的没有预览的状态" aria-label="关闭成品视频">
+                  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span data-i18n-key="nb.closePreview">关闭</span>
+                </button>
+              </div>
+            </div>
+            <div class="jv-nb-stage-meta" id="jvNbStageMeta" data-i18n-skip></div>
+          </div>
+          </div>
+
+          <!-- Prompt composer: separate card below preview -->
+          <div class="jv-nb-card jv-nb-prompt-card">
+          <div class="jv-sw-promptbox jv-nb-promptbox" id="jvNbPromptBox">
+            <div class="jv-nb-prompt-wrap">
+              <div class="jv-nb-media-col" id="jvNbMediaWrap">
+                <button type="button" class="jv-ex-prompt-icon jv-nb-media-btn" id="jvNbMediaBtn" onclick="jvNbToggleMedia()" aria-disabled="false" data-tip="*素材库（新手模式独立，可拖动面板）：点击打开图像 / 视频 / 音频素材，在提示词输入 @ 引用。"><span id="jvNbMediaIco" style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"></span></button>
+                <button type="button" class="jv-nb-neg-btn" id="jvNbNegBtn" onclick="jvNbOpenNegModal()" data-tip="*负向提示词：描述不希望出现的内容，CFG 大于 1 时生效。">🚫 <span data-i18n-key="nb.negBtn">负向提示词</span></button>
+                <!-- Independent asset library panel (same styling as 视频续写) -->
+                <div class="jv-ex-media-float jv-sw-hidden" id="jvNbMediaFloat" data-drop="jvNbMedia" data-drop-accept="image/*,video/*,audio/*" data-drop-hint="松手导入图片 / 视频 / 音频">
+                  <div class="jv-ex-media-hd" id="jvNbMediaHd"><span data-i18n-key="ex.assetsTitle">素材库 · 图像 / 视频 / 音频</span>
+                    <button type="button" class="jv-sw-tool" onclick="jvNbPickMedia('image')" data-i18n-key="ex.addImage">+ 图片</button>
+                    <button type="button" class="jv-sw-tool" onclick="jvNbPickMedia('video')" data-i18n-key="ex.addVideo">+ 视频</button>
+                    <button type="button" class="jv-sw-tool" onclick="jvNbPickMedia('audio')" data-i18n-key="ex.addAudio">+ 音频</button>
+                    <label class="st-switch st-pin-capsule" data-tip="*仅注入引用素材：开启后，只有提示词里用 @ 引用过（Picture N / Video N / Audio N）的素材才会注入引擎；关闭则全部素材都注入。">
+                      <span class="st-switch-label" data-i18n-key="ex.onlyRefFull">仅注入引用素材</span>
+                      <input type="checkbox" id="jvNbOnlyRef" checked onchange="jvNb.onlyRef = this.checked; jvNbRenderMediaFloat(); jvNbRenderAssetSlots(); jvNbSchedulePlan();" />
+                      <span class="st-switch-track"></span>
+                    </label>
+                    <button type="button" class="jv-sw-tool" onclick="jvNbToggleMedia(false)" data-i18n-key="ex.mediaClose">收起</button>
+                  </div>
+                  <div class="jv-ex-media-grid" id="jvNbMediaGrid"></div>
+                </div>
+                <!-- 首尾帧独立面板：仅首帧 / 尾帧两个占位格子，与其他页面素材库不互通 -->
+                <div class="jv-ex-media-float jv-sw-hidden jv-nb-fl2v-float" id="jvNbFl2vFloat">
+                  <div class="jv-ex-media-hd" id="jvNbFl2vHd"><span data-i18n-key="nb.fl2vAssetsTitle">首尾帧图像</span>
+                    <button type="button" class="jv-sw-tool" onclick="jvNbToggleMedia(false)" data-i18n-key="ex.mediaClose">收起</button>
+                  </div>
+                  <div class="jv-nb-fl2v-grid" id="jvNbFl2vGrid"></div>
+                  <div class="jv-nb-fl2v-note" data-i18n-key="nb.fl2vAssetsNote">仅使用首帧与尾帧图像作为参考，尾帧可选；点击格子上传或替换。</div>
+                </div>
+              </div>
+
+              <div class="jv-sw-prompt-right">
+                <div class="jv-sw-prompt-rich" id="jvNbPromptRich" contenteditable="true" spellcheck="false" data-placeholder="描述你想要的画面… 输入 @ 或 TRY 打开可引用素材列表" oninput="jvNbPromptRichInput()" onkeydown="jvNbPromptRichKeyDown(event)" onpaste="jvNbPromptRichPaste(event)" oncopy="jvNbOnPromptCopy(event)" oncut="jvNbOnPromptCopy(event)" onclick="jvNbPromptRichClick(event)"></div>
+                <textarea id="jvNbPrompt" class="jv-sw-hidden" aria-hidden="true"></textarea>
+                <div class="jv-sw-at-pop st-at-menu jv-sw-hidden" id="jvNbAtPop"></div>
+                <div class="jv-sw-tools jv-nb-tools">
+                  <div class="jv-nb-prompt-meta" id="jvNbExamples" data-i18n-skip></div>
+                  <div class="jv-sw-tools-right">
+                    <button type="button" class="jv-sw-gen" id="jvNbCtaBtn" onclick="jvNbOnCta()"><span id="jvNbCtaLabel" data-i18n-skip>✨开始生成</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          </div>
+        </div>
+
+        <!-- NARROW HISTORY RAIL (beginner only) -->
+        <div class="jv-nb-hist">
+          <div class="jv-nb-hist-hd" data-i18n-key="side.history">历史记录</div>
+          <div class="jv-nb-hist-list" id="jvNbHistList" data-i18n-skip></div>
+          <div class="jv-nb-hist-foot"><button type="button" class="jv-nb-hist-assets" onclick="stSwitchPage('assets')"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 11h18"/></svg><span data-i18n-key="nb.assetsNav">前往资产库</span></button></div>
+        </div>
+      </div>
+    </div>

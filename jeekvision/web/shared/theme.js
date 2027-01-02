@@ -37,17 +37,10 @@ window.JVTheme = (function () {
   function renderCustomButtons() {
     const box = document.getElementById('setPaletteCustom');
     if (!box || !custom.length) return;
-    box.innerHTML = '';
-    custom.forEach(def => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'st-btn';
-      btn.setAttribute('data-set-palette', def.id);
-      btn.setAttribute('data-i18n-skip', '');
-      btn.textContent = nameOf(def);
-      btn.onclick = () => window.stSetPalette && stSetPalette(def.id);
-      box.appendChild(btn);
-    });
+    const active = document.documentElement.dataset.palette || 'vivid';
+    box.innerHTML = custom.map(def => window.JVTemplates
+      ? JVTemplates.render('paletteButton', { id: def.id, name: nameOf(def), active: def.id === active })
+      : '').join('');
     // 新按钮要与当前选中态同步
     if (typeof window.stApplyPalette === 'function') {
       stApplyPalette(document.documentElement.dataset.palette || 'vivid');

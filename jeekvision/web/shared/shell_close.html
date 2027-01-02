@@ -1,0 +1,123 @@
+  
+</main>
+
+  <!-- RIGHT: 最近任务（最后生成作品） + 历史记录；非新手页显示，新手模式自带独立窄历史栏 -->
+  <aside class="st-side" id="stSide">
+    <div class="st-side-sec">
+      <div class="st-side-hd"><span data-i18n-key="side.last">最后生成作品</span></div>
+      <div class="st-side-bd">
+        <div id="stOutBlock"><div class="st-out-empty">尚无成品<br/>生成后可在此预览</div></div>
+        <div class="st-side-divider"></div>
+        <div id="stGenInfo"></div>
+      </div>
+    </div>
+    <div class="st-side-sec" style="flex:1;display:flex;flex-direction:column;min-height:0;">
+      <div class="st-side-hd"><span data-i18n-key="side.history">历史记录</span></div>
+      <div class="st-side-bd" id="stHistory" style="overflow-y:auto;flex:1;min-height:0;">暂无记录</div>
+    </div>
+  </aside>
+</div>
+
+  <!-- 作品详情预览（当前页弹层，不新开窗口） -->
+  <div class="st-detail-modal hidden" id="stDetailModal" data-i18n-skip>
+    <div class="st-detail-box">
+      <div class="st-detail-view" id="stDetailView">
+      <div class="st-img-stage" id="stDetailImgStage" style="display:none;"><img id="stDetailImg" alt="" /><div class="st-img-tools" data-i18n-skip></div></div>
+    </div>
+      <div class="st-detail-side">
+        <div class="st-detail-hd">
+          <h2 id="stDetailName">作品详情</h2>
+          <button type="button" class="x-close" onclick="stCloseDetail()" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        </div>
+        <div class="st-detail-body" id="stDetailInfo"></div>
+        <div class="st-detail-ft">
+          <button class="btn" onclick="stLocateDetailFile()" data-tip="打开文件所在文件夹并定位"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M14 13h6m0 0-2.5-2.5M20 13l-2.5 2.5"/></svg><span data-i18n-key="media.viewLocal">本地查看</span></button>
+          <button class="btn btn-blue" id="stDetailReuseBtn" onclick="stReuseFromDetail()" data-i18n-key="复用参数">复用参数</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 素材库看大图（本窗口弹层，不新开浏览器窗口） -->
+  <div class="st-media-viewer hidden" id="stMediaViewer" data-i18n-skip onclick="if(event.target===this)stCloseMediaViewer()">
+    <div class="st-mv-box" id="stMvBox">
+      <div class="st-mv-hd">
+        <span class="st-mv-nm" id="stMvName"></span>
+        <span class="st-mv-res" id="stMvRes"></span>
+        <button type="button" class="x-close" onclick="stCloseMediaViewer()" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="st-mv-bd" id="stMvBody"></div>
+    </div>
+  </div>
+
+  <!-- AI prompt expand modal -->
+<div class="st-ai-modal hidden" id="stAiModal">
+  <div class="st-ai-box">
+    <div class="st-ai-hd">
+      <div><h2>AI 提示词强化</h2><p>内置 MiniMax-H3 官方提示词结构，可接入国内主流大模型或任意 OpenAI-compatible API。</p></div>
+      <button class="x-close" onclick="stCloseAiExpand()" data-tip="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="st-ai-bd">
+      <div class="st-grid2" style="margin-bottom:10px;">
+        <div class="st-field"><span class="lbl">API 提供商</span><div style="display:flex;gap:6px;align-items:center;"><select class="st-select" id="stAiProvider" onchange="stApplyAiProvider(this.value)" style="flex:1;min-width:0;"></select><button class="st-btn" id="stAiSetDefaultBtn" onclick="stSetDefaultProvider()" title="设为默认：下次打开本页默认选中该提供商">设为默认</button></div></div>
+        <div class="st-field"><span class="lbl">模型</span><div style="display:flex;gap:6px;align-items:center;"><select class="st-select" id="stAiModel" onchange="stOnAiModelChange()" style="flex:1;min-width:0;"></select><button class="st-btn" id="stAiFetchModelsBtn" onclick="stFetchAiModels()" title="从当前接口拉取可用模型">获取模型</button><input class="st-input hidden" id="stAiModelCustom" placeholder="自定义模型名称或 Endpoint ID" style="flex:1;min-width:0;" /></div></div>
+        <div class="st-field"><span class="lbl">Base URL</span><input class="st-input" id="stAiBaseUrl" placeholder="https://.../v1" /></div>
+        <div class="st-field"><span class="lbl">API Key</span><input class="st-input" id="stAiKey" type="password" placeholder="留空表示沿用已保存 Key" /></div>
+        <div class="st-field"><span class="lbl">输出上限 (tokens)</span><input class="st-input" id="stAiMaxTokens" type="number" min="512" max="32768" step="512" value="8192" data-tip="六段式提示词较长，建议 8192 以上；调小可能导致输出被截断" /></div>
+        <div class="st-field"><span class="lbl">系统提示词</span>
+          <div style="display:flex;gap:6px;">
+            <select class="st-select" id="stAiSysPrompt" style="flex:1;min-width:0;" onchange="stOnSysPromptChange()"><option value="02 Ref2VA 六段式 SixSection.txt">02 Ref2VA 六段式 SixSection</option></select>
+            <button class="st-btn" onclick="stOpenSysPromptModal()" title="管理系统提示词">管理</button>
+          </div>
+        </div>
+      </div>
+      <div class="st-row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+        <button class="st-btn" onclick="stApplyLocalLlm('ollama')">Ollama 本地</button>
+        <button class="st-btn" onclick="stApplyLocalLlm('llamacpp')">llama.cpp 本地</button>
+        <label class="st-field" style="margin:0;display:flex;align-items:center;gap:6px;"><span class="lbl" style="margin:0;">参考素材</span><select class="st-select" id="stAiMediaMode" style="width:auto;"><option value="off" selected>不上传参考素材</option><option value="compress">自动上传参考素材（压缩）</option><option value="full">自动上传参考素材（不压缩）</option></select></label>
+        <button class="st-btn" onclick="stOpenProviderDocs()" title="前往当前提供商的控制台申请 Key">获取API</button>
+        <button class="st-btn" id="stAiTestBtn" onclick="stTestAiConn()">测试连通性</button>
+        <button class="st-btn primary" onclick="stSaveAiSettings()">保存接口设置</button>
+        <span class="sub" id="stAiStatus"></span>
+      </div>
+      <div class="st-field"><span class="lbl">原始提示词</span><textarea id="stAiSource" rows="4" style="width:100%;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:9px;font-size:12.5px;outline:none;" oninput="stAiHistPush('stAiSource')" onkeydown="stAiHistKey(event,'stAiSource')"></textarea></div>
+      <div class="st-field" style="margin-top:9px;"><span class="lbl">强化结果</span><textarea class="st-ai-result" id="stAiResult" placeholder="点击『开始强化』后显示结果…" oninput="stAiHistPush('stAiResult')" onkeydown="stAiHistKey(event,'stAiResult')"></textarea></div>
+    </div>
+    <div class="st-ai-ft">
+      <button class="st-btn primary" id="stAiRunBtn" onclick="stRunAiExpand()">开始强化</button>
+      <button class="st-btn primary" id="stAiApplyBtn" onclick="stApplyAiExpand()" disabled>应用到提示词</button>
+    </div>
+  </div>
+</div>
+
+<!-- 系统提示词管理窗口 -->
+<div class="st-ai-modal hidden" id="stSysPromptModal">
+  <div class="st-ai-box" style="max-width:840px;">
+    <div class="st-ai-hd">
+      <div><h2>系统提示词管理</h2><p id="stSysDirTip">内置 MiniMax-H3 官方提示词 skill；也可把自己写的提示词文件放进该目录，重启后自动出现在下拉。</p></div>
+      <button class="x-close" onclick="stCloseSysPromptModal()" title="关闭" aria-label="关闭"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="st-ai-bd">
+      <div class="st-field"><span class="lbl">选择系统提示词</span>
+        <select class="st-select" id="stSysPromptPick" onchange="stLoadSysPromptForEdit()" style="width:100%;">
+          <option value="__custom__">自定义（在下方输入）</option>
+        </select>
+      </div>
+      <div class="st-field" style="margin-top:9px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button class="st-btn" onclick="stNewSysPrompt()">新建</button>
+        <button class="st-btn" onclick="stOpenSysPromptDir()">打开目录</button>
+        <button class="st-btn" onclick="stRefreshSysPromptList()">刷新列表</button>
+        <span class="sub" id="stSysPromptMsg"></span>
+      </div>
+      <div class="st-field" style="margin-top:9px;"><span class="lbl">内容（可编辑，保存后写回本地文件）</span>
+        <textarea id="stSysPromptEditor" rows="13" style="width:100%;resize:vertical;border:1px solid var(--line);border-radius:9px;padding:9px;font-size:12.5px;line-height:1.6;outline:none;font-family:Consolas,Monaco,monospace;"></textarea>
+      </div>
+    </div>
+    <div class="st-ai-ft">
+      <button class="st-btn" onclick="stCloseSysPromptModal()">关闭</button>
+      <button class="st-btn primary" onclick="stUseSysPromptSelection()">使用这个</button>
+      <button class="st-btn primary" id="stSysPromptSaveBtn" onclick="stSaveSysPrompt()">保存文件</button>
+    </div>
+  </div>
+</div>
+

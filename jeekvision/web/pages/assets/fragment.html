@@ -1,0 +1,26 @@
+    <!-- ============ ASSETS PAGE ============ -->
+    <div class="st-page" id="stPageAssets">
+      <div class="st-card">
+        <div class="st-card-hd">
+          <div class="st-asset-hd-left"><span>资产库</span><span id="stAssetCount" class="st-pill">0</span></div>
+          <div class="st-asset-tools">
+            <button class="st-asset-batch-del" id="stAssetBatchDel" disabled onclick="stAssetBatchDelete()" data-tip="先勾选缩略图左上角的复选框，再点此批量删除" aria-label="批量删除选中资产"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6m4-6v6"/></svg></button>
+            <div class="st-asset-radios" role="radiogroup" aria-label="筛选资产类型">
+              <label class="st-asset-radio"><input type="radio" name="stAssetFilter" value="all" checked onchange="stOnAssetFilter()" /><span data-i18n-key="media.filterAll">全部</span></label>
+              <label class="st-asset-radio"><input type="radio" name="stAssetFilter" value="video" onchange="stOnAssetFilter()" /><span data-i18n-key="media.filterVideo">视频</span></label>
+              <label class="st-asset-radio"><input type="radio" name="stAssetFilter" value="image" onchange="stOnAssetFilter()" /><span data-i18n-key="media.filterImage">图像</span></label>
+            </div>
+            <label class="st-asset-size" data-tip="缩略图显示列数">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              <input type="range" id="stAssetCols" min="2" max="6" step="1" value="4" oninput="stOnAssetCols(this.value)" aria-label="缩略图显示列数" />
+              <span id="stAssetColsLabel">4</span>
+            </label>
+            <button class="st-btn" onclick="stOpenOutputs()" data-tip="打开输出目录"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M14 13h6m0 0-2.5-2.5M20 13l-2.5 2.5"/></svg><span data-i18n-key="media.openOutputs">打开输出目录</span></button>
+          </div>
+        </div>
+        <div class="st-card-bd">
+          <div id="stAssetGrid" class="st-asset-masonry"></div>
+        </div>
+      </div>
+    </div>
+
